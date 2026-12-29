@@ -35,6 +35,18 @@ Keep the full archive hashes even for GitHub commit URLs. In a pin update,
 review the new source list, notices, patches, stubs, settings and imports
 before accepting new output digests.
 
+The [input check](../engines/orca/inputs.py) runs inside the build, including
+when exporting a target directly. It verifies the extracted Muon `LICENSE`,
+`NOTICE`, `THIRD-PARTY-NOTICES.md` and `engine/PATCHES.md` before the
+dependency patch, then Orca's `version.inc`, `LICENSE.txt` and `README.md`
+(including upstream attribution) before the core patch. These are records
+from the pinned archives, **not** a complete source offer or clearance for
+the [dependency inventory](#license-inventory-not-redistribution-clearance).
+
+Run `python3 -B -m unittest tools.ci.tests.orca_build_inputs_test` with
+Git to check the local patch inventory and exercise drift, ordering and
+retry on temporary files without Docker or downloads.
+
 ## What the smoke proves
 
 The only model is the 12-triangle, 684-byte binary STL described by
@@ -191,6 +203,20 @@ runtime.
 | `env` (each name prefixed with `__syscall_`) | `fchmodat2`, `openat`, `fcntl64`, `ioctl`, `dup3`, `fstat64`, `stat64`, `newfstatat`, `lstat64`, `getcwd`, `mkdirat`, `getdents64`, `readlinkat`, `unlinkat`, `rmdir`, `renameat` |
 
 ## Port review and patch inventory
+
+Each patch must match its reviewed SHA-256 and follow its predecessor in
+the same build stage or an inherited layer. Apply `deps.patch`, `core.patch`,
+then `u1.patch` for stock. Only the verified stock worker feeds `fine.patch`;
+the native build applies `native/dependencies.patch` to the smoke stage
+instead. Neither branch can consume the other's patch.
+
+The original diffs include zero-context hunks. Git checks all supplied
+lines without ignoring whitespace. The build also rejects relocated hunks:
+only per-file check messages from the pinned SDK's `git apply --check
+--verbose` are accepted before applying the same bytes. Three destination
+line numbers in `core.patch` account for earlier insertions; the resulting
+files are unchanged. On drift, review the source and regenerate or retire
+the affected patch. Do not relax matching or refresh the frozen output locks.
 
 The [Muon3D source][muon] (© 2026 Muon 3D Technologies Limited,
 AGPL-3.0) supplies its CMake selection, dependency recipes, serial shims,

@@ -26,8 +26,8 @@ ADD --checksum=sha256:c6dd7a5701fff8ad5ebb45a3dc8e757e61d52658de3918e38bab233e7f
 ADD --checksum=sha256:96ffd6cc47898dd8147aab53d7d1b1911b507d9dbaecd5613ca2649468afd8b6 https://github.com/SoftFever/Orca-deps-libnoise/archive/refs/tags/1.0.zip libnoise.zip
 ADD --checksum=sha256:a378e9a39e718e289102c20d45632f873bfdc58a7a5f924246ea4b176e185f1e https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
 ADD --checksum=sha256:1b4c2cb6cba1ca5e53b9e85eeeab02154cab4b70894c96e97a9c747a26d19d63 https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.2.0.zip jpeg.zip
-COPY deps.patch /work/
-RUN --network=none cd /work && git apply --unidiff-zero deps.patch
+COPY inputs.py deps.patch /work/
+RUN --network=none cd /work && python3 -B inputs.py deps.patch
 RUN --network=none unzip -q '*.zip' && mv Orca-deps-libnoise-1.0 libnoise-1.0 && \
     tar xzf nlopt.tar.gz && bash ../engine/deps/build-deps.sh eigen cereal cgal nlopt libnoise qhull jpeg handoff
 
@@ -48,7 +48,7 @@ RUN --network=none mkdir orca && tar xzf orca.tar.gz -C orca --strip-components=
 FROM deps AS configured
 COPY core.patch .
 COPY tbb/ engine/shims/tbb-serial/tbb/
-RUN --network=none git apply --unidiff-zero core.patch && \
+RUN --network=none python3 -B inputs.py core.patch && \
     ln -s occt_stub.hxx engine/shims/occt/Standard_TypeDef.hxx && \
     ln -s occt_stub.hxx engine/shims/occt/Standard_Handle.hxx && \
     emcmake cmake -G Ninja -C prefix-st/share/orcawasm/initial-cache.cmake \
@@ -64,7 +64,7 @@ RUN --network=none python3 -B profiles.py && \
 COPY u1.patch .
 COPY smoke.cmake engine/cmake/
 COPY smoke.cpp engine/
-RUN --network=none git apply --unidiff-zero u1.patch && \
+RUN --network=none python3 -B inputs.py u1.patch && \
     echo 'include(smoke)' >> engine/CMakeLists.txt && cmake --build build --target u1 -j6
 
 # Link the same compiled bridge and core to a single-use, geometry-only worker entry.
@@ -83,7 +83,7 @@ COPY --from=worker /work/build/browser.mjs /work/build/browser.wasm /
 # not the initial layer, preset files, or the locked stock worker above.
 FROM worker AS fine-worker
 COPY fine.patch .
-RUN --network=none git apply --unidiff-zero fine.patch && \
+RUN --network=none python3 -B inputs.py fine.patch && \
     cmake --build build --target browser -j6 && cd build && sha256sum browser.mjs browser.wasm
 COPY browser-fine.sha256 build/
 RUN --network=none cd build && sha256sum --check browser-fine.sha256
@@ -97,8 +97,8 @@ FROM smoke AS native-deps
 ENV CC="/emsdk/upstream/bin/clang --target=aarch64-linux-gnu" \
     CXX="/emsdk/upstream/bin/clang++ --target=aarch64-linux-gnu" \
     CMAKE_INSTALL_PREFIX=/work/native-prefix CMAKE_PREFIX_PATH=/work/native-prefix
-COPY native/dependencies.patch .
-RUN --network=none git apply --unidiff-zero dependencies.patch && \
+COPY native/dependencies.patch native/
+RUN --network=none python3 -B inputs.py native/dependencies.patch && \
     bash engine/deps/build-deps.sh boost eigen cereal cgal nlopt libnoise qhull jpeg
 WORKDIR /work/deps-src
 # libpng invokes the C preprocessor without Clang's explicit target argument.

@@ -6,10 +6,10 @@
 @@ -78 +78,2 @@
      add_library(engine_tbbmalloc_serial INTERFACE)
 +    target_link_libraries(engine_tbbmalloc_serial INTERFACE engine_tbb_serial)
-@@ -117 +117 @@
+@@ -117 +118 @@
 -set(ENGINE_DEPS_SRC_LIBRARIES admesh clipper clipper2 expat glu-libtess libnest2d mcut miniz qhull qoi semver)
 +set(ENGINE_DEPS_SRC_LIBRARIES admesh clipper2 glu-libtess libnest2d mcut miniz qhull qoi semver)
-@@ -121,6 +121,2 @@
+@@ -121,6 +122,2 @@
 -engine_silence_warnings(admesh clipper Clipper2 expat glu-libtess libnest2d mcut miniz_static qoi semver)
 -engine_without_tbbmalloc(clipper)
 -
@@ -26,7 +26,7 @@
 @@ -81 +81,2 @@
      "${LIBSLIC3R_DIR}/MeshBoolean.cpp"
 +    "${LIBSLIC3R_DIR}/MeshRepair.cpp"
-@@ -137 +137,0 @@
+@@ -137 +138,0 @@
 -        clipper
 --- a/engine/cmake/OrcaSources.cmake
 +++ b/engine/cmake/OrcaSources.cmake
