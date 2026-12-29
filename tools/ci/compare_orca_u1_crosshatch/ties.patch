@@ -1,0 +1,7 @@
+--- a/orca/src/libslic3r/Fill/FillBase.cpp
++++ b/orca/src/libslic3r/Fill/FillBase.cpp
+@@ -1,0 +2,1 @@
++#include "arc_order.hpp"
+@@ -1857 +1858 @@
+-        std::sort(arches.begin(), arches.end(), [](const auto& l, const auto& r) { return l.arc_length < r.arc_length; });
++        u1::order_arcs(arches);
