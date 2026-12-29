@@ -1,5 +1,5 @@
 // Executed in the offline page, not the Playwright driver.
-export async function trial({ session, fixture, cancelAt, deadlineMs }) {
+export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) {
   const mesh = session.meshes[fixture];
   const before = mesh.slice();
   const start = performance.now();
@@ -30,6 +30,7 @@ export async function trial({ session, fixture, cancelAt, deadlineMs }) {
       }
       stats.sliceMs = data.sliceMs;
       stats.heapBytes = data.heapBytes;
+      if (data.evidence) stats.evidence = data.evidence;
       if (data.output instanceof ArrayBuffer) {
         stats.outputBytes = data.output.byteLength;
         const text = new TextDecoder().decode(data.output);
@@ -38,7 +39,7 @@ export async function trial({ session, fixture, cancelAt, deadlineMs }) {
       }
       finish(data.outcome);
     };
-    worker.postMessage(mesh); // clone, never transfer the retained fixture
+    worker.postMessage({ points: mesh, limits }); // clone, never transfer the retained fixture
   });
   result.retained = before.length === mesh.length && before.every((n, i) => mesh[i] === n);
   return result;

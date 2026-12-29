@@ -6,7 +6,7 @@ function validMesh(points) {
     points.length <= 20_000 * 9 && points.every((n) => Math.abs(n) <= 271);
 }
 
-async function run(points) {
+async function run({ points, limits }) {
   if (!validMesh(points)) throw new Error("Invalid proof fixture");
   const start = performance.now();
   const binary = atob(encoded);
@@ -18,14 +18,18 @@ async function run(points) {
 
   // The frozen module posts numeric progress from inside this synchronous call.
   const ready = performance.now();
-  const length = engine._slice(points.length / 9);
+  const triangles = points.length / 9;
+  const { length, evidence, outcome } = limits
+    ? probe(engine, triangles, limits)
+    : { length: engine._slice(triangles) };
   const sliceMs = performance.now() - ready;
   const heapBytes = engine.HEAPU8.byteLength;
+  if (!length && evidence) return postMessage({ sliceMs, heapBytes, evidence, outcome });
   if (length <= 0 || length > 512 * 1024) return postMessage({ sliceMs, heapBytes, outcome: "failed" });
   const offset = engine._gcode();
   const bytes = engine.HEAPU8.slice(offset, offset + length);
   if (bytes.length !== length) throw new Error("Short output");
-  postMessage({ sliceMs, heapBytes, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);
+  postMessage({ sliceMs, heapBytes, evidence, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);
 }
 
 self.addEventListener("message", ({ data }) => {
