@@ -1,0 +1,33 @@
+// Appended to the verified Emscripten module with its own encoded Wasm.
+// Adapted from Prism3D's engine.worker.ts (Maxwell Burdick, AGPL-3.0-or-later).
+function validMesh(points) {
+  return points instanceof Float32Array &&
+    points.length > 0 && points.length % 9 === 0 &&
+    points.length <= 20_000 * 9 && points.every((n) => Math.abs(n) <= 271);
+}
+
+async function run(points) {
+  if (!validMesh(points)) throw new Error("Invalid proof fixture");
+  const start = performance.now();
+  const binary = atob(encoded);
+  const wasmBinary = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) wasmBinary[i] = binary.charCodeAt(i);
+  const engine = await Module({ wasmBinary, locateFile: () => "browser.wasm" });
+  engine.HEAPU8.set(new Uint8Array(points.buffer, points.byteOffset, points.byteLength), engine._mesh());
+  postMessage({ loadMs: performance.now() - start, initialHeapBytes: engine.HEAPU8.byteLength });
+
+  // The frozen module posts numeric progress from inside this synchronous call.
+  const ready = performance.now();
+  const length = engine._slice(points.length / 9);
+  const sliceMs = performance.now() - ready;
+  const heapBytes = engine.HEAPU8.byteLength;
+  if (length <= 0 || length > 512 * 1024) return postMessage({ sliceMs, heapBytes, outcome: "failed" });
+  const offset = engine._gcode();
+  const bytes = engine.HEAPU8.slice(offset, offset + length);
+  if (bytes.length !== length) throw new Error("Short output");
+  postMessage({ sliceMs, heapBytes, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);
+}
+
+self.addEventListener("message", ({ data }) => {
+  run(data).catch(() => postMessage({ outcome: "unavailable" }));
+}, { once: true });
