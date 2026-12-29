@@ -1,0 +1,64 @@
+--- a/engine/cmake/Dependencies.cmake
++++ b/engine/cmake/Dependencies.cmake
+@@ -59 +59 @@
+-find_package(CGAL REQUIRED)
++find_package(CGAL 6.2.1 EXACT REQUIRED)
+@@ -78 +78,2 @@
+     add_library(engine_tbbmalloc_serial INTERFACE)
++    target_link_libraries(engine_tbbmalloc_serial INTERFACE engine_tbb_serial)
+@@ -117 +117 @@
+-set(ENGINE_DEPS_SRC_LIBRARIES admesh clipper clipper2 expat glu-libtess libnest2d mcut miniz qhull qoi semver)
++set(ENGINE_DEPS_SRC_LIBRARIES admesh clipper2 glu-libtess libnest2d mcut miniz qhull qoi semver)
+@@ -121,6 +121,2 @@
+-engine_silence_warnings(admesh clipper Clipper2 expat glu-libtess libnest2d mcut miniz_static qoi semver)
+-engine_without_tbbmalloc(clipper)
+-
+-# Orca's top-level CMakeLists falls back to the bundled expat the same way when no system expat exists.
+-set(EXPAT_INCLUDE_DIRS "${ORCA_SRC}/deps_src/expat")
+-set(EXPAT_LIBRARIES expat)
++engine_silence_warnings(admesh Clipper2 glu-libtess libnest2d mcut miniz_static qoi semver)
++find_package(EXPAT 2.10.0 EXACT REQUIRED)
+--- a/engine/cmake/Libslic3r.cmake
++++ b/engine/cmake/Libslic3r.cmake
+@@ -31 +31 @@
+-        message(WARNING "Excluded libslic3r source ${excluded} is no longer in Orca's source list.")
++        message(FATAL_ERROR "Excluded libslic3r source ${excluded} is no longer in Orca's source list.")
+@@ -81 +81,2 @@
+     "${LIBSLIC3R_DIR}/MeshBoolean.cpp"
++    "${LIBSLIC3R_DIR}/MeshRepair.cpp"
+@@ -137 +137,0 @@
+-        clipper
+--- a/engine/cmake/OrcaSources.cmake
++++ b/engine/cmake/OrcaSources.cmake
+@@ -36 +36,0 @@
+-    Shape/TextShape.cpp                # unreferenced (GUI text tool)
+--- a/engine/CMakeLists.txt
++++ b/engine/CMakeLists.txt
+@@ -135 +135,0 @@
+-include(Engine)
+--- a/engine/shims/tbb-serial/oneapi/tbb/task_group.h
++++ b/engine/shims/tbb-serial/oneapi/tbb/task_group.h
+@@ -12 +12,5 @@
+ namespace tbb {
++
++// Serial resolver batches run synchronously. There is no enclosing TBB group;
++// a host timeout discards the entire instance, never a partial batch.
++inline bool is_current_task_group_canceling() { return false; }
+--- a/engine/shims/tbb-serial/oneapi/tbb/scalable_allocator.h
++++ b/engine/shims/tbb-serial/oneapi/tbb/scalable_allocator.h
+@@ -7 +7,5 @@
+ #include <cstddef>
++#include <cstdlib>
++
++inline void *scalable_malloc(std::size_t size) { return std::malloc(size); }
++inline void scalable_free(void *ptr) { std::free(ptr); }
+--- a/prefix-st/include/CGAL/Surface_sweep_2/Default_arr_traits.h
++++ b/prefix-st/include/CGAL/Surface_sweep_2/Default_arr_traits.h
+@@ -25 +25,6 @@
+-#include <CGAL/Arr_rational_function_traits_2.h>
++// No hardware rounding control on wasm32. Orca sweeps segments, not rational arcs.
++// Keep these types incomplete so any use of their implementation fails to build.
++namespace CGAL {
++template<class> class Arr_rational_function_traits_2;
++namespace Arr_rational_arc { template<class> class Rational_arc_d_1; }
++}
