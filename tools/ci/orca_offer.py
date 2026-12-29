@@ -177,16 +177,20 @@ def collect(directory: Path, files: dict[str, bytes]) -> None:
     )
 
 
-def check(directory: Path, pins: dict[str, str]) -> None:
-    if directory.is_symlink() or not directory.is_dir():
+def offer_files(directory: Path):
+    if not directory.is_dir() or directory.is_symlink():
         raise ValueError("Expected a local offer directory")
-    remaining = set(pins)
     for path in directory.rglob("*"):
         name = path.relative_to(directory).as_posix()
         if path.is_symlink():
             raise ValueError(f"Unexpected link: {name}")
-        if path.is_dir():
-            continue
+        if not path.is_dir():
+            yield name, path
+
+
+def check(directory: Path, pins: dict[str, str]) -> None:
+    remaining = set(pins)
+    for name, path in offer_files(directory):
         if name not in pins or not path.is_file():
             raise ValueError(f"Unexpected file: {name}")
         with path.open("rb") as stream:
