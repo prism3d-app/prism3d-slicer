@@ -34,7 +34,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: semgrep scan --config p/c --config p/python --config p/github-actions --metrics=off --disable-version-check --strict --error .
+      - run: semgrep scan --config p/python --config p/github-actions --metrics=off --disable-version-check --strict --error tools .github
+      # Semgrep can't parse EM_JS and EMSCRIPTEN_KEEPALIVE before preprocessing.
+      # Fail on findings, and compile the real translation units in the ARM job.
+      - run: semgrep scan --config p/c --metrics=off --disable-version-check --error engines
 
   verify:
     name: CI passed
