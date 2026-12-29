@@ -3,9 +3,10 @@
 **Status: proposed.** This is a target architecture, not a supported-engine
 list. The [stock Orca experiment](orca-wasm-smoke.md) is frozen evidence,
 not the public interface. Production WASM work is paused pending an explicit
-restart. The [SDK](https://github.com/prism3d-app/prism3d-slicer/issues/4)
-and [engines](https://github.com/prism3d-app/prism3d-slicer/issues/5) epics
-track the work.
+restart. One [headless platform epic](https://github.com/prism3d-app/prism3d-slicer/issues/4)
+tracks the SDKs and engine extensions. Its [Beta acceptance feature](https://github.com/prism3d-app/prism3d-slicer/issues/5)
+requires the same five qualified packages in a standalone consumer and both
+Prism3D shells. This is one delivery goal, not one version or binary.
 
 The [local decision records](adr/README.md) explain the
 [plate contract](adr/0001-headless-plate-contract.md),
@@ -50,22 +51,28 @@ download alone is not evidence of a new engine or a compatible profile pack.
    length, digest, recipe and known estimates. Reject stale replies. Dispose
    of the job without losing the caller's model.
 
-Prism3D Slicer owns the protocol, client, adapter boundary, reproducible
-builds and evidence. A distribution-specific adapter maps the plate into
-upstream model, configuration, print and export APIs. Keep upstream algorithms
-and native settings semantics. Share tested mesh conversion, toolchain and
-diagnostic helpers where they agree. Compile against each source revision;
-do not impose a shared C++ ABI or expose the experimental bridge. An adapter
-can reuse the entire stock implementation when it fits, but still ships and
-qualifies separately.
+## Two SDKs for different callers
 
-The SDK must run without Prism3D, the Extension Store, a UI framework,
+The **public slicing SDK** lets applications exercise the contract above.
+It must run without Prism3D, the Extension Store, a UI framework,
 credentials or printer access. Use a minimal automated consumer, not a
 playground. Prism3D owns the editor, plate scheduling, preview, consent,
 authorization, persistence and printing. See the host's
 [slicing](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0034-slicing.md)
 and [SDK](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md)
 decisions.
+
+The **Slic3r adapter SDK** lets engine authors implement that protocol.
+It provides a default sequence for validation, setup, slicing, export
+and cleanup. An extension binds its upstream model, configuration, print
+and export APIs. It can override compatible defaults at documented
+extension points, not bypass cancellation, limits or cleanup. Preserve
+native setting semantics and refuse unsupported data.
+
+For example, Snapmaker Orca can reuse stock Orca mesh conversion while
+resolving its own presets. Compile each extension against its own pinned
+upstream. Loading Snapmaker Orca requires neither stock Orca nor a separate
+Slic3r runtime. An unrelated engine can implement the plate protocol directly.
 
 ## Build, select and reopen
 
@@ -109,8 +116,8 @@ access. A failed slice cannot trigger an upload or a different engine.
    Reject opaque binaries or required proprietary services. Supporting a
    vendor's fork does not mean maintaining a Prism3D fork.
 2. Compare the manufacturer's configuration, geometry, export and template
-   behavior with stock. Start with shared helpers; isolate differences in
-   that adapter. Record why each minimal portability patch is needed, its
+   behavior with stock. Start with the adapter SDK defaults, isolate overrides
+   and run the common conformance suite. Record why each patch is needed, its
    tests and when to remove it. Exclude desktop, cloud and device code.
 3. Run the same neutral fixtures through each candidate and **its own**
    same-source native reference with matching effective settings. Use an
@@ -144,7 +151,7 @@ it does not authorize substitution.
 
 ```text
 packages/{protocol,sdk,runtime,profiles,testing}/
-shared/slic3r/                       # proven common build and bridge helpers
+families/slic3r/                     # adapter SDK, build tools and conformance tests
 engines/orca/                         # stock distribution
 engines/snapmaker-orca/               # separate source, adapter and profile pins
 engines/elegoo-slicer/                # ELEGOO's FDM distribution
@@ -158,7 +165,9 @@ manifests together. Put the reusable U1 plate in qualification fixtures,
 not in an engine name. Today `engines/orca/` still contains the experiment.
 Reconcile its Docker targets, native comparison and fine-layer digests with
 [the evidence PR](https://github.com/prism3d-app/prism3d/pull/1638) before
-moving it. Preserve reproduction commands and attribution.
+retiring the duplicate recipes. This repository alone should own experimental
+builds. The application keeps its integration tests against pinned outputs.
+Preserve reproduction commands and attribution.
 
 The [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14#issuecomment-8193476459)
 concerns stock Orca 2.5.5: commands diverged on six layers at both placements,
@@ -178,6 +187,7 @@ the old result even if a new candidate passes.
 | Evidence | Producer | What a consumer can conclude |
 | --- | --- | --- |
 | Versioned plate messages, recipe pins and a standalone test adapter | SDK | A client can validate, cancel and recover without Prism3D. No engine has been qualified. |
+| Defaults, an override and an intentionally broken test extension | Slic3r adapter SDK | The shared suite checks the lifecycle without waiting for production engines. Each real extension must then pass it separately. |
 | Reviewed worker contract and synthetic signed package | Extensions and host | The host can grant or refuse access, load only the chosen package and discard a failed job. This is not a test of toolpath quality. |
 | Immutable candidate and independent comparison report | Distribution adapter and qualification suite | Only the exact build, runtime, profiles, printer and output combinations that passed are eligible for host testing. |
 | The same candidate exercised in Workspace and Workshop | Prism3D | The real result can be previewed, downloaded and reopened without a server job. This does not select a delivery channel or authorize release. |
