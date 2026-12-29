@@ -10,6 +10,9 @@ Two additional modes use a separately pinned 0.20 mm diagnostic, **not**
 the frozen Wasm. Run [the box probe](probe/observations.md) for one-byte
 edges in Chromium or the [scale matrix](probe/scale.md) for larger jobs,
 fixed ceilings and recovery in Chromium, Firefox and WebKit.
+The [wall-phase diagnostic](phases/README.md) (`--phases`) adds a third
+mode with its own artifact lock. It measures work behind the 15% milestone
+and tests a refusal before export, without replacing the deadline test.
 
 ## Run
 

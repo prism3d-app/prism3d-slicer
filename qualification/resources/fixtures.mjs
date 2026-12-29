@@ -59,3 +59,11 @@ export function scaleFixtures() {
     tall: fixture(knurls(20, 1), "8b841cdfc7fa348f24289d141de3bd4746c248478c043bf1db7cc3317ecf0067"),
   };
 }
+
+export function phaseFixtures() {
+  return {
+    ...scaleFixtures(),
+    one5: fixture(knurls(5, 1), "9b71b1c41e713bba68e94dfcc5a87da9738fccb8fa445e82feb431c5bdb59428"),
+    nine5: fixture(knurls(5, 9), "8e2ce146e8d1bf9c26c14900c8143af44d10c6df99e29221df464f4c9964afc1"),
+  };
+}
