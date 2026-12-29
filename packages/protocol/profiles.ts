@@ -125,10 +125,9 @@ function localSettings(
   plateProcess: Values, allowLocal: boolean,
 ) {
   const local = record(raw, "local");
-  const keys = Object.keys(local).sort();
-  if (keys.length && !allowLocal) refuse("unsupported-feature", "localSettings");
   const values = new Map<string, Values>();
-  for (const key of keys) {
+  for (const key of Object.keys(local).sort()) {
+    if (!allowLocal) refuse("unsupported-feature", "localSettings");
     if (!snapshot.ids.has(key)) refuse("invalid-setting", key);
     values.set(key, process.checked(local[key]));
   }
