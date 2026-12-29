@@ -1,0 +1,15 @@
+
+# Append to the checked Dockerfile.local. Never copy build outputs into source control.
+FROM worker AS stock-inputs
+COPY --from=relink stage.sh /stage.sh
+WORKDIR /work/build
+RUN --network=none sh /stage.sh browser
+
+FROM fine-worker AS fine-inputs
+COPY --from=relink stage.sh /stage.sh
+WORKDIR /work/build
+RUN --network=none sh /stage.sh browser-fine
+
+FROM scratch AS kits
+COPY --from=stock-inputs /kit/ /stock/
+COPY --from=fine-inputs /kit/ /fine/

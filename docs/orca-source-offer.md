@@ -40,9 +40,36 @@ The bundle keeps the original recipe and local inputs, upstream and dependency
 archives including both Emscripten ports, the profile sources in `orca.tar.gz`,
 the projection and patch scripts, license and selected source notices. See the
 [patch rationale and license inventory](orca-wasm-smoke.md#port-review-and-patch-inventory).
-The SDK image, complete runtime sources and relinking materials are not bundled.
-The selected texts are not a completed review of bundled code, libnoise,
-per-file licenses, preset rights or network source obligations. Do not publish.
+The [source and license review](orca-license-review.md) lists the runtime
+source archive, package-specific notices, evidence and remaining release
+blockers. The pinned SDK image itself is still required. Do not publish.
+
+## Relink the two browser variants
+
+From the same trusted checkout, with a verified offer and a **new** output
+directory outside it:
+
+```sh
+sh tools/ci/orca_relink/run.sh target/orca-offer target/orca-relink
+```
+
+This builds the local recipe with the network disabled for build steps.
+The separate [collector](../tools/ci/orca_relink/stage.sh) checks the exact
+Ninja link command, then stages its object files, static libraries and
+embedded resources. A fresh [link stage](../tools/ci/orca_relink/Dockerfile)
+uses only the pinned SDK image and each variant's kit, not the original
+build tree. Both the glue and module must match the reviewed locks.
+The runner intentionally fails if a toolchain or input change affects them.
+
+`kits/stock` and `kits/fine` contain build products. Keep them local and
+separate from the source offer. Each `inputs` list uses paths relative to
+the kit root. `relink.sh` runs inside the SDK image from `/work/build`.
+For example, the kit includes `work/prefix-st/lib/liblibnoise_static.a`
+and `work/prefix-st/lib/libnlopt.a`; build replacement libraries from
+the local dependency sources with the supplied flags. An intentional
+replacement needs a separate output and fresh review, not edits to the
+baseline locks. Inlined header changes require recompiling affected objects.
+This exercise checks mechanical relinkability, not redistribution rights.
 
 ## Review an update without installing it
 
