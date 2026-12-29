@@ -1,13 +1,13 @@
 // #20 only. Run offline against the fresh `direction` export, not arbitrary files.
-const { readFileSync } = require("node:fs");
-const { chromium } = require("playwright-core");
+const fs = require("node:fs");
+const playwright = require("playwright-core");
 
 if (require("playwright-core/package.json").version !== "1.66.1") {
     throw Error("Use playwright-core 1.66.1 with the pinned Chromium image");
 }
 
 function positions(name) {
-    const stl = readFileSync(`native/${name}.stl`);
+    const stl = fs.readFileSync(`native/${name}.stl`);
     if (stl.length !== 684 || stl.readUInt32LE(80) !== 12) throw Error("Expected U1 box");
     return Array.from({ length: 108 }, (_, i) =>
         stl.readFloatLE(84 + 50 * Math.floor(i / 9) + 12 + 4 * (i % 9)));
@@ -32,7 +32,7 @@ async function slice(page, name) {
 }
 
 async function main() {
-    const browser = await chromium.launch();
+    const browser = await playwright.chromium.launch();
     try {
         console.error(`Chromium ${browser.version()}`);
         const results = {};
