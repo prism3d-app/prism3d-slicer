@@ -55,7 +55,8 @@ Avoids a conversion step but couples the engine to mutable application state.
 
 ## More Information
 
-[Host contract](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md)
+[Protocol 1 messages](../plate-protocol.md),
+[host contract](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md)
 and [standalone consumer](https://github.com/prism3d-app/prism3d-slicer/issues/18).
 
 ## Amendments
