@@ -1,0 +1,41 @@
+--- a/orca/src/libslic3r/Fill/FillRectilinear.cpp
++++ b/orca/src/libslic3r/Fill/FillRectilinear.cpp
+@@ -12,0 +13,2 @@
++#include <cstdio>
++#include <cstdlib>
+@@ -2439,2 +2441,16 @@
+-            int first_idx = std::uniform_int_distribution<>(0, int(queue.size()) - 1)(rng);
+-            path.emplace_back(MonotonicRegionLink{ queue[first_idx], rng() > rng.max() / 2 });
++            // #20: inspect a copy, never advance the live generator to log it.
++            auto preview = rng;
++            const auto first = preview();
++            const auto second = preview();
++            bool skip = false;
++#ifndef __EMSCRIPTEN__
++            skip = regions.size() == 1 && std::getenv("U1_SKIP_SINGLETON") != nullptr;
++#endif
++            int first_idx = skip ? 0 : std::uniform_int_distribution<>(0, int(queue.size()) - 1)(rng);
++            const auto draw = rng();
++            path.emplace_back(MonotonicRegionLink{ queue[first_idx], draw > rng.max() / 2 });
++            if (round == 0 && ant == 0)
++                std::fprintf(stderr, "U1 regions=%zu queue=%zu skip=%d index=%d first=%llu second=%llu draw=%llu flipped=%d costs=%g,%g\n",
++                    regions.size(), queue.size(), int(skip), first_idx, (unsigned long long)first, (unsigned long long)second,
++                    (unsigned long long)draw, int(path.back().flipped), queue[first_idx]->len1, queue[first_idx]->len2);
++
+@@ -2881,0 +2898,2 @@
++            std::fprintf(stderr, "U1 layer=%zu selected=%d\n",
++                this->layer_id + 1, int(path.front().flipped));
+@@ -2917,0 +2936,5 @@
++        if (monotonic_infill && it == polylines_out.begin() + n_polylines_out_initial && it->points.size() >= 2) {
++            const auto &a = it->points[0], &b = it->points[1];
++            std::fprintf(stderr, "U1 layer=%zu xy=%d,%d->%d,%d\n",
++                this->layer_id + 1, int(a.x()), int(a.y()), int(b.x()), int(b.y()));
++        }
+--- a/orca/src/libslic3r/GCode/CoolingBuffer.cpp
++++ b/orca/src/libslic3r/GCode/CoolingBuffer.cpp
+@@ -699,0 +700,1 @@
++        std::fprintf(stderr, "U1 time=%.9g target=%.9g\n", total, slow_down_layer_time);
+@@ -995,0 +997,3 @@
++            if (layer_id == 0 && line->slowdown)
++                std::fprintf(stderr, "U1 layer=1 feed=%d adjusted=%.9g rounded=%d\n",
++                    atoi(fpos), 60. * line->feedrate, new_feedrate);
