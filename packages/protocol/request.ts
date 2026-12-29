@@ -91,21 +91,21 @@ export async function preparePlate(
   const maxOutputBytes = outputLimit(engine);
   if (!inputs) refuse("invalid-message", "inputs");
 
-  // Capture the caller's mesh views before waiting for any host-provided assets.
+  // Finish handle validation and capture both readers before asking the host for assets.
   const snapshot = capturePlate(request.plate, engine, inputs.meshes);
+  const { pins, readMesh } = snapshot.buffers;
   const catalog = typeof inputs.catalog === "function" ? await inputs.catalog() : inputs.catalog;
   const { settings, overrides } = resolveProfiles(
     selected, engine.settings, catalog, request.overrides, snapshot, engine.features.includes("localSettings"),
   );
-  const meshes = await snapshot.buffers.pins();
-  const plate = Object.freeze({ ...snapshot.plate, meshes });
+  const plate = Object.freeze({ ...snapshot.plate, meshes: await pins() });
   const [plateSha256, settingsSha256, overridesSha256] = await Promise.all([
     contentDigest(plate), contentDigest(settings), contentDigest(overrides),
   ]);
   const recipe = Object.freeze({ selection: selected, plateSha256, settingsSha256, overridesSha256 });
   if (saved) checkDigests(saved, recipe);
   if (op === "validate") return Object.freeze({ protocol: 1, id, op, recipe, settings });
-  return Object.freeze({ protocol: 1, id, op, recipe, settings, plate, maxOutputBytes, readMesh: snapshot.buffers.readMesh });
+  return Object.freeze({ protocol: 1, id, op, recipe, settings, plate, maxOutputBytes, readMesh });
 }
 
 export type PreparedRequest = Awaited<ReturnType<typeof prepareRequest>>;

@@ -82,20 +82,27 @@ function captureMeshes(inputs: ReadonlyMap<string, Uint8Array>, limit: number) {
     copies.set(key, copy);
     return { key, faces: copy.byteLength / triangleBytes };
   }
+  function finish() {
+    if (inputs.size !== copies.size) refuse("invalid-geometry", "unused mesh");
+    return meshSnapshot(copies);
+  }
+  return { capture, finish };
+}
+
+function meshSnapshot(copies: ReadonlyMap<string, Uint8Array<ArrayBuffer>>) {
   function readMesh(key: string) {
     const bytes = copies.get(key);
     if (!bytes) refuse("invalid-geometry", key);
     return bytes.slice();
   }
   async function pins() {
-    if (inputs.size !== copies.size) refuse("invalid-geometry", "unused mesh");
     const pins = [];
     for (const [handle, bytes] of copies) {
       pins.push(Object.freeze({ handle, bytes: bytes.byteLength, sha256: await sha256(bytes) }));
     }
     return Object.freeze(pins);
   }
-  return { capture, readMesh, pins };
+  return { readMesh, pins };
 }
 
 function partKind(kind: unknown, partId: string, features: readonly PlateFeature[]) {
@@ -146,5 +153,5 @@ export function capturePlate(value: unknown, caps: PlateCapabilities, inputs: Re
     id, units: "mm", materials: Object.freeze(materials), objects: Object.freeze(objects),
     layerHeights: layers(raw.layerHeights, caps.features),
   });
-  return { plate, ids, buffers };
+  return { plate, ids, buffers: buffers.finish() };
 }
