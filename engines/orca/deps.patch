@@ -1,0 +1,15 @@
+--- a/engine/deps/build-deps.sh
++++ b/engine/deps/build-deps.sh
+@@ -224 +224 @@
+-  cmake_dep cgal-5.6.3 "$SRC/CGAL-5.6.3"
++  cmake_dep cgal-6.2.1 "$SRC/CGAL-6.2.1"
+@@ -252,2 +252,2 @@
+-  cmake_dep libjpeg-turbo-3.0.1 "$SRC/libjpeg-turbo-3.0.1" \
+-    -DBUILD=20231011 \
++  cmake_dep libjpeg-turbo-3.2.0 "$SRC/libjpeg-turbo-3.2.0" \
++    -DBUILD=3.2.0 \
+@@ -368,2 +368,2 @@
+-    echo "boost 1.84.0, eigen 5.0.1, cereal 1.3.0, CGAL 5.6.3 (headers), nlopt 2.5.0, libnoise 1.0, qhull 8.0.2,"
+-    echo "libjpeg-turbo 3.0.1 (jpeg8 API)$([[ $THREADED == 1 ]] && echo ', oneTBB 2021.12.0 (Clang.cmake -fexceptions patch)')"
++    echo "boost 1.84.0, eigen 5.0.1, cereal 1.3.0, CGAL 6.2.1 (headers), nlopt 2.5.0, libnoise 1.0, qhull 8.0.2,"
++    echo "libjpeg-turbo 3.2.0 (jpeg8 API)"

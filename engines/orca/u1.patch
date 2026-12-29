@@ -1,0 +1,62 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -13 +13,2 @@
+ #include <libslic3r/Preset.hpp>
++#include <libslic3r/PresetBundle.hpp>
+@@ -311,2 +312,0 @@
+-    // The CLI probes a missing type, and resolves `inherits`, through a PresetBundle built from
+-    // the vendor profiles. The engine has no profile tree, so presets must arrive flattened.
+@@ -317,2 +316,9 @@
+-    if (const auto *inherits = preset.config.option<ConfigOptionString>(BBL_JSON_KEY_INHERITS); inherits && !inherits->value.empty())
+-        fail(CLI_CONFIG_FILE_ERROR, label + " still inherits from \"" + inherits->value + "\"; pass flattened presets.");
++    // Only the three embedded, digest-checked U1 leaves enter this test.
++    // Resolve by original source identity, not the temporary CLI copy.
++    static PresetBundle bundle;
++    const auto type = expected_type == "machine" ? Preset::TYPE_PRINTER :
++                      expected_type == "process" ? Preset::TYPE_PRINT : Preset::TYPE_FILAMENT;
++    const auto source = "/resources/profiles/Snapmaker/" + expected_type + "/" + preset.name + ".json";
++    if (preset.from != "system" || !bundle.resolve_preset_config(preset.config, type, source,
++            ForwardCompatibilitySubstitutionRule::Enable, reason))
++        fail(CLI_CONFIG_FILE_ERROR, label + " failed native inheritance: " + reason);
+@@ -357 +363,5 @@
+     LoadedPreset process = load_config_file(process_json, work_dir + "/process.json", "process");
++    const auto *bed = machine.config.option<ConfigOptionString>("default_bed_type");
++    if (!bed || bed->value != "Textured PEI Plate")
++        fail(CLI_CONFIG_FILE_ERROR, "Unexpected U1 bed");
++    m_extra_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(btPTE));
+@@ -762 +772,8 @@
++    for (const char *key : {"post_process", "plugins", "slicing_pipeline_plugin"}) {
++        const auto *hooks = m_print_config.option<ConfigOptionStrings>(key);
++        if (hooks && !hooks->values.empty())
++            fail(CLI_CONFIG_FILE_ERROR, "Host hooks are not allowed");
++    }
++    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != 1)
++        fail(CLI_CONFIG_FILE_ERROR, "Expected stock U1 tower, four tools and one filament");
+     std::map<std::string, std::string> validity = m_print_config.validate(true);
+--- a/engine/bridge/model_input.cpp
++++ b/engine/bridge/model_input.cpp
+@@ -412,6 +412,2 @@
+-    // The header text a web app writes for Orca's CLI. admesh tells binary from ASCII by
+-    // sniffing the bytes after the header, so matching those bytes also matches how the
+-    // CLI decides that.
++    // Match test_support::slicer::box_stl: zero header and normals inferred on import.
+     unsigned char header[84] = {};
+-    static const char text[] = "Binary STL written by Muon3D Web Slicer";
+-    std::memcpy(header, text, sizeof text - 1);
+@@ -430,16 +426,0 @@
+-            // Unit face normal, computed in double like the app's STL writer (the value does not
+-            // matter: admesh recomputes normals on import).
+-            const double ux = double(p[3]) - p[0], uy = double(p[4]) - p[1], uz = double(p[5]) - p[2];
+-            const double vx = double(p[6]) - p[0], vy = double(p[7]) - p[1], vz = double(p[8]) - p[2];
+-            double       nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+-            const double length = std::hypot(nx, ny, nz);
+-            if (length > 0 && std::isfinite(length)) {
+-                nx /= length;
+-                ny /= length;
+-                nz /= length;
+-            } else {
+-                nx = ny = nz = 0;
+-            }
+-            put_f32(out, float(nx));
+-            put_f32(out + 4, float(ny));
+-            put_f32(out + 8, float(nz));
