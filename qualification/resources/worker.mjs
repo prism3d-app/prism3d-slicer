@@ -1,10 +1,13 @@
 // Appended to the verified Emscripten module with its own encoded Wasm.
 // Adapted from Prism3D's engine.worker.ts (Maxwell Burdick, AGPL-3.0-or-later).
+function validMesh(points) {
+  return points instanceof Float32Array &&
+    points.length > 0 && points.length % 9 === 0 &&
+    points.length <= 20_000 * 9 && points.every((n) => Math.abs(n) <= 271);
+}
+
 async function run(points) {
-  if (!(points instanceof Float32Array) || !points.length || points.length % 9 ||
-      points.length > 20_000 * 9 || !points.every((n) => Math.abs(n) <= 271)) {
-    throw new Error("Invalid proof fixture");
-  }
+  if (!validMesh(points)) throw new Error("Invalid proof fixture");
   const start = performance.now();
   const binary = atob(encoded);
   const wasmBinary = new Uint8Array(binary.length);
