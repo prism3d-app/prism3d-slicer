@@ -34,7 +34,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: semgrep scan --config p/python --config p/github-actions --metrics=off --disable-version-check --strict --error tools .github
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: semgrep/semgrep-rules
+          ref: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
+          path: .rules
+          persist-credentials: false
+      - run: >-
+          semgrep scan --config p/python --config p/github-actions --config .rules/typescript
+          --config .rules/javascript --metrics=off --disable-version-check --strict --error tools .github packages
       # Semgrep can't parse EM_JS and EMSCRIPTEN_KEEPALIVE before preprocessing.
       # Fail on findings, and compile the real translation units in the ARM job.
       - run: semgrep scan --config p/c --metrics=off --disable-version-check --error engines
@@ -47,6 +55,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run check
       - run: python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
       - run: shellcheck tools/ci/verify-orca.sh
       - name: Verify the pinned Node and browser builds and slice the offline fixture
