@@ -45,6 +45,14 @@ function checkFiles(stats, expected, limits) {
   assert.equal(stats.remainingJobs, 0);
   assert.equal(stats.openFiles, 0);
   assert.ok(stats.scratchBytes <= limits.scratchLimit);
+  if (expected === "wall-limit") {
+    assert.equal(stats.refusedCall, limits.wallLimit + 1);
+    assert.ok(stats.scratchBytes > 0);
+    for (const key of ["firstPassBytes", "postBytes", "acceptedBytes", "blockBytes", "refusedGrowth"])
+      assert.equal(stats[key], 0);
+    return;
+  }
+  if (limits.wallLimit !== undefined) assert.equal(stats.refusedCall, 0);
   assert.ok(stats.firstPassBytes > 0);
   assert.ok(stats.scratchBytes > stats.firstPassBytes + stats.postBytes);
   assert.ok(stats.acceptedBytes <= limits.outputLimit);

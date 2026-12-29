@@ -74,6 +74,23 @@ test("even a faulty exporter claiming success after ENOSPC or failed cleanup can
   expect(probe(engine, 1, limits)).toMatchObject({ length: 0, outcome: "cleanup-failed" });
 });
 
+test("a wall refusal needs both a failed slice and the counter, never masking cleanup or handing off bytes", () => {
+  function run(status, refused, jobs = []) {
+    const engine = {
+      FS: { ...filesystem(), readdir: () => jobs },
+      _set_wall_limit: (calls) => expect(calls).toBe(17),
+      _refused_call: () => refused,
+      _no_space: () => 51, _probe: () => 1, UTF8ToString: () => status,
+      _accepted_bytes: () => 0, _block_bytes: () => 0, _pressure_bytes: () => 0,
+    };
+    return probe(engine, 1, { wallLimit: 17, outputLimit: 100, scratchLimit: 200 });
+  }
+  expect(run("failed", 18)).toMatchObject({ length: 0, outcome: "wall-limit" });
+  expect(run("failed", 0)).toMatchObject({ length: 0, outcome: "failed" });
+  expect(run("returned", 18)).toMatchObject({ length: 0, outcome: "unexpected-refusal" });
+  expect(run("failed", 18, ["stale"])).toMatchObject({ length: 0, outcome: "cleanup-failed" });
+});
+
 test("refusal evidence must distinguish a rejected final block from a late file-size check", () => {
   const limits = { outputLimit: 9, scratchLimit: 24 };
   const evidence = {

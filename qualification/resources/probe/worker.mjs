@@ -41,15 +41,25 @@ function inspectCleanup(fs) {
   return { remainingJobs: jobs.length, openFiles: files.length };
 }
 
-function classify(outcome, { refusedGrowth, remainingJobs, openFiles }) {
+function classify(outcome, { refusedGrowth, refusedCall, remainingJobs, openFiles }) {
   if (remainingJobs || openFiles) return "cleanup-failed";
+  if (refusedCall) return outcome === "failed" && !refusedGrowth ? "wall-limit" : "unexpected-refusal";
   if (!refusedGrowth) return outcome;
   return outcome === "failed" ? "scratch-limit" : "unexpected-export";
 }
 
-export function probe(engine, triangles, { outputLimit, scratchLimit, fault }) {
+function configureLimits(engine, outputLimit, wallLimit) {
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 0 || outputLimit > 512 * 1024)
     throw new RangeError("Bad output limit");
+  if (wallLimit === undefined) return;
+  // Both the limit and the first refused call must fit a signed Wasm i32.
+  if (!Number.isInteger(wallLimit) || wallLimit <= 0 || wallLimit >= 0x7fffffff)
+    throw new RangeError("Bad wall limit");
+  engine._set_wall_limit(wallLimit);
+}
+
+export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wallLimit }) {
+  configureLimits(engine, outputLimit, wallLimit);
   const fs = engine.FS;
   const stats = boundScratch(fs, scratchLimit, engine._no_space());
   const result = engine._probe(triangles, outputLimit, fault === "revoke", fault === "pressure");
@@ -57,6 +67,7 @@ export function probe(engine, triangles, { outputLimit, scratchLimit, fault }) {
     ...stats, ...inspectCleanup(fs), acceptedBytes: engine._accepted_bytes(),
     blockBytes: engine._block_bytes(), pressureBytes: engine._pressure_bytes(),
   };
+  if (wallLimit !== undefined) evidence.refusedCall = engine._refused_call();
   const outcome = classify(engine.UTF8ToString(result), evidence);
   return { outcome, evidence, length: outcome === "returned" ? evidence.acceptedBytes : 0 };
 }

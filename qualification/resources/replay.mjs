@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium, firefox, webkit } from "./driver/index.mjs";
-import { fixtures, scaleFixtures } from "./fixtures.mjs";
+import { fixtures, phaseFixtures, scaleFixtures } from "./fixtures.mjs";
 import { trial } from "./trial.mjs";
 import { cancelAt, check, deadlineMs } from "./check.mjs";
 import { checkProbe, probeJobs } from "./probe/check.mjs";
 import { scaleJobs } from "./probe/scale.mjs";
+import { phaseJobs } from "./phases/check.mjs";
 
 const [target, browserName, suite] = process.argv.slice(2);
-const scale = suite === "--scale";
-assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
+const timed = suite === "--phases";
+const bounded = suite === "--scale" || timed;
+const makeFixtures = timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
+assert.ok(timed ? target === "timed" : ["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
 const browserType = { chromium, firefox, webkit }[browserName];
 const identity = { target, browser: browserName, suite: suite || "frozen" };
@@ -23,9 +26,9 @@ function record(event, fields = {}) {
   const currentBytes = Number(readCgroup("memory.current"));
   const peakBytes = Number(readCgroup("memory.peak"));
   assert.ok(currentBytes > 0 && peakBytes > 0);
-  const oom = scale ? Number(/^oom (\d+)$/m.exec(readCgroup("memory.events"))?.[1]) : undefined;
+  const oom = bounded ? Number(/^oom (\d+)$/m.exec(readCgroup("memory.events"))?.[1]) : undefined;
   report(event, { ...fields, currentBytes, peakBytes, oom });
-  if (scale) assert.equal(oom, 0, "Expected a cgroup with no OOM events");
+  if (bounded) assert.equal(oom, 0, "Expected a cgroup with no OOM events");
 }
 
 function environment() {
@@ -52,7 +55,7 @@ async function setup(page) {
   const source = [
     readFileSync(`${target}/browser.mjs`, "utf8"),
     `const encoded = "${readFileSync(`${target}/browser.wasm`, "base64")}";`,
-    target === "diagnostic" ? readFileSync("probe/worker.mjs", "utf8") : "",
+    target === "diagnostic" || timed ? readFileSync("probe/worker.mjs", "utf8") : "",
     readFileSync("worker.mjs", "utf8"),
   ].join("\n");
   return page.evaluateHandle(({ source, meshes }) => {
@@ -61,7 +64,7 @@ async function setup(page) {
       throw new Error("Unsupported browser: Worker or WebAssembly unavailable");
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     return { url, meshes };
-  }, { source, meshes: scale ? scaleFixtures() : fixtures() });
+  }, { source, meshes: makeFixtures() });
 }
 
 async function replay(page, session, unexpected) {
@@ -89,7 +92,9 @@ async function replay(page, session, unexpected) {
     return result;
   }
 
-  if (scale) {
+  if (timed) {
+    await phaseJobs(job);
+  } else if (bounded) {
     await scaleJobs(job);
   } else if (target === "diagnostic") {
     await probeJobs(job);
@@ -108,7 +113,7 @@ async function replay(page, session, unexpected) {
 let browser;
 let phase = "setup";
 try {
-  const bounds = scale ? environment() : {};
+  const bounds = bounded ? environment() : {};
   browser = await browserType.launch();
   const page = await browser.newPage();
   const unexpected = [];

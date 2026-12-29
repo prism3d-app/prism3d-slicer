@@ -14,15 +14,16 @@ async function run({ points, limits }) {
   for (let i = 0; i < binary.length; i++) wasmBinary[i] = binary.charCodeAt(i);
   const engine = await Module({ wasmBinary, locateFile: () => "browser.wasm" });
   engine.HEAPU8.set(new Uint8Array(points.buffer, points.byteOffset, points.byteLength), engine._mesh());
-  postMessage({ loadMs: performance.now() - start, initialHeapBytes: engine.HEAPU8.byteLength });
-
-  // Both builds post numeric progress from inside this synchronous call.
   const ready = performance.now();
+  postMessage({ ready, loadMs: ready - start, initialHeapBytes: engine.HEAPU8.byteLength });
+
+  // All builds post numeric progress from inside this synchronous call.
+  const sliceStart = performance.now();
   const triangles = points.length / 9;
   const result = limits
     ? probe(engine, triangles, limits)
     : { length: engine._slice(triangles) };
-  deliver(engine, result, performance.now() - ready);
+  deliver(engine, result, performance.now() - sliceStart);
 }
 
 function deliver(engine, { length, evidence, outcome }, sliceMs) {

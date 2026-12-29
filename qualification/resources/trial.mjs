@@ -6,6 +6,7 @@ export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) 
   const worker = new Worker(session.url, { type: "module" });
   const result = await new Promise((resolve) => {
     const stats = { progress: 0, outputBytes: 0 };
+    let ready;
     const deadline = setTimeout(() => finish("deadline"), deadlineMs);
 
     function finish(outcome) {
@@ -23,9 +24,15 @@ export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) 
         return;
       }
       if ("loadMs" in data) {
+        ready = data.ready;
         stats.startupMs = performance.now() - start;
         stats.loadMs = data.loadMs;
         stats.initialHeapBytes = data.initialHeapBytes;
+        return;
+      }
+      if ("walls" in data) {
+        const { at, ...sample } = data.walls;
+        (stats.walls ??= []).push({ ms: at - ready, progress: stats.progress, ...sample });
         return;
       }
       stats.sliceMs = data.sliceMs;
