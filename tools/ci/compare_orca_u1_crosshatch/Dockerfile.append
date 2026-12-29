@@ -1,0 +1,32 @@
+
+FROM channel-native AS hatch-native
+USER root
+COPY --from=hatch trace.patch source.sha256 ./
+RUN --network=none sha256sum -c source.sha256 && git apply --unidiff-zero trace.patch && \
+    cmake --build native-build --target reference -j1 && install -d -o 10001 /trace
+USER 10001
+RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
+    timeout 60 native-build/reference west 2>/trace/west.log && cp /evidence/west.gcode /trace/ && \
+    U1_SWAP_PAIR=1 timeout 60 native-build/reference west 2>/trace/swap.log && \
+    cp /evidence/west.gcode /trace/swap.gcode
+
+FROM candidate-worker AS hatch-worker
+COPY --from=hatch trace.patch source.sha256 ./
+RUN --network=none sha256sum -c source.sha256 && git apply --unidiff-zero trace.patch && \
+    cmake --build build --target browser -j1
+
+FROM candidate-worker AS tie-worker
+COPY --from=hatch ties.patch source.sha256 ./
+COPY --from=hatch arc_order.hpp orca/src/libslic3r/Fill/
+RUN --network=none sha256sum -c source.sha256 && git apply --unidiff-zero ties.patch && \
+    cmake --build build --target browser -j1
+COPY --from=hatch orders.cpp .
+RUN --network=none g++ -std=c++17 -O2 -Iorca/src/libslic3r/Fill orders.cpp -o orders && \
+    em++ -std=c++17 -O2 -Iorca/src/libslic3r/Fill orders.cpp -sENVIRONMENT=node -o orders.js && \
+    timeout 10 ./orders > linux-orders.txt && timeout 10 node orders.js > wasm-orders.txt && \
+    cmp linux-orders.txt wasm-orders.txt
+
+FROM candidate AS hatch-evidence
+COPY --from=hatch-native /trace/ /trace/
+COPY --from=hatch-worker /work/build/browser.mjs /work/build/browser.wasm /traced/
+COPY --from=tie-worker /work/build/browser.mjs /work/build/browser.wasm /ties/

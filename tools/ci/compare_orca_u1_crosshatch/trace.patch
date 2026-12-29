@@ -1,0 +1,65 @@
+--- a/orca/src/libslic3r/Fill/FillCrossHatch.cpp
++++ b/orca/src/libslic3r/Fill/FillCrossHatch.cpp
+@@ -1,0 +2,1 @@
++#include <cstdio>
+@@ -220,0 +222,11 @@
++    auto trace = [&](const char *step, const auto &lines) {
++        std::fprintf(stderr, "U1 %zu %s %zu\n", size_t(layer_id + 1), step, lines.size());
++        for (const auto &line : lines) {
++            std::fprintf(stderr, "U1");
++            for (const auto &p : line.points)
++                std::fprintf(stderr, " %d,%d", int(p.x()), int(p.y()));
++            std::fprintf(stderr, "\n");
++        }
++    };
++    trace("clipper", to_polygons(expolygon));
++    trace("pattern", polylines);
+@@ -222,0 +235,1 @@
++    trace("clipped", polylines);
+@@ -236,0 +250,1 @@
++        trace("filtered", polylines);
+@@ -237,0 +252,1 @@
++        trace("connected", polylines_out);
+--- a/orca/src/libslic3r/Fill/FillBase.cpp
++++ b/orca/src/libslic3r/Fill/FillBase.cpp
+@@ -14,0 +15,3 @@
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+@@ -1856,0 +1860,10 @@
++        auto trace_arcs = [&](const char *step) {
++            std::fprintf(stderr, "U1 %s", step);
++            for (const auto &arc : arches) {
++                unsigned long long bits;
++                std::memcpy(&bits, &arc.arc_length, sizeof(bits));
++                std::fprintf(stderr, " %zu:%llx", end_index(arc.intersection), bits);
++            }
++            std::fprintf(stderr, "\n");
++        };
++        trace_arcs("arcs");
+@@ -1857,0 +1871,1 @@
++        trace_arcs("sorted");
+@@ -1916,0 +1931,1 @@
++        std::fprintf(stderr, "U1 joins %zu\n", best_joins);
+@@ -1928 +1943,3 @@
+-            if (const size_t joins = count_joins(along_contour); joins > best_joins) {
++            const size_t joins = count_joins(along_contour);
++            std::fprintf(stderr, "U1 contour %d %zu\n", int(backwards), joins);
++            if (joins > best_joins) {
+@@ -1932,0 +1950,12 @@
++#ifndef __EMSCRIPTEN__
++        // Diagnostic only: change just the priority of the two competing arcs.
++        if (std::getenv("U1_SWAP_PAIR")) {
++            auto find = [&](size_t id) {
++                return std::find_if(arches.begin(), arches.end(), [&](const Arc &a) { return end_index(a.intersection) == id; });
++            };
++            auto a = find(16), b = find(12);
++            if (a < b && b != arches.end() && a->arc_length == b->arc_length)
++                std::iter_swap(a, b);
++        }
++#endif
++        trace_arcs("chosen");
+@@ -1961,0 +1991,1 @@
++                    std::fprintf(stderr, "U1 take %zu %zu\n", end_index(cp1), end_index(cp2));
+@@ -2059,0 +2090,1 @@
++                std::fprintf(stderr, "U1 hook %zu %d\n", end_index(&contour_point), int(backwards));
