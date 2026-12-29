@@ -1,9 +1,10 @@
-//! Reproduce just the explicit-bed `resolve` in the pinned app's u1_reference.rs.
+//! Reproduce explicit-bed `resolve` in the pinned app's u1_reference.rs.
+//! The candidate experiment also requests a one-plate slice and receipt.
 //! Keep the unmodified app verifier, sandbox supervisor and launcher in the loop.
 
 use slicer_service::{
     orca::Orca,
-    sandbox::{Sandbox, Tool},
+    sandbox::{ResultDirectory, Sandbox, Tool},
 };
 use std::{ffi::OsString, io::Write, path::Path};
 use tokio::io::AsyncReadExt;
@@ -12,6 +13,20 @@ const ROOT: &str = "/opt/orca-proof";
 const LAUNCHER: &str = "/usr/local/bin/slicer-launch";
 const SCRATCH: &str = "/run/slicer";
 const LIMIT: u64 = 512 * 1024;
+
+async fn read(output: &ResultDirectory, name: &str, limit: u64) -> String {
+    let mut text = String::new();
+    output
+        .open(name.as_ref())
+        .await
+        .unwrap()
+        .take(limit + 1)
+        .read_to_string(&mut text)
+        .await
+        .unwrap();
+    assert!(!text.is_empty() && text.len() as u64 <= limit);
+    text
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -29,42 +44,59 @@ async fn main() {
         .await
         .unwrap();
     let profiles = "/opt/orca-proof/resources/profiles/Snapmaker";
-    let args = [
-        "--datadir",
-        ".",
-        "--outputdir",
-        ".",
-        "--load-settings",
-        &format!(
-            "{profiles}/machine/Snapmaker U1 (0.4 nozzle).json;\
-             {profiles}/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json"
-        ),
-        "--load-filaments",
-        &format!("{profiles}/filament/Generic PLA @U1 0.4 nozzle.json"),
-        "--curr-bed-type",
-        "Textured PEI Plate",
-        "--arrange",
-        "0",
-        "--orient",
-        "0",
-        "--export-settings",
-        "u1.json",
-        "--",
-        "/box.stl",
-    ]
-    .map(OsString::from);
-    let output = sandbox.run(Path::new("/box.stl"), &args).await.unwrap();
-    let mut json = Vec::new();
-    output
-        .open("u1.json".as_ref())
-        .await
-        .unwrap()
-        .take(LIMIT + 1)
-        .read_to_end(&mut json)
-        .await
-        .unwrap();
-    assert!(!json.is_empty() && json.len() as u64 <= LIMIT);
+    let fixture = std::env::args().nth(1);
+    let input = match fixture.as_deref() {
+        None | Some("pair" | "original") => "/box.stl",
+        Some("moved") => "/moved/box.stl",
+        Some("south") => "/south/box.stl",
+        Some("west") => "/west/box.stl",
+        _ => panic!("unknown fixture"),
+    };
+    let pair = fixture.as_deref() == Some("pair");
+    let slice = fixture.is_some() && !pair;
+    let pla = format!("{profiles}/filament/Generic PLA @U1 0.4 nozzle.json");
+    let filaments = if pair { format!("{pla};{pla}") } else { pla };
+    let mut args = Vec::from(
+        [
+            "--datadir",
+            ".",
+            "--outputdir",
+            ".",
+            "--load-settings",
+            &format!(
+                "{profiles}/machine/Snapmaker U1 (0.4 nozzle).json;\
+                 {profiles}/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json"
+            ),
+            "--load-filaments",
+            &filaments,
+            "--curr-bed-type",
+            "Textured PEI Plate",
+            "--arrange",
+            "0",
+            "--orient",
+            "0",
+            "--export-settings",
+            "u1.json",
+        ]
+        .map(OsString::from),
+    );
+    if slice {
+        args.extend(["--slice", "1"].map(OsString::from));
+    }
+    args.extend(["--", input].map(OsString::from));
+    let output = sandbox.run(Path::new(input), &args).await.unwrap();
+    let settings = read(&output, "u1.json", LIMIT).await;
+    let json = if slice {
+        serde_json::json!({
+            "settings": settings,
+            "gcode": read(&output, "plate_1.gcode", LIMIT).await,
+            "receipt": read(&output, "result.json", 64 * 1024).await,
+        })
+        .to_string()
+    } else {
+        settings
+    };
     drop(output);
     assert!(Path::new(SCRATCH).read_dir().unwrap().next().is_none());
-    std::io::stdout().write_all(&json).unwrap();
+    std::io::stdout().write_all(json.as_bytes()).unwrap();
 }

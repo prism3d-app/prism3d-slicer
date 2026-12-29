@@ -1,0 +1,20 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -8,0 +9 @@
++#include "project.hpp"
+@@ -475 +476 @@
+-    std::vector<NozzleVolumeType> new_nozzle_volume_type(size_t(new_extruder_count), nvtStandard);
++    const auto new_nozzle_volume_type = u1::initialize_nozzles(m_print_config, new_extruder_count);
+@@ -643,3 +644,4 @@
++        const bool grew = u1::grow_palette(m_print_config, filament_count);
+         ConfigOptionStrings *project_filament_colors_option = m_print_config.option<ConfigOptionStrings>("filament_colour");
+         if (project_filament_colors_option &&
+-            (!m_print_config.option<ConfigOptionFloats>("flush_volumes_matrix") || (current_extruder_count != new_extruder_count) ||
++            (grew || !m_print_config.option<ConfigOptionFloats>("flush_volumes_matrix") || (current_extruder_count != new_extruder_count) ||
+@@ -650 +652,6 @@
++                auto *diameter = static_cast<ConfigOptionVectorBase *>(m_print_config.option("filament_diameter", true));
++                if (diameter->size() < project_filament_count)
++                    diameter->resize(project_filament_count);
+                 ConfigOptionBools     *filament_is_support = m_print_config.option<ConfigOptionBools>("filament_is_support", true);
++                if (filament_is_support->size() < project_filament_count)
++                    filament_is_support->values.resize(project_filament_count, false);
