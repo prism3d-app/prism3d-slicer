@@ -1,11 +1,22 @@
 import { expect, test } from "bun:test";
 import { check, deadlineMs } from "./check.mjs";
-import { fixtures } from "./fixtures.mjs";
+import { fixtures, scaleFixtures } from "./fixtures.mjs";
+import { checkProbe } from "./probe/check.mjs";
 
 test("the three pinned STL fixtures fit the frozen triangle interface", () => {
   const { nine, short, box } = fixtures();
   expect([nine, short, box].map((mesh) => mesh.length / 9)).toEqual([4032, 448, 12]);
   expect(nine.every((n) => Math.abs(n) <= 271)).toBe(true);
+});
+
+test("vary shell count and height independently under the same input guards", () => {
+  const { pair, wide, tall, nine } = scaleFixtures();
+  for (const [mesh, count, height] of [[pair, 2, 1], [wide, 9, 1], [tall, 1, 20], [nine, 9, 140]]) {
+    expect(mesh.length / 9).toBe(448 * count);
+    expect(mesh.every((n) => Math.abs(n) <= 271)).toBe(true);
+    expect(new Set(mesh.filter((_, i) => i % 3 === 2))).toEqual(new Set([0, height]));
+  }
+  expect(wide.every((n, i) => i % 3 === 2 || n === nine[i])).toBe(true);
 });
 
 const interrupted = {
@@ -28,6 +39,16 @@ test("only an active slice reaching the real deadline reproduces the refusal", (
     { sliceMs: 100 }, { heapBytes: interrupted.initialHeapBytes },
   ]) {
     expect(() => check({ ...interrupted, ...change }, "deadline")).toThrow();
+  }
+});
+
+test("a terminated diagnostic cannot supply final counters or substitute a startup failure", () => {
+  checkProbe(interrupted, "deadline");
+  for (const change of [
+    { evidence: {} }, { outcome: "unavailable" }, { outcome: "allocation-failed" },
+    { outcome: "worker-error" }, { progress: 0 }, { outputBytes: 1 },
+  ]) {
+    expect(() => checkProbe({ ...interrupted, ...change }, "deadline")).toThrow();
   }
 });
 

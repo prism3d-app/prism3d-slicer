@@ -19,6 +19,9 @@ export async function probeJobs(job) {
     const refusal = await box(expected, { ...exact, ...change });
     if (expected === "scratch-limit") {
       assert.equal(refusal.evidence.postBytes === 0, change.scratchLimit < beforePost);
+      assert.equal(refusal.evidence.scratchBytes + refusal.evidence.refusedGrowth, change.scratchLimit + 1);
+    } else {
+      assert.equal(refusal.evidence.acceptedBytes + refusal.evidence.blockBytes, outputBytes);
     }
     const retry = await box("returned", exact);
     assert.equal(retry.outputBytes, outputBytes);
@@ -38,21 +41,15 @@ function checkMemory(result) {
   }
 }
 
-export function checkProbe(result, expected, layers, limits) {
-  assert.equal(result.outcome, expected);
-  assert.equal(result.retained, true);
-  assert.ok(result.progress > 0 && result.sliceMs > 0);
-  checkMemory(result);
-  const stats = result.evidence;
+function checkFiles(stats, expected, limits) {
   assert.equal(stats.remainingJobs, 0);
   assert.equal(stats.openFiles, 0);
   assert.ok(stats.scratchBytes <= limits.scratchLimit);
   assert.ok(stats.firstPassBytes > 0);
   assert.ok(stats.scratchBytes > stats.firstPassBytes + stats.postBytes);
   assert.ok(stats.acceptedBytes <= limits.outputLimit);
-  if (expected !== "returned") assert.equal(result.outputBytes, 0);
   if (expected === "scratch-limit") {
-    assert.equal(stats.scratchBytes + stats.refusedGrowth, limits.scratchLimit + 1);
+    assert.ok(stats.scratchBytes + stats.refusedGrowth > limits.scratchLimit);
     if (!stats.postBytes) assert.equal(stats.acceptedBytes, 0);
     else assert.equal(stats.postBytes + stats.refusedGrowth, stats.acceptedBytes);
     return;
@@ -60,11 +57,25 @@ export function checkProbe(result, expected, layers, limits) {
   assert.equal(stats.refusedGrowth, 0);
   assert.ok(stats.acceptedBytes > 0);
   assert.equal(stats.postBytes, stats.acceptedBytes);
+  if (expected === "output-limit") {
+    assert.ok(stats.acceptedBytes + stats.blockBytes > limits.outputLimit);
+  }
+}
+
+export function checkProbe(result, expected, layers, limits) {
+  if (expected === "deadline" || expected === "cancelled") {
+    assert.equal(result.evidence, undefined);
+    return check(result, expected, layers);
+  }
+  assert.equal(result.outcome, expected);
+  assert.equal(result.retained, true);
+  assert.ok(result.progress > 0 && result.sliceMs > 0);
+  checkMemory(result);
+  checkFiles(result.evidence, expected, limits);
   if (expected === "returned") {
     check(result, expected, layers);
-    assert.equal(result.outputBytes, stats.acceptedBytes);
+    assert.equal(result.outputBytes, result.evidence.acceptedBytes);
   } else {
-    const blockedEnd = stats.acceptedBytes + stats.blockBytes;
-    assert.equal(blockedEnd, expected === "output-limit" ? limits.outputLimit + 1 : limits.outputLimit);
+    assert.equal(result.outputBytes, 0);
   }
 }
