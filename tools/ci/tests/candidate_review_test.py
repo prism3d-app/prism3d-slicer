@@ -117,6 +117,15 @@ class UpdateReview(unittest.TestCase):
         self.assertEqual(self.current.sha256, policy.digest(self.rollback))
         self.assertEqual(len(self.evaluate()), 2)
 
+    def test_reject_missing_or_reused_variant_pins(self):
+        valid = self.candidate
+        for pin in ("", valid.serial, valid.native):
+            self.candidate = replace(valid, threaded=pin)
+            self.source = replace(self.source, candidate=self.candidate)
+            with self.assertRaises(ValueError):
+                self.evaluate()
+        self.assertEqual(self.builds, [])
+
     def test_reject_wrong_distribution_or_missing_rollback_before_build(self):
         current = self.current
         for self.current in (

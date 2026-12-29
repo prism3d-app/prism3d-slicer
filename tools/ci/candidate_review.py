@@ -24,6 +24,12 @@ class Candidate:
     serial: str
     threaded: str | None = None
 
+    def workers(self) -> dict[str, str]:
+        variants = {"serial": self.serial}
+        if self.threaded is not None:
+            variants["threaded"] = self.threaded
+        return variants
+
 
 @dataclass(frozen=True)
 class SourceReview:
@@ -62,23 +68,28 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def check_inputs(
-    current: Package, rollback: bytes, proposal: Candidate, review: SourceReview
-) -> None:
+def check_rollback(current: Package, rollback: bytes, replacement: Package) -> None:
     if (
         not current.distribution.strip()
-        or current.distribution != proposal.package.distribution
+        or current.distribution != replacement.distribution
     ):
         raise ValueError("Wrong distribution")
-    if digest(rollback) != current.sha256 or current == proposal.package:
+    if digest(rollback) != current.sha256 or current == replacement:
         raise ValueError("Missing exact rollback package or unchanged candidate")
+
+
+def check_pins(proposal: Candidate) -> None:
     if not re.fullmatch("[0-9a-f]{40}", proposal.commit):
         raise ValueError("Expected full source revision")
-    if not all(
-        re.fullmatch("[0-9a-f]{64}", pin)
-        for pin in (proposal.package.sha256, proposal.scope)
-    ):
-        raise ValueError("Missing package or qualification scope pin")
+    artifacts = [proposal.native, *proposal.workers().values()]
+    if len(set(artifacts)) != len(artifacts):
+        raise ValueError("Each build variant requires its own artifact")
+    pins = [proposal.package.sha256, proposal.scope, *artifacts]
+    if not all(re.fullmatch("[0-9a-f]{64}", pin) for pin in pins):
+        raise ValueError("Missing package, build or qualification scope pin")
+
+
+def check_source_review(proposal: Candidate, review: SourceReview) -> None:
     if (
         review.candidate != proposal
         or digest(review.checked_manifest) != proposal.offer
@@ -108,14 +119,13 @@ def review_update(
     qualify: Callable[[Build, Build], Qualification],
 ) -> tuple[Qualification, ...]:
     """Run trusted producers now. Never accept caller-supplied historical build passes."""
-    check_inputs(current, rollback, proposal, review)
+    check_rollback(current, rollback, proposal.package)
+    check_pins(proposal)
+    check_source_review(proposal, review)
     run = uuid4().hex
     native = rebuild(Request(current, proposal, run, "native"), proposal.native, build)
-    variants = {"serial": proposal.serial}
-    if proposal.threaded is not None:
-        variants["threaded"] = proposal.threaded
     results = []
-    for variant, pin in variants.items():
+    for variant, pin in proposal.workers().items():
         worker = rebuild(Request(current, proposal, run, variant), pin, build)
         result = qualify(native, worker)
         if (
