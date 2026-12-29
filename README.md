@@ -17,14 +17,18 @@ for the evidence required between repositories.
 
 ## What works here
 
-The [plate protocol](docs/plate-protocol.md) prepares one immutable plate
-and checks its [recipe identity](docs/recipe-identity.md) before execution.
-The protocol tests use a non-Slic3r adapter without an app or browser.
-Run them with Bun 1.4.4:
+The [headless browser client](docs/sdk.md) runs one disposable worker
+through a host-supplied asset source. The [plate protocol](docs/plate-protocol.md)
+prepares one immutable plate and checks its [recipe identity](docs/recipe-identity.md)
+before execution. Run the unit tests with Bun 1.4.4. The separate Chromium
+test builds a plain HTML consumer against a local package tarball and uses
+a synthetic adapter, not a production engine:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run check
+bunx playwright install chromium
+bun run test:browser
 ```
 
 The [OrcaSlicer experiment](docs/orca-wasm-smoke.md) builds the official
@@ -33,7 +37,7 @@ offline under Node, and checks the separate worker build against its
 recorded digests. **This build is not qualified.** The U1 is a printer
 fixture for stock OrcaSlicer, not a build of Snapmaker Orca. See the
 [no-go decision](https://github.com/prism3d-app/prism3d-slicer/issues/14).
-The browser client and production engine adapters are still planned.
+Production engine adapters are still planned.
 
 From this directory, with Python 3.11+ and native ARM64 Docker with BuildKit:
 

@@ -1,18 +1,31 @@
 {
   "name": "@prism3d/slicer",
+  "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "packageManager": "bun@1.4.4",
+  "files": [
+    "packages/protocol/*.ts",
+    "packages/sdk/*.ts",
+    "!packages/**/*.test.ts",
+    "docs/sdk.md",
+    "docs/plate-protocol.md",
+    "docs/recipe-identity.md"
+  ],
   "exports": {
+    ".": "./packages/sdk/index.ts",
     "./protocol": "./packages/protocol/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check": "bun run typecheck && bun test"
+    "check": "bun run typecheck && bun test",
+    "build:browser": "sh tools/ci/build-sdk-consumer.sh",
+    "test:browser": "bun run build:browser && node packages/sdk/browser/run.mjs"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",
+    "playwright": "1.66.1",
     "typescript": "7.1.2"
   }
 }
