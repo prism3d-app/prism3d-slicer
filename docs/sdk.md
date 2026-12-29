@@ -23,9 +23,11 @@ const listed = await client.request('{"protocol":1,"id":"list","op":"describe"}'
 if (listed.op !== "describe") throw Error("Unexpected response");
 ```
 
-`describe` reads neither source. `validate` resolves only the selected
-profiles. `slice` checks the exact selection, captures the caller's mesh
-views, resolves the profiles again and verifies the resulting recipe
+`describe` reads neither source. Both `validate` and `slice` check the
+complete set of mesh handles and copy referenced views before loading
+profiles. Missing or unused handles are refused without an asset request.
+Edits to the map or bytes affect only later invocations. `validate` resolves
+only the selected profiles. `slice` resolves them again and verifies the resulting recipe
 **before** asking for a worker. The source must check current access and
 verify all pins on every use, even offline. It must honor the supplied
 signal, release pending work on abort and return a fresh `Worker` or
@@ -33,6 +35,9 @@ signal, release pending work on abort and return a fresh `Worker` or
 on success. A host with an existing isolated runner can implement the
 channel using `EventTarget`, forward the request to that runner and stop
 it on `terminate()`. The host must still isolate the actual engine.
+Keep permission and revision signals live until the request settles:
+worker termination precedes final output verification. Recheck permission
+and recipe currency before using a retained result.
 
 The worker is **host-owned** code. Do not execute package JavaScript.
 The host installs only approved assets, limits WASM imports and enforces

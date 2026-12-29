@@ -100,11 +100,14 @@ test("report progress and warnings before a terminal engine refusal, never a fil
   expect(f.workers[0]!.terminated).toBe(1);
 });
 
-test("validate captures exact mesh bytes before a delayed catalog can resolve", async () => {
+test.each(["add", "clear"])("capture meshes before delayed profile loading: %s handles", async (edit) => {
   const f = await setup(() => {});
   const pending = Promise.withResolvers<ReturnType<typeof profiles>>();
   f.source.profiles = () => pending.promise;
-  const validation = f.client.request(f.validate(), f.options);
+  const meshes = new Map(f.options.meshes);
+  const validation = f.client.request(f.validate(), { ...f.options, meshes });
+  if (edit === "clear") meshes.clear();
+  else meshes.set("other", f.mesh);
   f.mesh.fill(0);
   pending.resolve(profiles("triangle"));
   const checked = await validation;
@@ -112,6 +115,33 @@ test("validate captures exact mesh bytes before a delayed catalog can resolve", 
   expect(checked.recipe).toEqual(f.recipe);
   await expect(f.client.request(f.slice(f.recipe), f.options)).rejects.toThrow("stale-recipe");
   expect(f.workers).toHaveLength(0);
+});
+
+test("deleting an unused handle cannot turn an invalid invocation into a slice", async () => {
+  const f = await setup((job, worker) => worker.send(complete(job), bytes.slice().buffer));
+  let loads = 0;
+  f.source.profiles = async () => { loads++; return profiles("triangle"); };
+  f.options.meshes.set("unused", f.mesh);
+  const pending = f.client.request(f.slice(f.recipe), f.options);
+  f.options.meshes.delete("unused");
+  await expect(pending).rejects.toThrow("invalid-geometry: unused mesh");
+  expect(loads).toBe(0);
+  expect(f.workers).toHaveLength(0);
+  const retry = await f.client.request(f.slice(f.recipe), f.options);
+  if (retry.op !== "slice") throw Error("Expected a successful retry");
+  retry.file.dispose();
+});
+
+test("access loss after a complete reply still withholds the unverified artifact", async () => {
+  const access = new AbortController();
+  const f = await setup((job, worker) => {
+    worker.send(complete(job), bytes.slice().buffer);
+    expect(worker.terminated).toBe(1);
+    access.abort();
+  });
+  const pending = f.client.request(f.slice(f.recipe), { ...f.options, signal: access.signal });
+  await expect(pending).rejects.toThrow("cancelled");
+  expect(f.workers).toHaveLength(1);
 });
 
 test("reject stale ID, protocol and recipe even for byte-identical output", async () => {
