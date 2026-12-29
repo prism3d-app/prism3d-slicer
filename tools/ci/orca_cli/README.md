@@ -5,6 +5,10 @@ reference engine. Compare the [native helper's export][native] and the
 official CLI's `--export-settings` **before** plate mapping and `Print`
 normalization. Neither JSON is the effective configuration in the G-code.
 
+For the separate `--candidate` run, see [initialized worker vs release
+slices](candidate/results.md). It keeps this settings-only refusal as a
+control and additionally checks the effective output and warnings.
+
 ## Result: three project vectors differ
 
 The release CLI reproduced the [published digest][qualification] on

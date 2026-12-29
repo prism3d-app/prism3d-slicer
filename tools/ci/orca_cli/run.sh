@@ -1,7 +1,11 @@
 #!/bin/sh
-# Run from the repository root. No checkout, preset or model is mounted.
+# Run from the repository root. The release CLI gets no host mounts.
 set -eu
 app=${1:?Supply the path to a local Prism3D Git checkout}
+case "$#:${2-}" in
+    1:|2:--candidate) ;;
+    *) echo "Usage: $0 APP [--candidate]" >&2; exit 2 ;;
+esac
 revision=e3ac339c77614f7a19626884f79b6149a4c77f83
 case "$(uname -m)" in
     arm64|aarch64) ;;
@@ -48,11 +52,30 @@ echo "Local evidence: $out" >&2
     --output "type=local,dest=$temp/inputs" engines/orca
 python3 -B engines/orca/native/verify.py "$temp/inputs"
 cp "$temp/inputs/original.json" "$out/"
+if [ "${2-}" = --candidate ]; then
+    sh "$here/candidate/build.sh" "$out"
+    cp "$temp/inputs/moved.stl" "$out/channel/south.stl" "$out/channel/west.stl" "$temp/"
+    cat >> "$temp/Dockerfile" <<'EOF'
+COPY moved.stl /moved/box.stl
+COPY south.stl /south/box.stl
+COPY west.stl /west/box.stl
+EOF
+fi
 docker buildx build --platform linux/arm64 --target capture --load \
     --iidfile "$temp/image.id" --tag "$image" "$temp"
-docker run --rm --pull never --network none --read-only --cap-drop ALL \
-    --security-opt no-new-privileges --cgroupns private --cpus 2 --memory 4g --pids-limit 128 \
-    --tmpfs /run/slicer:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev \
-    --tmpfs /tmp:size=1g,mode=1777,noexec,nosuid,nodev \
-    "$(cat "$temp/image.id")" > "$out/u1.json"
+capture() {
+    docker run --rm --pull never --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --cgroupns private --cpus 2 --memory 4g --pids-limit 128 \
+        --tmpfs /run/slicer:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev \
+        --tmpfs /tmp:size=1g,mode=1777,noexec,nosuid,nodev \
+        "$(cat "$temp/image.id")" "$@"
+}
+capture > "$out/u1.json"
 ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.evidence
+if [ "${2-}" = --candidate ]; then
+    for fixture in original moved south west; do
+        capture "$fixture" > "$out/$fixture.cli.json"
+    done
+    capture pair > "$out/pair.cli.json"
+    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.candidate.evidence
+fi
