@@ -4,6 +4,14 @@
 
 namespace u1 {
 
+template<class Iterator>
+void insertion_order(Iterator begin, Iterator end)
+{
+    for (auto i = begin; i != end; ++i)
+        for (auto j = i; j != begin && j->arc_length < j[-1].arc_length; --j)
+            std::iter_swap(j, j - 1);
+}
+
 // For finite arc lengths, reproduce the pinned Linux partition order before
 // the stable small-range finish. Equal keys can compete for the same endpoint.
 template<class Iterator>
@@ -12,9 +20,7 @@ void order_range(Iterator begin, Iterator end, unsigned depth)
     auto shorter = [](const auto &a, const auto &b) { return a.arc_length < b.arc_length; };
     const auto size = end - begin;
     if (size <= 16) {
-        for (auto i = begin; i != end; ++i)
-            for (auto j = i; j != begin && shorter(*j, j[-1]); --j)
-                std::iter_swap(j, j - 1);
+        insertion_order(begin, end);
         return;
     }
     if (!depth) {

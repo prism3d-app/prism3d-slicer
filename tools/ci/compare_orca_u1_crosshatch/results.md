@@ -81,8 +81,9 @@ only the generator timestamp. West's executable SHA-256 changes from
 
 This is a compatibility experiment, **not** an upstream ordering policy.
 The sort is shared with other fills. If recursion exhausts its depth
-budget, the helper uses stable sorting, not Linux's heap fallback; tie
-parity there is unproven. Prefer an upstream explicit tie rule; retire
+budget, the helper uses stable sorting, not Linux's heap fallback. A
+separate forced-depth test verifies stability, not parity in that case.
+Prefer an upstream explicit tie rule; retire
 and remeasure on a toolchain or upstream change. No conclusion about
 other meshes, fine layers, warnings, CLI settings parity, browser limits
 or qualification under [SLC-0003](../../../docs/adr/0003-native-reference.md).
