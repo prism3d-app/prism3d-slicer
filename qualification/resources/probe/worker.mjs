@@ -35,23 +35,28 @@ export function boundScratch(fs, limit, noSpace) {
   return stats;
 }
 
+function inspectCleanup(fs) {
+  const jobs = fs.readdir("/tmp/orca-engine").filter((name) => name !== "." && name !== "..");
+  const files = fs.streams.filter((stream) => stream?.path.startsWith("/tmp/orca-engine/"));
+  return { remainingJobs: jobs.length, openFiles: files.length };
+}
+
+function classify(outcome, { refusedGrowth, remainingJobs, openFiles }) {
+  if (remainingJobs || openFiles) return "cleanup-failed";
+  if (!refusedGrowth) return outcome;
+  return outcome === "failed" ? "scratch-limit" : "unexpected-export";
+}
+
 export function probe(engine, triangles, { outputLimit, scratchLimit, fault }) {
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 0 || outputLimit > 512 * 1024)
     throw new RangeError("Bad output limit");
   const fs = engine.FS;
   const stats = boundScratch(fs, scratchLimit, engine._no_space());
   const result = engine._probe(triangles, outputLimit, fault === "revoke", fault === "pressure");
-  let outcome = engine.UTF8ToString(result);
-  if (stats.refusedGrowth) outcome = outcome === "failed" ? "scratch-limit" : "unexpected-export";
-  const acceptedBytes = engine._accepted_bytes();
-  const jobs = fs.readdir("/tmp/orca-engine").filter((name) => name !== "." && name !== "..");
-  const openFiles = fs.streams.filter((stream) => stream?.path.startsWith("/tmp/orca-engine/")).length;
-  if (jobs.length || openFiles) outcome = "cleanup-failed";
-  return {
-    outcome, length: outcome === "returned" ? acceptedBytes : 0,
-    evidence: {
-      ...stats, acceptedBytes, blockBytes: engine._block_bytes(),
-      pressureBytes: engine._pressure_bytes(), remainingJobs: jobs.length, openFiles,
-    },
+  const evidence = {
+    ...stats, ...inspectCleanup(fs), acceptedBytes: engine._accepted_bytes(),
+    blockBytes: engine._block_bytes(), pressureBytes: engine._pressure_bytes(),
   };
+  const outcome = classify(engine.UTF8ToString(result), evidence);
+  return { outcome, evidence, length: outcome === "returned" ? evidence.acceptedBytes : 0 };
 }

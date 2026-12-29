@@ -16,20 +16,23 @@ async function run({ points, limits }) {
   engine.HEAPU8.set(new Uint8Array(points.buffer, points.byteOffset, points.byteLength), engine._mesh());
   postMessage({ loadMs: performance.now() - start, initialHeapBytes: engine.HEAPU8.byteLength });
 
-  // The frozen module posts numeric progress from inside this synchronous call.
+  // Both builds post numeric progress from inside this synchronous call.
   const ready = performance.now();
   const triangles = points.length / 9;
-  const { length, evidence, outcome } = limits
+  const result = limits
     ? probe(engine, triangles, limits)
     : { length: engine._slice(triangles) };
-  const sliceMs = performance.now() - ready;
-  const heapBytes = engine.HEAPU8.byteLength;
-  if (!length && evidence) return postMessage({ sliceMs, heapBytes, evidence, outcome });
-  if (length <= 0 || length > 512 * 1024) return postMessage({ sliceMs, heapBytes, outcome: "failed" });
+  deliver(engine, result, performance.now() - ready);
+}
+
+function deliver(engine, { length, evidence, outcome }, sliceMs) {
+  const stats = { sliceMs, heapBytes: engine.HEAPU8.byteLength, evidence };
+  if (outcome && outcome !== "returned") return postMessage({ ...stats, outcome });
+  if (length <= 0 || length > 512 * 1024) return postMessage({ ...stats, outcome: "failed" });
   const offset = engine._gcode();
   const bytes = engine.HEAPU8.slice(offset, offset + length);
   if (bytes.length !== length) throw new Error("Short output");
-  postMessage({ sliceMs, heapBytes, evidence, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);
+  postMessage({ ...stats, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);
 }
 
 self.addEventListener("message", ({ data }) => {
