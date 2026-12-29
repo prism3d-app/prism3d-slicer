@@ -11,8 +11,8 @@ The [local decision records](adr/README.md) explain the
 [plate contract](adr/0001-headless-plate-contract.md),
 [distribution identities](adr/0002-distribution-adapters.md) and
 [qualification gates](adr/0003-native-reference.md).
-The [architecture pilot](https://github.com/prism3d-app/prism3d-architecture/issues/2)
-tracks the cross-repository views.
+Compare the [test harness](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/experiment.md)
+with the [target runtime](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/target.md).
 
 ## What counts as an engine?
 
@@ -165,3 +165,26 @@ concerns stock Orca 2.5.5: commands diverged on six layers at both placements,
 and nine knurls timed out at both tested layer heights. Firefox preview was
 unavailable in the test container. Neither the smoke test nor matching
 artifact hashes resolve those findings. No manufacturer fork was tested.
+
+## Qualification handoff
+
+Keep the original [native comparison](https://github.com/prism3d-app/prism3d/blob/a1c0f38856f0b2040f0ad836c25cec68a84881ea/docs/development/orca-u1-comparison.md)
+and [browser limits](https://github.com/prism3d-app/prism3d/blob/a1c0f38856f0b2040f0ad836c25cec68a84881ea/docs/development/orca-browser-limits.md)
+reproducible. They reference the application's comparison target, fine-layer
+digest and fixtures, not just this repository's smoke build. Reproduce the
+failures before changing inputs. A regression check must still reject
+the old result even if a new candidate passes.
+
+| Evidence | Producer | What a consumer can conclude |
+| --- | --- | --- |
+| Versioned plate messages, recipe pins and a standalone test adapter | SDK | A client can validate, cancel and recover without Prism3D. No engine has been qualified. |
+| Reviewed worker contract and synthetic signed package | Extensions and host | The host can grant or refuse access, load only the chosen package and discard a failed job. This is not a test of toolpath quality. |
+| Immutable candidate and independent comparison report | Distribution adapter and qualification suite | Only the exact build, runtime, profiles, printer and output combinations that passed are eligible for host testing. |
+| The same candidate exercised in Workspace and Workshop | Prism3D | The real result can be previewed, downloaded and reopened without a server job. This does not select a delivery channel or authorize release. |
+
+Attach source, patch, toolchain and artifact identities, license and source
+records, effective presets, fixture digests, browser versions, measured
+limits and explained differences to the candidate. Record a refusal for
+each failing combination, not a family-wide pass. A changed pin requires
+new evidence. Do not substitute a different distribution, silently upload a
+plate or use the optional server executor to turn a failure into a pass.

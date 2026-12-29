@@ -9,6 +9,12 @@ design and the [decision records](docs/adr/README.md) for the alternatives,
 tradeoffs and checks. The [slicing initiative](https://github.com/prism3d-app/prism3d-architecture/issues/1)
 connects this work to its consumers.
 
+Compare [Today and Target](https://github.com/prism3d-app/prism3d-architecture)
+and follow [ecosystem review](https://github.com/prism3d-app/prism3d-architecture/blob/main/CONTRIBUTING.md)
+before changing the SDK, host or verifier contract. See the
+[qualification handoff](docs/engine-architecture.md#qualification-handoff)
+for the evidence required between repositories.
+
 ## What works here
 
 The [OrcaSlicer experiment](docs/orca-wasm-smoke.md) builds the official
