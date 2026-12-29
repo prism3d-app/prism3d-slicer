@@ -1,0 +1,112 @@
+import { expect, test } from "bun:test";
+import { boundScratch, probe } from "./worker.mjs";
+import { checkProbe } from "./check.mjs";
+
+function filesystem() {
+  const stream = {
+    write({ node }, _buffer, _offset, length, position) {
+      node.usedBytes = Math.max(node.usedBytes, position + length);
+      return length;
+    },
+  };
+  const memfs = {
+    ops_table: { file: { stream: { ...stream } } },
+    stream_ops: stream,
+    resizeFileStorage(node, size) { node.usedBytes = size; },
+  };
+  return { filesystems: { MEMFS: memfs }, ErrnoError: Error, streams: [] };
+}
+
+test("charge both write paths, holes and resize before growth, across files", () => {
+  const fs = filesystem();
+  const stats = boundScratch(fs, 12, 51);
+  const memfs = fs.filesystems.MEMFS;
+  const first = { name: "plate.gcode.tmp", usedBytes: 0 };
+  const post = { name: "plate.gcode.tmp.postprocess", usedBytes: 0 };
+  const stream = memfs.ops_table.file.stream;
+  stream.write({ node: first }, null, 0, 2, 4);
+  stream.write({ node: first }, null, 0, 3, 0); // overwrite
+  memfs.resizeFileStorage(first, 1); // no refund
+  memfs.resizeFileStorage(first, 3);
+  memfs.stream_ops.write({ node: post }, null, 0, 4, 0);
+  expect(stats).toEqual({ firstPassBytes: 8, postBytes: 4, scratchBytes: 12, refusedGrowth: 0 });
+  expect(() => stream.write({ node: post }, null, 0, 5, 4)).toThrow("51");
+  expect(post.usedBytes).toBe(4);
+  expect(() => stream.write({ node: first }, null, 0, 1, 0)).toThrow("51");
+  expect(stats.refusedGrowth).toBe(5);
+  expect(stats.scratchBytes).toBe(12);
+});
+
+test("invalid budgets and unsafe file ends fail before allocation", () => {
+  for (const invalid of [-1, NaN, 0.5, Infinity]) {
+    expect(() => boundScratch(filesystem(), invalid, 51)).toThrow();
+    expect(() => probe({}, 1, { outputLimit: invalid })).toThrow("Bad output limit");
+  }
+  const fs = filesystem();
+  boundScratch(fs, 0, 51);
+  const memfs = fs.filesystems.MEMFS;
+  const node = { name: "in.stl", usedBytes: 0 };
+  expect(() => memfs.stream_ops.write({ node }, null, 0, 1, Number.MAX_SAFE_INTEGER)).toThrow("Bad file end");
+  expect(() => memfs.resizeFileStorage(node, 1)).toThrow("51");
+  expect(node.usedBytes).toBe(0);
+});
+
+test("even a faulty exporter claiming success after ENOSPC or failed cleanup cannot hand off output", () => {
+  const fs = filesystem();
+  const engine = {
+    FS: { ...fs, readdir: () => [".", ".."] },
+    _no_space: () => 51,
+    _probe() {
+      const node = { name: "in.stl", usedBytes: 0 };
+      expect(() => fs.filesystems.MEMFS.resizeFileStorage(node, 10)).toThrow("51");
+      return 1;
+    },
+    UTF8ToString: () => "returned",
+    _accepted_bytes: () => 8, _block_bytes: () => 8, _pressure_bytes: () => 0,
+  };
+  const limits = { scratchLimit: 8, outputLimit: 8 };
+  expect(probe(engine, 1, limits)).toMatchObject({ length: 0, outcome: "unexpected-export" });
+  engine.FS = { ...filesystem(), readdir: () => ["slice-1"] };
+  engine._probe = () => 1;
+  expect(probe(engine, 1, limits)).toMatchObject({ length: 0, outcome: "cleanup-failed" });
+  engine.FS = { ...filesystem(), readdir: () => [], streams: [{ path: "/tmp/orca-engine/slice-1/stale" }] };
+  expect(probe(engine, 1, limits)).toMatchObject({ length: 0, outcome: "cleanup-failed" });
+});
+
+test("refusal evidence must distinguish a rejected final block from a late file-size check", () => {
+  const limits = { outputLimit: 9, scratchLimit: 24 };
+  const evidence = {
+    remainingJobs: 0, openFiles: 0, scratchBytes: 20, firstPassBytes: 9, postBytes: 6,
+    acceptedBytes: 6, blockBytes: 4, refusedGrowth: 0, pressureBytes: 0,
+  };
+  const result = {
+    outcome: "output-limit", retained: true, progress: 97, sliceMs: 300,
+    initialHeapBytes: 100, heapBytes: 100, outputBytes: 0, evidence,
+  };
+  const verify = (record) => checkProbe(record, "output-limit", 15, limits);
+  verify(result);
+  for (const change of [
+    { postBytes: 10 }, { blockBytes: 3 }, { acceptedBytes: 0 }, { remainingJobs: 1 },
+    { scratchBytes: 25 }, { refusedGrowth: 1 }, { pressureBytes: 1 },
+  ]) {
+    expect(() => verify({ ...result, evidence: { ...evidence, ...change } })).toThrow();
+  }
+  expect(() => verify({ ...result, outputBytes: 6 })).toThrow();
+  expect(() => verify({ ...result, retained: false })).toThrow();
+});
+
+test("pressure evidence needs growth and a refused allocation, not just a failed slice", () => {
+  const result = {
+    outcome: "allocation-failed", retained: true, progress: 97, sliceMs: 300,
+    initialHeapBytes: 100, heapBytes: 150, outputBytes: 0,
+    evidence: {
+      remainingJobs: 0, openFiles: 0, scratchBytes: 20, firstPassBytes: 9, postBytes: 6,
+      acceptedBytes: 6, blockBytes: 4, refusedGrowth: 0, pressureBytes: 100,
+    },
+  };
+  const verify = (record) => checkProbe(record, "allocation-failed", 15, { outputLimit: 10, scratchLimit: 24 });
+  verify(result);
+  expect(() => verify({ ...result, heapBytes: 100 })).toThrow();
+  expect(() => verify({ ...result, outcome: "failed" })).toThrow();
+  expect(() => verify({ ...result, evidence: { ...result.evidence, pressureBytes: 0 } })).toThrow();
+});

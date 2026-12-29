@@ -4,9 +4,10 @@ import { chromium } from "./driver/index.mjs";
 import { fixtures } from "./fixtures.mjs";
 import { trial } from "./trial.mjs";
 import { cancelAt, check, deadlineMs } from "./check.mjs";
+import { checkProbe, probeJobs } from "./probe/check.mjs";
 
 const target = process.argv[2];
-assert.ok(["browser", "browser-fine"].includes(target));
+assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
 
 function record(event, fields = {}) {
@@ -32,6 +33,7 @@ async function setup(page) {
   const source = [
     readFileSync(`${target}/browser.mjs`, "utf8"),
     `const encoded = "${readFileSync(`${target}/browser.wasm`, "base64")}";`,
+    target === "diagnostic" ? readFileSync("probe/worker.mjs", "utf8") : "",
     readFileSync("worker.mjs", "utf8"),
   ].join("\n");
   return page.evaluateHandle(({ source, meshes }) => {
@@ -51,7 +53,7 @@ async function replay(page) {
   });
   record("ready", { chromium: browser.version(), architecture: process.arch, deadlineMs });
 
-  async function job(fixture, expected, layers) {
+  async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
     const start = performance.now();
     const closed = page.waitForEvent("worker").then(async (worker) => {
@@ -59,21 +61,27 @@ async function replay(page) {
       return performance.now() - start;
     });
     const [result, closedMs] = await Promise.all([
-      page.evaluate(trial, { session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs }),
+      page.evaluate(trial, { session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs, limits }),
       closed,
     ]);
     result.closedMs = closedMs;
-    record(fixture, result);
+    record(fixture, { ...result, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
-    check(result, expected, layers);
+    if (limits) checkProbe(result, expected, layers, limits);
+    else check(result, expected, layers);
+    return result;
   }
 
-  await job("nine", "deadline");
-  await job("box", "returned", fine ? 28 : 15);
-  await job("nine", "cancelled");
-  await job("box", "returned", fine ? 28 : 15);
-  await job("short", "returned", fine ? 9 : 5);
+  if (target === "diagnostic") {
+    await probeJobs(job);
+  } else {
+    await job("nine", "deadline");
+    await job("box", "returned", fine ? 28 : 15);
+    await job("nine", "cancelled");
+    await job("box", "returned", fine ? 28 : 15);
+    await job("short", "returned", fine ? 9 : 5);
+  }
   await session.evaluate(({ url }) => URL.revokeObjectURL(url));
   await page.close();
   record("closed");

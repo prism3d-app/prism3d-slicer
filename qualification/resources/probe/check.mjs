@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { check } from "../check.mjs";
+
+export async function probeJobs(job) {
+  // Test thresholds only. Derive the exact edges from this run, not a
+  // product policy or a byte count from a different build.
+  const control = { outputLimit: 512 * 1024, scratchLimit: 1024 * 1024 };
+  const box = (expected, limits) => job("box", expected, 15, limits);
+  const { outputBytes, evidence } = await box("returned", control);
+  const exact = { outputLimit: outputBytes, scratchLimit: evidence.scratchBytes };
+  const beforePost = evidence.scratchBytes - evidence.postBytes;
+  for (const [expected, change] of [
+    ["output-limit", { outputLimit: outputBytes - 1 }],
+    ["scratch-limit", { scratchLimit: beforePost - 1 }],
+    ["scratch-limit", { scratchLimit: evidence.scratchBytes - 1 }],
+    ["access-denied", { fault: "revoke" }],
+    ["allocation-failed", { fault: "pressure" }],
+  ]) {
+    const refusal = await box(expected, { ...exact, ...change });
+    if (expected === "scratch-limit") {
+      assert.equal(refusal.evidence.postBytes === 0, change.scratchLimit < beforePost);
+    }
+    const retry = await box("returned", exact);
+    assert.equal(retry.outputBytes, outputBytes);
+    assert.equal(retry.evidence.scratchBytes, evidence.scratchBytes);
+  }
+  await job("short", "returned", 5, control);
+}
+
+function checkMemory(result) {
+  assert.ok(result.heapBytes >= result.initialHeapBytes);
+  assert.ok(result.heapBytes <= 512 * 1024 * 1024);
+  if (result.outcome === "allocation-failed") {
+    assert.equal(result.evidence.pressureBytes, result.initialHeapBytes);
+    assert.ok(result.heapBytes > result.initialHeapBytes);
+  } else {
+    assert.equal(result.evidence.pressureBytes, 0);
+  }
+}
+
+export function checkProbe(result, expected, layers, limits) {
+  assert.equal(result.outcome, expected);
+  assert.equal(result.retained, true);
+  assert.ok(result.progress > 0 && result.sliceMs > 0);
+  checkMemory(result);
+  const stats = result.evidence;
+  assert.equal(stats.remainingJobs, 0);
+  assert.equal(stats.openFiles, 0);
+  assert.ok(stats.scratchBytes <= limits.scratchLimit);
+  assert.ok(stats.firstPassBytes > 0);
+  assert.ok(stats.scratchBytes > stats.firstPassBytes + stats.postBytes);
+  assert.ok(stats.acceptedBytes <= limits.outputLimit);
+  if (expected !== "returned") assert.equal(result.outputBytes, 0);
+  if (expected === "scratch-limit") {
+    assert.equal(stats.scratchBytes + stats.refusedGrowth, limits.scratchLimit + 1);
+    if (!stats.postBytes) assert.equal(stats.acceptedBytes, 0);
+    else assert.equal(stats.postBytes + stats.refusedGrowth, stats.acceptedBytes);
+    return;
+  }
+  assert.equal(stats.refusedGrowth, 0);
+  assert.ok(stats.acceptedBytes > 0);
+  assert.equal(stats.postBytes, stats.acceptedBytes);
+  if (expected === "returned") {
+    check(result, expected, layers);
+    assert.equal(result.outputBytes, stats.acceptedBytes);
+  } else {
+    const blockedEnd = stats.acceptedBytes + stats.blockBytes;
+    assert.equal(blockedEnd, expected === "output-limit" ? limits.outputLimit + 1 : limits.outputLimit);
+  }
+}
