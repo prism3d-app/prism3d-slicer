@@ -46,9 +46,33 @@ function accepts(rule: Setting, value: unknown): value is Scalar {
   }
 }
 
+function presetIndex(scope: Scope, catalog: ProfileCatalog) {
+  const presets = new Map<string, Preset>();
+  for (const preset of catalog.presets) {
+    if (preset.scope !== scope) continue;
+    if (presets.has(preset.id)) refuse("invalid-profile", preset.id);
+    presets.set(preset.id, preset);
+  }
+  return presets;
+}
+
+function ancestors(leaf: Preset, presets: ReadonlyMap<string, Preset>) {
+  const chain = [leaf];
+  const seen = new Set([leaf.id]);
+  let current = leaf;
+  while (current.parent !== undefined) {
+    const parent = presets.get(current.parent);
+    if (!parent || seen.has(parent.id)) refuse("invalid-profile", current.parent);
+    seen.add(parent.id);
+    chain.push(parent);
+    current = parent;
+  }
+  return chain.reverse();
+}
+
 function namespace(scope: Scope, definitions: readonly Setting[], catalog: ProfileCatalog) {
   const rules = new Map<string, Setting>();
-  const presets = new Map<string, Preset>();
+  const presets = presetIndex(scope, catalog);
   const defaults = new Map<string, Scalar>();
   for (const rule of definitions) {
     if (rule.scope !== scope) continue;
@@ -59,12 +83,6 @@ function namespace(scope: Scope, definitions: readonly Setting[], catalog: Profi
       defaults.set(rule.key, rule.default);
     }
   }
-  for (const preset of catalog.presets) {
-    if (preset.scope !== scope) continue;
-    if (presets.has(preset.id)) refuse("invalid-profile", preset.id);
-    presets.set(preset.id, preset);
-  }
-
   function checked(value: unknown): Values {
     const values = record(value, scope);
     const entries = Object.keys(values).sort().map((key) => {
@@ -89,26 +107,40 @@ function namespace(scope: Scope, definitions: readonly Setting[], catalog: Profi
   }
 
   function resolve(pin: { readonly id: string; readonly sha256: string }, changes: Values) {
-    let preset = presets.get(pin.id);
+    const preset = presets.get(pin.id);
     if (!preset || preset.sha256 !== pin.sha256) refuse("invalid-profile", pin.id);
-    const chain: Preset[] = [];
-    const seen = new Set<string>();
-    while (preset) {
-      if (seen.has(preset.id)) refuse("invalid-profile", preset.id);
-      seen.add(preset.id);
-      chain.push(preset);
-      if (preset.parent === undefined) break;
-      const parent = presets.get(preset.parent);
-      if (!parent) refuse("invalid-profile", preset.parent);
-      preset = parent;
-    }
     const merged = new Map(defaults);
-    for (const entry of chain.reverse()) {
+    for (const entry of ancestors(preset, presets)) {
       for (const [key, value] of Object.entries(checked(entry.values))) merged.set(key, value);
     }
     return combine(Object.fromEntries(merged), changes);
   }
   return { checked, combine, resolve };
+}
+
+// Validate dependencies in context. Retain only sparse local deltas, not
+// a copy of the entire process profile for every instance.
+function localSettings(
+  raw: unknown, snapshot: ReturnType<typeof capturePlate>, process: ReturnType<typeof namespace>,
+  plateProcess: Values, allowLocal: boolean,
+) {
+  const local = record(raw, "local");
+  const keys = Object.keys(local).sort();
+  if (keys.length && !allowLocal) refuse("unsupported-feature", "localSettings");
+  const values = new Map<string, Values>();
+  for (const key of keys) {
+    if (!snapshot.ids.has(key)) refuse("invalid-setting", key);
+    values.set(key, process.checked(local[key]));
+  }
+  for (const object of snapshot.plate.objects) {
+    const objectValues = values.get(object.id);
+    const base = objectValues ? process.combine(plateProcess, objectValues) : plateProcess;
+    for (const part of object.parts) {
+      const partValues = values.get(part.id);
+      if (partValues) process.combine(base, partValues);
+    }
+  }
+  return Object.freeze(Object.fromEntries(values));
 }
 
 export function resolveProfiles(
@@ -130,32 +162,15 @@ export function resolveProfiles(
   const machine = namespace("machine", definitions, catalog);
   const process = namespace("process", definitions, catalog);
   const filament = namespace("filament", definitions, catalog);
-  const local = record(raw.local, "local");
-  const keys = Object.keys(local).sort();
-  if (keys.length && !allowLocal) refuse("unsupported-feature", "localSettings");
-  const localValues = new Map<string, Values>();
-  for (const key of keys) {
-    if (!snapshot.ids.has(key)) refuse("invalid-setting", key);
-    localValues.set(key, process.checked(local[key]));
-  }
+  const processChanges = process.checked(raw.process);
+  const plateProcess = process.resolve(pins.process, processChanges);
   const overrides = Object.freeze({
     distributionId: pins.distributionId,
     machine: machine.checked(raw.machine),
-    process: process.checked(raw.process),
+    process: processChanges,
     filaments: Object.freeze(slots.map(filament.checked)),
-    local: Object.freeze(Object.fromEntries(localValues)),
+    local: localSettings(raw.local, snapshot, process, plateProcess, allowLocal),
   });
-  const plateProcess = process.resolve(pins.process, overrides.process);
-  // Validate dependencies in context. Retain only sparse local deltas, not
-  // a copy of the entire process profile for every instance.
-  for (const object of snapshot.plate.objects) {
-    const objectValues = localValues.get(object.id);
-    const base = objectValues ? process.combine(plateProcess, objectValues) : plateProcess;
-    for (const part of object.parts) {
-      const partValues = localValues.get(part.id);
-      if (partValues) process.combine(base, partValues);
-    }
-  }
   const settings = Object.freeze({
     machine: machine.resolve(pins.machine, overrides.machine),
     process: plateProcess,

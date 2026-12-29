@@ -1,6 +1,6 @@
 import { capturePlate, type PlateCapabilities } from "./plate";
 import { resolveProfiles, type ProfileCatalog, type Setting } from "./profiles";
-import { prepareRecipe, readSelection, requireSelection, type ResolvedSelection } from "./recipe";
+import { prepareRecipe, readSelection, requireSelection, type ResolvedSelection, type SliceRecipe } from "./recipe";
 import { contentDigest, fields, identifier, record, refuse } from "./wire";
 
 export { prepareRecipe, matchesResult, RecipeError, type ResolvedSelection, type SliceRecipe, type SliceResult } from "./recipe";
@@ -22,7 +22,7 @@ export interface PlateInputs {
 
 export const MAX_CONTROL_BYTES = 1024 * 1024;
 
-function envelope(json: string, available: ResolvedSelection) {
+function parseControl(json: string) {
   if (typeof json !== "string") refuse("invalid-message", "control");
   if (json.length > MAX_CONTROL_BYTES || new TextEncoder().encode(json).length > MAX_CONTROL_BYTES) {
     refuse("limit", "control");
@@ -33,7 +33,11 @@ function envelope(json: string, available: ResolvedSelection) {
   } catch {
     refuse("invalid-message", "JSON");
   }
-  const raw = record(value, "control");
+  return record(value, "control");
+}
+
+function envelope(json: string, available: ResolvedSelection) {
+  const raw = parseControl(json);
   if (raw["protocol"] !== 1) refuse("protocol", "protocol");
   const id = identifier(raw["id"], "id");
   const op = raw["op"];
@@ -51,6 +55,12 @@ function envelope(json: string, available: ResolvedSelection) {
   if (op === "describe") return { id, op } as const;
   if (op === "cancel") return { id, op } as const;
   refuse("invalid-message", "op");
+}
+
+function checkDigests(saved: SliceRecipe, actual: SliceRecipe) {
+  if (saved.plateSha256 !== actual.plateSha256) refuse("stale-recipe", "plate");
+  if (saved.settingsSha256 !== actual.settingsSha256) refuse("stale-recipe", "settings");
+  if (saved.overridesSha256 !== actual.overridesSha256) refuse("stale-recipe", "overrides");
 }
 
 /** Decode one protocol-1 control message. No worker, storage or network access. */
@@ -81,8 +91,7 @@ export async function prepareRequest(json: string, engine: EngineDescription, in
     contentDigest(plate), contentDigest(settings), contentDigest(overrides),
   ]);
   const recipe = Object.freeze({ selection: selected, plateSha256, settingsSha256, overridesSha256 });
-  if (saved && (saved.plateSha256 !== plateSha256 || saved.settingsSha256 !== settingsSha256 ||
-    saved.overridesSha256 !== overridesSha256)) refuse("stale-recipe", "recipe");
+  if (saved) checkDigests(saved, recipe);
   if (op === "validate") return Object.freeze({ protocol: 1, id, op, recipe, settings });
   return Object.freeze({ protocol: 1, id, op, recipe, settings, plate, maxOutputBytes, readMesh: snapshot.buffers.readMesh });
 }

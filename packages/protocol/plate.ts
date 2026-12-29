@@ -54,6 +54,20 @@ function paint(value: unknown, faces: number, materials: number, features: reado
   }));
 }
 
+function copyTriangles(source: Uint8Array | undefined, key: string, remaining: number) {
+  if (!(source instanceof Uint8Array) || !source.byteLength || source.byteLength % triangleBytes) {
+    refuse("invalid-geometry", key);
+  }
+  if (source.byteLength > remaining) refuse("limit", key);
+  if (!(source.buffer instanceof ArrayBuffer)) refuse("invalid-geometry", key);
+  const copy = new Uint8Array(source);
+  const view = new DataView(copy.buffer);
+  for (let i = 0; i < view.byteLength; i += 4) {
+    if (!Number.isFinite(view.getFloat32(i, true))) refuse("invalid-geometry", key);
+  }
+  return copy;
+}
+
 /** Capture only the referenced views. A handle may be shared by multiple instances. */
 function captureMeshes(inputs: ReadonlyMap<string, Uint8Array>, limit: number) {
   if (!Number.isSafeInteger(limit) || limit <= 0) refuse("limit", "maxInputBytes");
@@ -63,18 +77,8 @@ function captureMeshes(inputs: ReadonlyMap<string, Uint8Array>, limit: number) {
     const key = identifier(value, "mesh");
     const prior = copies.get(key);
     if (prior) return { key, faces: prior.byteLength / triangleBytes };
-    const source = inputs.get(key);
-    if (!(source instanceof Uint8Array) || !source.byteLength || source.byteLength % triangleBytes) {
-      refuse("invalid-geometry", key);
-    }
-    if (source.byteLength > remaining) refuse("limit", key);
-    if (!(source.buffer instanceof ArrayBuffer)) refuse("invalid-geometry", key);
-    const copy = new Uint8Array(source);
+    const copy = copyTriangles(inputs.get(key), key, remaining);
     remaining -= copy.byteLength;
-    const view = new DataView(copy.buffer);
-    for (let i = 0; i < view.byteLength; i += 4) {
-      if (!Number.isFinite(view.getFloat32(i, true))) refuse("invalid-geometry", key);
-    }
     copies.set(key, copy);
     return { key, faces: copy.byteLength / triangleBytes };
   }
@@ -92,6 +96,13 @@ function captureMeshes(inputs: ReadonlyMap<string, Uint8Array>, limit: number) {
     return Object.freeze(pins);
   }
   return { capture, readMesh, pins };
+}
+
+function partKind(kind: unknown, partId: string, features: readonly PlateFeature[]) {
+  if (kind === "solid") return kind;
+  if (kind !== "modifier" && kind !== "negative") refuse("unsupported-feature", `${partId}.kind`);
+  if (!features.includes(kind)) refuse("unsupported-feature", kind);
+  return kind;
 }
 
 export function capturePlate(value: unknown, caps: PlateCapabilities, inputs: ReadonlyMap<string, Uint8Array>) {
@@ -113,9 +124,7 @@ export function capturePlate(value: unknown, caps: PlateCapabilities, inputs: Re
   function part(value: unknown) {
     const p = fields(value, "part", "id", "kind", "mesh", "transform", "material", "paint");
     const partId = unique(p.id);
-    const kind = p.kind;
-    if (kind !== "solid" && kind !== "modifier" && kind !== "negative") refuse("unsupported-feature", `${partId}.kind`);
-    if (kind !== "solid" && !caps.features.includes(kind)) refuse("unsupported-feature", kind);
+    const kind = partKind(p.kind, partId, caps.features);
     const mesh = buffers.capture(p.mesh);
     const faces = paint(p.paint, mesh.faces, materials.length, caps.features);
     if (kind !== "solid" && (p.material !== null || faces.length)) refuse("invalid-material", partId);
