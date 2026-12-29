@@ -4,13 +4,18 @@ Headless slicing tools for browser applications. This repository is the
 home for the public SDK and the engine build recipes. It does not contain
 a plate editor, a playground, a printer connection or a hosted service.
 
+Read the [proposed engine architecture](docs/engine-architecture.md) for
+the production contract, manufacturer forks and qualification policy.
+
 ## What works here
 
 The [OrcaSlicer experiment](docs/orca-wasm-smoke.md) builds the official
 2.5.5 source for serial WebAssembly, runs a fixed Snapmaker U1 fixture
 offline under Node, and checks the separate worker build against its
-recorded digests. It does not produce a qualified engine package. The
-public SDK, Bambu Studio and PrusaSlicer adapters are still planned.
+recorded digests. **This build is not qualified.** The U1 is a printer
+fixture for stock OrcaSlicer, not a build of Snapmaker Orca. See the
+[no-go decision](https://github.com/prism3d-app/prism3d-slicer/issues/14).
+The public SDK and production engine adapters are still planned.
 
 From this directory, with Python 3.11+ and native ARM64 Docker with BuildKit:
 
