@@ -1,0 +1,5 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -779 +779,2 @@
++    m_print_config.set_key_value("layer_height", new ConfigOptionFloat(0.10));
+     std::map<std::string, std::string> validity = m_print_config.validate(true);

@@ -1,0 +1,14 @@
+--- a/engine/deps/build-deps.sh
++++ b/engine/deps/build-deps.sh
+@@ -54,2 +54,2 @@
+-PREFIX=$ORCA_WASM_ROOT/prefix-$VARIANT
+-BLD=$(mixed_path "${DEPS_BUILD:-$ORCA_WASM_ROOT/build-deps/$VARIANT}")
++PREFIX=$CMAKE_INSTALL_PREFIX
++BLD=$ORCA_WASM_ROOT/native-deps
+@@ -126,3 +126,0 @@
+-  -DCMAKE_C_FLAGS="$CFLAGS_V"
+-  -DCMAKE_CXX_FLAGS="$CXXFLAGS_V"
+-  -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS_V"
+@@ -155 +152 @@
+-  emcmake cmake -S "$src" -B "$BLD/$stamp" "${CM_COMMON[@]}" "$@"
++  cmake -S "$src" -B "$BLD/$stamp" "${CM_COMMON[@]}" "$@"
