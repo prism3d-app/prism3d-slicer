@@ -120,12 +120,18 @@ access. A failed slice cannot trigger an upload or a different engine.
    distribution and build. Test two distributions side by side, including
    offline reopen and withdrawal of just one.
 
-Beta Ready requires four independently qualified browser packages: stock
-OrcaSlicer, Bambu Studio, PrusaSlicer and [Snapmaker Orca](https://github.com/prism3d-app/prism3d-slicer/issues/25).
+Beta Ready requires five independently qualified browser packages: stock
+OrcaSlicer, Bambu Studio, PrusaSlicer, Snapmaker Orca and ELEGOO Slicer.
 Use the [same U1 plate](https://github.com/prism3d-app/prism3d-slicer/issues/26)
-to exercise both Orca distributions. Neither can satisfy the other's gate.
-A no-go blocks that target; it does not authorize substitution. Further
-manufacturer distributions require their own scope decision.
+to exercise stock OrcaSlicer and Snapmaker Orca.
+
+For [ELEGOO Slicer](https://github.com/elegooofficial/ElegooSlicer), start
+with Centauri Carbon and Centauri Carbon 2. Establish [native references](https://github.com/prism3d-app/prism3d-slicer/issues/29)
+for each printer and [qualify the browser package](https://github.com/prism3d-app/prism3d-slicer/issues/30)
+against the matching ELEGOO release. Include bed selection, wipe positions
+and Carbon 2 multicolor flushing, tool mapping and estimates. A stock Orca
+preset cannot satisfy these checks. A no-go blocks the affected target;
+it does not authorize substitution.
 
 ## Proposed layout
 
@@ -134,6 +140,7 @@ packages/{protocol,sdk,runtime,profiles,testing}/
 shared/slic3r/                       # proven common build and bridge helpers
 engines/orca/                         # stock distribution
 engines/snapmaker-orca/               # separate source, adapter and profile pins
+engines/elegoo-slicer/                # ELEGOO's FDM distribution
 engines/{bambu-studio,prusaslicer}/
 qualification/{fixtures,native,browser,comparisons,benchmarks}/
 experiments/stock-orca-wasm/          # frozen proof, not a product
