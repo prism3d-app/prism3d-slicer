@@ -2,8 +2,7 @@
 
 **Status: proposed.** This is a target architecture, not a supported-engine
 list. The [stock Orca experiment](orca-wasm-smoke.md) is frozen evidence,
-not the public interface. Production WASM work is paused pending an explicit
-restart. One [headless platform epic](https://github.com/prism3d-app/prism3d-slicer/issues/4)
+not the public interface. One [headless platform epic](https://github.com/prism3d-app/prism3d-slicer/issues/4)
 tracks the SDKs and engine extensions. Its [Beta acceptance feature](https://github.com/prism3d-app/prism3d-slicer/issues/5)
 requires the same five qualified packages in a standalone consumer and both
 Prism3D shells. This is one delivery goal, not one version or binary.
@@ -86,7 +85,7 @@ Keep these identities independent in package manifests and result recipes:
 - **Profiles:** compatible distribution and build constraints, catalog
   revision and digests of resolved presets, including inherited inputs.
 
-Bind the selection to the input digest, printer and nozzle, effective
+Bind the [recipe identity](recipe-identity.md) to the input digest, printer and nozzle, effective
 settings, overrides and output identity. A new build or catalog makes a new
 recipe. Reopening an existing recipe checks its exact pins and current
 approval. If missing or revoked, keep the plate editable and explain the

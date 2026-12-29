@@ -1,0 +1,18 @@
+{
+  "name": "@prism3d/slicer",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "exports": {
+    "./protocol": "./packages/protocol/recipe.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}

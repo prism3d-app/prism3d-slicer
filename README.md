@@ -17,6 +17,15 @@ for the evidence required between repositories.
 
 ## What works here
 
+The [recipe identity contract](docs/recipe-identity.md) checks an exact
+engine selection before execution and compares saved results without
+loading an engine. Run the protocol checks with Bun 1.4.4:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run check
+```
+
 The [OrcaSlicer experiment](docs/orca-wasm-smoke.md) builds the official
 2.5.5 source for serial WebAssembly, runs a fixed Snapmaker U1 fixture
 offline under Node, and checks the separate worker build against its
