@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.24)
+project(native_u1 LANGUAGES C CXX)
+if (EMSCRIPTEN OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    message(FATAL_ERROR "The native reference requires Linux arm64")
+endif ()
+
+set(ORCA_SRC "/work/orca")
+set(ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+list(PREPEND CMAKE_MODULE_PATH "${ENGINE_DIR}/cmake" "${ORCA_SRC}/cmake/modules")
+set(CMAKE_CXX_STANDARD 17)
+set(ENGINE_PCH ON)
+set(CGAL_DISABLE_GMP ON)
+add_compile_definitions(BBL_RELEASE_TO_PUBLIC=1 WXINSPECTOR_DISABLE wxUSE_UNICODE
+    _UNICODE UNICODE WXINTL_NO_GETTEXT_MACRO wxNO_UNSAFE_WXSTRING_CONV CGAL_DISABLE_GMP)
+add_compile_options(-fsigned-char -ffp-contract=off)
+include_directories(SYSTEM "${ORCA_SRC}/src")
+include(Dependencies)
+include(Libslic3r)

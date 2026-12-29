@@ -79,6 +79,66 @@ RUN --network=none cd build && sha256sum --check browser.sha256
 FROM scratch AS browser
 COPY --from=worker /work/build/browser.mjs /work/build/browser.wasm /
 
+# Sensitivity trial only. Override one resolved value before validation,
+# not the initial layer, preset files, or the locked stock worker above.
+FROM worker AS fine-worker
+COPY fine.patch .
+RUN --network=none git apply --unidiff-zero fine.patch && \
+    cmake --build build --target browser -j6 && cd build && sha256sum browser.mjs browser.wasm
+COPY browser-fine.sha256 build/
+RUN --network=none cd build && sha256sum --check browser-fine.sha256
+
+FROM scratch AS browser-fine
+COPY --from=fine-worker /work/build/browser.mjs /work/build/browser.wasm /
+
+# Rebuild the same source closure for Linux arm64 in a separate prefix.
+# No AppImage, Wasm objects, network or external model in the reference.
+FROM smoke AS native-deps
+ENV CC="/emsdk/upstream/bin/clang --target=aarch64-linux-gnu" \
+    CXX="/emsdk/upstream/bin/clang++ --target=aarch64-linux-gnu" \
+    CMAKE_INSTALL_PREFIX=/work/native-prefix CMAKE_PREFIX_PATH=/work/native-prefix
+COPY native/dependencies.patch .
+RUN --network=none git apply --unidiff-zero dependencies.patch && \
+    bash engine/deps/build-deps.sh boost eigen cereal cgal nlopt libnoise qhull jpeg
+WORKDIR /work/deps-src
+# libpng invokes the C preprocessor without Clang's explicit target argument.
+RUN --network=none export CC=gcc && \
+    tar xf /emsdk/upstream/emscripten/cache/ports/zlib.3.2.tar.gz && \
+    tar xf /emsdk/upstream/emscripten/cache/ports/libpng.6.58.tar.gz && \
+    cmake -G Ninja -S zlib-1.3.2 -B native-z -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX \
+      -DCMAKE_BUILD_TYPE=Release -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF && \
+    cmake --build native-z --target install -j8 && \
+    cmake -G Ninja -S libpng-1.6.58 -B native-png -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX \
+      -DCMAKE_BUILD_TYPE=Release -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF && \
+    cmake --build native-png --target install -j8 && \
+    cmake -G Ninja -S expat-2.10.0 -B native-expat -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX \
+      -DCMAKE_BUILD_TYPE=Release -DEXPAT_SHARED_LIBS=OFF -DEXPAT_DTD=ON -DEXPAT_GE=ON \
+      -DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_TESTS=OFF -DEXPAT_BUILD_DOCS=OFF && \
+    cmake --build native-expat --target install -j8
+WORKDIR /work
+
+FROM native-deps AS native-core
+COPY native/CMakeLists.txt engine/
+RUN --network=none cmake -G Ninja -S engine -B native-build -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" && cmake --build native-build --target libslic3r -j6 -- -k0
+
+FROM native-core AS native
+COPY native/reference.cpp native/reference.cmake engine/
+COPY native/reference.sha256 .
+RUN --network=none echo 'include(reference.cmake)' >> engine/CMakeLists.txt && \
+    cmake --build native-build --target reference -j5 && \
+    sha256sum --check reference.sha256 && \
+    ln -s /work/resources /resources && install -d -o 10001 /evidence && \
+    sha256sum native-build/reference > /evidence/native.sha256
+USER 10001
+RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
+    timeout 60 native-build/reference original && timeout 60 native-build/reference moved
+COPY native/verify.py .
+RUN --network=none python3 -B verify.py /evidence
+
+FROM scratch AS comparison
+COPY --from=native /evidence/ /
+
 # Keep the harness separate from all sources, build state and credentials.
 FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS proof
 WORKDIR /proof

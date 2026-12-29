@@ -15,6 +15,11 @@ From the repository root, on native Linux arm64 Docker with BuildKit
 sh tools/ci/verify-orca.sh
 ```
 
+This runs the Node smoke and checks the stock and fine browser artifacts.
+Add `--with-native` to also compile the Linux reference and rerun both
+placements. Neither command runs a browser. See [retaining the exports](#retaining-the-exports)
+for the separate build targets.
+
 Check each exit status. A download, checksum, patch, compile, dependency
 test, timeout or slice failure is a failed experiment. Never fall back to
 a native slice. Use `python3 -B -m unittest tools.ci.tests.orca_u1_inputs_test`
@@ -55,10 +60,69 @@ only the two runtime files. Its default command kills Node after
 the serial scheduler tests user cancellation.
 
 The [separate browser experiment](https://github.com/prism3d-app/prism3d/blob/e3ac339c77614f7a19626884f79b6149a4c77f83/docs/development/orca-browser-proof.md) tests translated
-3MF, local preview/download, privacy and cancellation. [Same-source comparison](https://github.com/prism3d-app/prism3d/issues/1590)
-and [browser limits](https://github.com/prism3d-app/prism3d/issues/1591)
-remain unproven. Do not use the smoke to claim full settings, placement,
-tool-change, firmware or safety equivalence. See [ADR 0037](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md).
+3MF, local preview/download, privacy and cancellation. The later
+[comparison][comparison] found different commands on six layers at both
+placements (first mismatch: native 2,719 vs worker 2,720 mm/min). The
+[resource trials][limits] timed out after 60 seconds on nine knurls at
+both layer heights. Firefox lacked 3D preview in the test container.
+The [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14) stands.
+Reproducing these builds does not repeat those browser tests, qualify
+the engine or authorize printing. See [ADR 0037](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md).
+
+## Retaining the exports
+
+Use fresh output directories. Each command needs only `engines/orca` as
+its build context, not an application checkout. `comparison` is opt-in
+because it compiles the core a second time. BuildKit caches even the
+reference runs; `--no-cache-filter native` repeats them. Use `--no-cache`
+instead to rebuild from scratch.
+
+```sh
+docker buildx build --platform linux/arm64 --target browser \
+  --output type=local,dest=target/orca-browser engines/orca
+docker buildx build --platform linux/arm64 --target browser-fine \
+  --output type=local,dest=target/orca-browser-fine engines/orca
+docker buildx build --platform linux/arm64 --target comparison --no-cache-filter native \
+  --output type=local,dest=target/orca-native engines/orca
+python3 -B engines/orca/native/verify.py target/orca-native
+```
+
+These targets preserve Maxwell Burdick's [Prism3D proof][proof] from
+[PR #1638](https://github.com/prism3d-app/prism3d/pull/1638)
+(AGPL-3.0-or-later). The native CMake files, dependency patch, reference
+and fine lock are unchanged. The same [port attribution](#port-review-and-patch-inventory),
+[profile pins](../engines/orca/u1.sha256) and [license review](#license-inventory-not-redistribution-clearance)
+apply. No binaries or generated toolpaths belong in source control.
+
+- `browser` and `browser-fine` each export `browser.mjs` and `browser.wasm`.
+  Check the [stock](../engines/orca/browser.sha256) and
+  [fine](../engines/orca/browser-fine.sha256) locks separately: identical
+  glue, different modules. After verifying stock, the build applies the
+  [fine patch](../engines/orca/fine.patch) in place of the proof's inline
+  edit. It sets resolved `layer_height` to
+  0.10 mm before validation, leaving the first layer at 0.25 mm and the
+  embedded 0.20 Standard preset unchanged. Remove this override when the
+  sensitivity trial ends. It is not a general settings interface.
+- `comparison` exports `native.sha256` and `original` / `moved` files
+  (`.stl`, `.json`, `.gcode` for each). The [reference](../engines/orca/native/reference.cpp)
+  constructs the box at X 33 and 63 mm directly, not through a 3MF loader.
+  It shares configuration helpers but calls Orca's print pipeline without
+  the worker. It is **not** the release CLI; the settings export differs
+  from the earlier CLI record. The build checks the [ELF digest](../engines/orca/native/reference.sha256)
+  before running two non-root, offline processes with a 256 MiB temporary
+  filesystem and 60 seconds per placement. The 512 KiB check is **after**
+  G-code export, not a write limit.
+
+The [export check](../engines/orca/native/verify.py) uses the native mesh
+digests in the [comparison report][comparison] and the [app test's][pins]
+settings, effective configuration and ordered command digests. Raw G-code
+contains a timestamp. Hash the lines between configuration markers and,
+separately, all nonempty commands stripped of semicolon comments and
+surrounding whitespace, each joined with LF and no added final newline.
+These are **native** regression pins, not expected browser commands.
+Use the exports for [comparison](https://github.com/prism3d-app/prism3d-slicer/issues/20)
+and [resource tests](https://github.com/prism3d-app/prism3d-slicer/issues/21)
+without substituting one target for another.
 
 ## Build identity and runtime boundary
 
@@ -172,6 +236,15 @@ and a threaded bridge; Muon's serial TBB shim derives from that work.
   the reference STL's zero header and normals. These assumptions are
   private to this single fixture. No caller-selected preset, mesh,
   printer, other tool, multi-material job or general project import.
+- [Native dependency patch](../engines/orca/native/dependencies.patch):
+  after staging the same smoke inputs, switch the port's CMake commands
+  to a separate prefix without Wasm flags. Use the pinned SDK image's
+  Clang 24 targeting `aarch64-linux-gnu` with libstdc++ and GCC 13 for
+  zlib, libpng and Expat. The [native core](../engines/orca/native/CMakeLists.txt)
+  keeps serial shims and the Arachne fix, uses signed char and disables
+  fused multiply-add contraction. It does not use the Wasm CGAL header
+  workaround or forced rounding mode. Retire this patch when the port
+  supports a separate native build.
 
 Drop each port change when the pinned upstream supplies that behavior;
 remove the fixture glue rather than exposing it as an SDK.
@@ -202,6 +275,10 @@ glue, profile sources and projection, notices, license texts and required
 relinking materials. Test rebuilding from the offer and provide the
 network source offer where applicable. No assets are published by this test.
 
+[proof]: https://github.com/prism3d-app/prism3d/tree/86a735df99523d63b7b694e06cc032b9363cbff0/tools/ci/orca_wasm
+[comparison]: https://github.com/prism3d-app/prism3d/blob/86a735df99523d63b7b694e06cc032b9363cbff0/docs/development/orca-u1-comparison.md
+[limits]: https://github.com/prism3d-app/prism3d/blob/86a735df99523d63b7b694e06cc032b9363cbff0/docs/development/orca-browser-limits.md
+[pins]: https://github.com/prism3d-app/prism3d/blob/86a735df99523d63b7b694e06cc032b9363cbff0/e2e/apps/slicer/orca/comparison.proof.ts
 [orca]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
 [muon]: https://github.com/Muon-3D/muon3d-slicer-engine/tree/207d6dd47db10fa61afd51e854b8ffd54043943b
 [patches]: https://github.com/Muon-3D/muon3d-slicer-engine/blob/207d6dd47db10fa61afd51e854b8ffd54043943b/engine/PATCHES.md
