@@ -48,7 +48,7 @@ evidence of a WASM run.
   compares comments and their command positions, normalizing only the
   generated date/time in the header. Metadata alone can block a match.
 
-## Historical refusal, not a new reproduction
+## Historical refusal
 
 [Issue #14](https://github.com/prism3d-app/prism3d-slicer/issues/14#issuecomment-8193476459)
 records command **107**, `G1 F2719` versus `G1 F2720`, for both placements.
@@ -58,9 +58,9 @@ original box the layer-1 bottom surface starts at (41.993, 28.921)
 versus (41.079, 28.007) and the first diagonal reverses. Compare the
 full report with the linked table; none of these changes is allowed.
 
-The tests use reduced synthetic controls, not those four exports. Hashes
-cannot reconstruct them. [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20)
-still needs fresh paired runs with verified build and mesh provenance,
-the full upstream CLI settings cross-check, path-choice and cooling
-analysis, and independent semantic checks including warnings. A match
-does not diagnose the cause or qualify an engine.
+The parser tests use reduced synthetic controls, not those four exports.
+See the [separate source experiment](compare_orca_u1_trace/direction.md)
+for fresh paired runs, the singleton draw that changes path direction and
+the downstream cooling adjustment. [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20)
+still needs the upstream CLI settings cross-check and independent semantic
+checks including warnings. A match does not qualify an engine.

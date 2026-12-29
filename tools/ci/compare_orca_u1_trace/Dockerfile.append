@@ -1,0 +1,27 @@
+
+# Append only for #20. Both parent stages have already checked their locks.
+FROM native AS native-trace
+USER root
+COPY --from=probe direction.patch source.sha256 ./
+RUN --network=none sha256sum -c source.sha256 && git apply --unidiff-zero direction.patch && \
+    cmake --build native-build --target reference -j2 && \
+    install -d -o 10001 /trace /trace/control /trace/skip
+USER 10001
+RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
+    set -eu; for name in original moved; do \
+        timeout 60 native-build/reference "$name" 2>"/trace/control/$name.log"; \
+        cp "/evidence/$name.gcode" /trace/control/; \
+        U1_SKIP_SINGLETON=1 timeout 60 native-build/reference "$name" 2>"/trace/skip/$name.log"; \
+        cp "/evidence/$name.gcode" /trace/skip/; \
+    done
+
+FROM worker AS worker-trace
+COPY --from=probe direction.patch source.sha256 ./
+RUN --network=none sha256sum -c source.sha256 && git apply --unidiff-zero direction.patch && \
+    cmake --build build --target browser -j2
+
+FROM scratch AS direction
+COPY --from=native /evidence/ /native/
+COPY --from=worker /work/build/browser.mjs /work/build/browser.wasm /stock/
+COPY --from=native-trace /trace/ /
+COPY --from=worker-trace /work/build/browser.mjs /work/build/browser.wasm /instrumented/
