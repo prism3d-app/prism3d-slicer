@@ -7,6 +7,13 @@ restart. The [SDK](https://github.com/prism3d-app/prism3d-slicer/issues/4)
 and [engines](https://github.com/prism3d-app/prism3d-slicer/issues/5) epics
 track the work.
 
+The [local decision records](adr/README.md) explain the
+[plate contract](adr/0001-headless-plate-contract.md),
+[distribution identities](adr/0002-distribution-adapters.md) and
+[qualification gates](adr/0003-native-reference.md).
+The [architecture pilot](https://github.com/prism3d-app/prism3d-architecture/issues/2)
+tracks the cross-repository views.
+
 ## What counts as an engine?
 
 Give each independently maintained slicer distribution its own stable ID.
