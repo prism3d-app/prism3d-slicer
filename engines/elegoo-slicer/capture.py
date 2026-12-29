@@ -163,21 +163,31 @@ def bounds(points):
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
-def paths(lines):
+def move_parameters(line):
+    words = line.partition(";")[0].split()
+    return {p[0]: float(p[1:]) for p in words[1:]}
+
+
+def extrusion_endpoints(lines):
     """Endpoints only, for this release's absolute XY, relative E fixtures."""
-    points = defaultdict(list)
     x = y = tool = feature = None
     for line in lines:
         if line.startswith(";TYPE:"):
             feature = line[6:]
         if re.fullmatch(r"T\d+", line):
             tool = line
-        if not line.startswith("G1 "):
+        if not line.startswith(("G1 ", "G2 ", "G3 ")):
             continue
-        args = {p[0]: float(p[1:]) for p in line.partition(";")[0].split()[1:]}
+        args = move_parameters(line)
         x, y = args.get("X", x), args.get("Y", y)
-        if args.get("E", 0) > 0 and ("X" in args or "Y" in args):
-            points[(feature, tool)].append((x, y))
+        if line.startswith("G1 ") and args.get("E", 0) > 0 and args.keys() & {"X", "Y"}:
+            yield feature, tool, (x, y)
+
+
+def paths(lines):
+    points = defaultdict(list)
+    for feature, tool, point in extrusion_endpoints(lines):
+        points[(feature, tool)].append(point)
     return {
         f"{feature} {tool}": bounds(xy)
         for (feature, tool), xy in points.items()
