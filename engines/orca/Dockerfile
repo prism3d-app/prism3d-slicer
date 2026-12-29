@@ -77,4 +77,4 @@ RUN --network=none gzip -n -9 -k u1.js u1.wasm && wc -c u1.* && sha256sum u1.*
 COPY tools/ci/orca_wasm/smoke.sha256 .
 RUN --network=none sha256sum --check smoke.sha256
 USER 10001
-CMD ["timeout", "--kill-after=2s", "60s", "node", "u1.js"]
+CMD ["timeout", "--kill-after=2s", "60s", "node", "--permission", "--allow-fs-read=/proof/u1.js", "--allow-fs-read=/proof/u1.wasm", "u1.js"]
