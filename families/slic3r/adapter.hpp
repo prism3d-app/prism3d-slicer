@@ -16,6 +16,8 @@ struct Geometry {
     const float *xyz;
     std::size_t floats;
     std::array<double, 12> transform;
+
+    bool complete_triangles() const { return xyz && floats && floats % 9 == 0; }
 };
 
 using Point = std::array<double, 3>;
@@ -78,7 +80,7 @@ template<class Coordinates, class Binding, class Part, class Check>
 bool add(Binding &binding, const Part &part, Check check)
 {
     const Geometry &mesh = part.geometry;
-    if (!mesh.xyz || !mesh.floats || mesh.floats % 9 || !binding.begin_part(part))
+    if (check() || !mesh.complete_triangles() || !binding.begin_part(part))
         return false;
     for (std::size_t i = 0; i < mesh.floats; i += 9) {
         if (check() || !add_triangle<Coordinates>(binding, mesh.xyz + i, mesh.transform))
@@ -116,8 +118,6 @@ Result execute(const Input &input, std::size_t limit, Job<Host> &job)
     if (!binding.setup(input))
         return BindingError::setup;
     for (const auto &part : input.parts) {
-        if (auto error = job.check())
-            return *error;
         if (!add<Coordinates>(binding, part, [&] { return job.check(); }))
             return BindingError::model;
     }
