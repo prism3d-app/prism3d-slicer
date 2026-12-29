@@ -52,6 +52,12 @@ function receiveFile(value: unknown, limit: number) {
   return new Uint8Array(structuredClone(output, { transfer: [output] }));
 }
 
+function progress(raw: unknown) {
+  const { percent } = fields(raw, "progress", "protocol", "id", "op", "percent");
+  if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) invalid();
+  return { op: "progress" as const, percent };
+}
+
 // A terminal reply is one complete transfer. Never concatenate partial files.
 function decode(value: unknown, job: SliceJob) {
   const control = record(value, "reply")["control"];
@@ -68,11 +74,8 @@ function decode(value: unknown, job: SliceJob) {
   }
   fields(value, "reply", "control");
   switch (raw["op"]) {
-    case "progress": {
-      const { percent } = fields(raw, "progress", "protocol", "id", "op", "percent");
-      if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) invalid();
-      return { op: "progress" as const, percent };
-    }
+    case "progress":
+      return progress(raw);
     case "warning":
       return { op: "warning" as const, ...diagnostic(raw) };
     case "failed":

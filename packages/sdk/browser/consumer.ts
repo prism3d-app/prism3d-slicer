@@ -1,5 +1,5 @@
 import { createClient, SliceError, type EngineSource, type SliceEvent } from "@prism3d/slicer";
-import { PlateError } from "@prism3d/slicer/protocol";
+import { PlateError, type SliceRecipe } from "@prism3d/slicer/protocol";
 import { engine, fixture, profiles } from "./fixture";
 
 const loads: string[] = [];
@@ -19,27 +19,25 @@ const unused = createClient(engine("other"), source);
 const { validate, slice, mesh, overrides, options } = fixture();
 const describe = JSON.stringify({ protocol: 1, id: "list", op: "describe" });
 
-async function exercise() {
-  const descriptions = await Promise.all([chosen.request(describe), unused.request(describe)]);
-  const discovered = descriptions.map((d) => d.op === "describe" && d.description.selection.distribution.id);
-  const discoveryLoads = loads.slice();
+async function unsupported() {
   overrides.process.quality = "unknown";
-  let refusal;
   try {
     await chosen.request(validate(), options);
   } catch (error) {
     if (!(error instanceof PlateError)) throw error;
-    refusal = error.reason;
+    return error.reason;
+  } finally {
+    overrides.process.quality = "fine";
   }
-  overrides.process.quality = "fine";
-  const checked = await chosen.request(validate(), options);
-  if (checked.op !== "validate") throw Error("Expected a validated recipe");
-  const validationLoads = loads.slice();
+  throw Error("Expected invalid quality to be refused");
+}
+
+async function interruptions(recipe: SliceRecipe) {
   const failures = [];
   for (const id of ["cancel-me", "failure"]) {
     const cancel = new AbortController();
     try {
-      await chosen.request(slice(checked.recipe, id), {
+      await chosen.request(slice(recipe, id), {
         ...options, signal: cancel.signal,
         onEvent(event) {
           if (event.op === "progress" && id === "cancel-me") cancel.abort();
@@ -50,6 +48,18 @@ async function exercise() {
       failures.push(error.diagnostic?.code ?? error.reason);
     }
   }
+  return failures;
+}
+
+async function exercise() {
+  const descriptions = await Promise.all([chosen.request(describe), unused.request(describe)]);
+  const discovered = descriptions.map((d) => d.op === "describe" && d.description.selection.distribution.id);
+  const discoveryLoads = loads.slice();
+  const refusal = await unsupported();
+  const checked = await chosen.request(validate(), options);
+  if (checked.op !== "validate") throw Error("Expected a validated recipe");
+  const validationLoads = loads.slice();
+  const failures = await interruptions(checked.recipe);
   const events: SliceEvent[] = [];
   const done = await chosen.request(slice(checked.recipe), { ...options, onEvent: (event) => events.push(event) });
   if (done.op !== "slice") throw Error("Expected a complete artifact");
