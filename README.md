@@ -17,9 +17,10 @@ for the evidence required between repositories.
 
 ## What works here
 
-The [recipe identity contract](docs/recipe-identity.md) checks an exact
-engine selection before execution and compares saved results without
-loading an engine. Run the protocol checks with Bun 1.4.4:
+The [plate protocol](docs/plate-protocol.md) prepares one immutable plate
+and checks its [recipe identity](docs/recipe-identity.md) before execution.
+The protocol tests use a non-Slic3r adapter without an app or browser.
+Run them with Bun 1.4.4:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -32,7 +33,7 @@ offline under Node, and checks the separate worker build against its
 recorded digests. **This build is not qualified.** The U1 is a printer
 fixture for stock OrcaSlicer, not a build of Snapmaker Orca. See the
 [no-go decision](https://github.com/prism3d-app/prism3d-slicer/issues/14).
-The public SDK and production engine adapters are still planned.
+The browser client and production engine adapters are still planned.
 
 From this directory, with Python 3.11+ and native ARM64 Docker with BuildKit:
 

@@ -1,7 +1,9 @@
 # Reopen one plate without changing its engine
 
-`@prism3d/slicer/protocol` checks identity only. It does not load an engine,
-select a default, resolve presets, verify signatures or authorize a job.
+`prepareRecipe` and `matchesResult` check identity only. They do not load an
+engine, select a default, resolve presets, verify signatures or authorize a
+job. Use the [plate protocol](plate-protocol.md) to resolve native settings
+and bind them to the actual geometry.
 The [U1 fixture](orca-wasm-smoke.md) is not an approved engine.
 
 ```ts

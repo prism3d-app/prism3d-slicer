@@ -82,7 +82,7 @@ function profiles(value: unknown, engineId: string) {
   });
 }
 
-function selection(value: unknown) {
+export function readSelection(value: unknown) {
   const pin = fields(value, "protocol", "distribution", "build", "profiles", "target", "format");
   if (pin.protocol !== 1) throw new RecipeError("protocol");
   const engine = distribution(pin.distribution);
@@ -98,12 +98,12 @@ function selection(value: unknown) {
 }
 
 /** The host resolves this exact combination independently of the document. */
-export type ResolvedSelection = ReturnType<typeof selection>;
+export type ResolvedSelection = ReturnType<typeof readSelection>;
 
 function recipe(value: unknown) {
   const pins = fields(value, "selection", "plateSha256", "settingsSha256", "overridesSha256");
   return Object.freeze({
-    selection: selection(pins.selection),
+    selection: readSelection(pins.selection),
     plateSha256: digest(pins.plateSha256),
     settingsSha256: digest(pins.settingsSha256),
     overridesSha256: digest(pins.overridesSha256),
@@ -113,13 +113,18 @@ function recipe(value: unknown) {
 export type SliceRecipe = ReturnType<typeof recipe>;
 
 /** Check exact pins before loading a worker. Never substitute the current default. */
-export function prepareRecipe(value: unknown, available: ResolvedSelection | undefined): SliceRecipe {
-  const request = recipe(value);
+export function requireSelection(request: ResolvedSelection, available: ResolvedSelection | undefined): ResolvedSelection {
   if (!available) throw new RecipeError("unavailable");
   // Both sides were rebuilt in schema order, independent of JSON member order.
-  if (JSON.stringify(request.selection) !== JSON.stringify(selection(available))) {
+  if (JSON.stringify(request) !== JSON.stringify(readSelection(available))) {
     throw new RecipeError("changed-selection");
   }
+  return request;
+}
+
+export function prepareRecipe(value: unknown, available: ResolvedSelection | undefined): SliceRecipe {
+  const request = recipe(value);
+  requireSelection(request.selection, available);
   return request;
 }
 
