@@ -120,10 +120,12 @@ access. A failed slice cannot trigger an upload or a different engine.
    distribution and build. Test two distributions side by side, including
    offline reopen and withdrawal of just one.
 
-[Snapmaker Orca on the U1](https://github.com/prism3d-app/prism3d-slicer/issues/26)
-is the proposed first comparison. The architecture must support forks from
-the outset. Shipping a particular fork is a separate scope decision, not
-an automatic fourth Beta requirement.
+Beta Ready requires four independently qualified browser packages: stock
+OrcaSlicer, Bambu Studio, PrusaSlicer and [Snapmaker Orca](https://github.com/prism3d-app/prism3d-slicer/issues/25).
+Use the [same U1 plate](https://github.com/prism3d-app/prism3d-slicer/issues/26)
+to exercise both Orca distributions. Neither can satisfy the other's gate.
+A no-go blocks that target; it does not authorize substitution. Further
+manufacturer distributions require their own scope decision.
 
 ## Proposed layout
 
