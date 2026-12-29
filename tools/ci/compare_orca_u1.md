@@ -61,6 +61,8 @@ full report with the linked table; none of these changes is allowed.
 The parser tests use reduced synthetic controls, not those four exports.
 See the [separate source experiment](compare_orca_u1_trace/direction.md)
 for fresh paired runs, the singleton draw that changes path direction and
-the downstream cooling adjustment. [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20)
+the downstream cooling adjustment. A [separate WASM candidate](compare_orca_u1_candidate/results.md)
+matches both native boxes but still fails a rotated multi-region fixture.
+[#20](https://github.com/prism3d-app/prism3d-slicer/issues/20)
 still needs the upstream CLI settings cross-check and independent semantic
 checks including warnings. A match does not qualify an engine.

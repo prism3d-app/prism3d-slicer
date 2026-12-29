@@ -1,4 +1,4 @@
-// #20 only. Run offline against the fresh `direction` export, not arbitrary files.
+// #20 only. Run offline against fresh direction or candidate exports.
 const fs = require("node:fs");
 const playwright = require("playwright-core");
 
@@ -7,9 +7,13 @@ if (require("playwright-core/package.json").version !== "1.66.1") {
 }
 
 function positions(name) {
-    const stl = fs.readFileSync(`native/${name}.stl`);
-    if (stl.length !== 684 || stl.readUInt32LE(80) !== 12) throw Error("Expected U1 box");
-    return Array.from({ length: 108 }, (_, i) =>
+    const channel = name === "south" || name === "west";
+    const stl = fs.readFileSync(`${channel ? "channel" : "native"}/${name}.stl`);
+    const triangles = channel ? 28 : 12;
+    if (stl.length !== 84 + 50 * triangles || stl.readUInt32LE(80) !== triangles) {
+        throw Error("Unexpected U1 fixture");
+    }
+    return Array.from({ length: 9 * triangles }, (_, i) =>
         stl.readFloatLE(84 + 50 * Math.floor(i / 9) + 12 + 4 * (i % 9)));
 }
 
@@ -36,7 +40,14 @@ async function main() {
     try {
         console.error(`Chromium ${browser.version()}`);
         const results = {};
-        for (const variant of ["stock", "instrumented"]) {
+        const variants = ["stock", "instrumented"];
+        const fixtures = ["original", "moved"];
+        if (process.argv[2] === "--candidate") {
+            variants.push("candidate", "repeat");
+            fixtures.push("south", "west");
+        }
+        for (const variant of variants) {
+            const directory = variant === "repeat" ? "candidate" : variant;
             const page = await browser.newPage({ offline: true });
             await page.route("https://u1.invalid/", route =>
                 route.fulfill({ body: "<!doctype html>", contentType: "text/html" }));
@@ -44,11 +55,11 @@ async function main() {
                 route.fulfill({ path: "/probe/slice.mjs" }));
             for (const file of ["browser.mjs", "browser.wasm"]) {
                 await page.route(`https://u1.invalid/${file}`, route =>
-                    route.fulfill({ path: `${variant}/${file}` }));
+                    route.fulfill({ path: `${directory}/${file}` }));
             }
             await page.goto("https://u1.invalid/");
             results[variant] = {};
-            for (const name of ["original", "moved"]) {
+            for (const name of fixtures) {
                 results[variant][name] = await slice(page, name);
             }
             await page.close();

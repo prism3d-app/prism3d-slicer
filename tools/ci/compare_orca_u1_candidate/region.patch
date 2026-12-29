@@ -1,0 +1,9 @@
+--- a/orca/src/libslic3r/Fill/FillRectilinear.cpp
++++ b/orca/src/libslic3r/Fill/FillRectilinear.cpp
+@@ -12 +12,2 @@
+ #include <random>
++#include "region_index.hpp"
+@@ -2439,2 +2440,2 @@
+-            int first_idx = std::uniform_int_distribution<>(0, int(queue.size()) - 1)(rng);
++            int first_idx = region_index(rng, queue.size());
+             path.emplace_back(MonotonicRegionLink{ queue[first_idx], rng() > rng.max() / 2 });
