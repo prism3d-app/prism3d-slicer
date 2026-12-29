@@ -1,0 +1,281 @@
+{
+  "beds": {
+    "cool": {
+      "bytes": 129485,
+      "colour_export_sha256": "cf5fad21eaafc3663b4a2d73061314ccc511ce519951bcc3306f191069bdb434",
+      "effective_bed": [
+        "Cool Plate"
+      ],
+      "executable_sha256": "42dfb318975a9b1bb93041e1a5ca64c3be5bef6667dc8109cacd1377ab1f3bfd",
+      "export_bed": "Cool Plate",
+      "first_layer_bed_temperature": [
+        "35"
+      ],
+      "flattened_sha256": "f3df253e1469ba5f46878429522474e7e5b8cc37225c78cf9f94ebff47714752",
+      "heat": [
+        "M104 S140",
+        "M140 S35",
+        "M190 S35 A",
+        "M109 S210",
+        "M109 S210",
+        "M104 S210",
+        "M140 S35 ; set bed temperature",
+        "M140 S0 ;Turn-off bed",
+        "M104 S0"
+      ],
+      "leaf_only_sha256": "da8892a177ba13c3348768c229ed801c351e56927e90272aac94775f07f1c756",
+      "normalized_sha256": "67e7fe3fe7df825a8277cf8af2c5cb4120d5a1288b48dc03f62aab7d6089a555"
+    },
+    "textured": {
+      "bytes": 129571,
+      "colour_export_sha256": "31820638758542c50754139577f0a0fee1ed200e043e58bf07a6672e22ea8c23",
+      "effective_bed": [
+        "Textured PEI Plate"
+      ],
+      "executable_sha256": "6635e5e6ce335947a4b1882b4cd537084e76131f241be6888a3ef6abc247c15e",
+      "export_bed": "Textured PEI Plate",
+      "first_layer_bed_temperature": [
+        "60"
+      ],
+      "flattened_sha256": "1aceee31aca9255c80b0f9e0eaa5c64f3776e8f9182c374542a3c5e231b695dc",
+      "heat": [
+        "M104 S140",
+        "M140 S60",
+        "M190 S60 A",
+        "M109 S210",
+        "M109 S210",
+        "M104 S210",
+        "M140 S60 ; set bed temperature",
+        "M140 S0 ;Turn-off bed",
+        "M104 S0"
+      ],
+      "leaf_only_sha256": "1cf01eea0b4ae8fa3cd05dbc28eaf826f59bb107a3b4bc397a7b62cc3e1e56fd",
+      "normalized_sha256": "21cca4d7f04a23384b399e8dac728e8a7ee010c8d529ad0fef76029fbc498ae7"
+    }
+  },
+  "configuration": {
+    "different_keys": 138,
+    "export": {
+      "enable_prime_tower": "1",
+      "extruder_offset": [
+        "0x1.5"
+      ],
+      "filament_colour": [
+        "#000000",
+        "#FFFFFF"
+      ],
+      "filament_map": [
+        "1"
+      ],
+      "filament_settings_id": [
+        "Elegoo PLA @ECC2",
+        "Elegoo PLA @ECC2"
+      ],
+      "flush_multiplier": [
+        "1"
+      ],
+      "flush_volumes_matrix": [
+        "0",
+        "900",
+        "187",
+        "0"
+      ],
+      "nozzle_temperature": [
+        "210",
+        "210"
+      ],
+      "nozzle_temperature_initial_layer": [
+        "210",
+        "210"
+      ],
+      "print_settings_id": "0.20mm Standard @Elegoo CC2 0.4 nozzle",
+      "printer_settings_id": "Elegoo Centauri Carbon 2 0.4 nozzle",
+      "version": "2.4.2",
+      "wipe_tower_x": [
+        "30"
+      ],
+      "wipe_tower_y": [
+        "170"
+      ]
+    },
+    "export_keys": 642,
+    "leaf_vs_flattened": {
+      "default_acceleration": [
+        "500",
+        "10000"
+      ],
+      "filament_density": [
+        [
+          "0"
+        ],
+        [
+          "1.25",
+          "1.25"
+        ]
+      ],
+      "filament_ids": [
+        [
+          "",
+          ""
+        ],
+        [
+          "EPLAB00",
+          "EPLAB00"
+        ]
+      ],
+      "printer_structure": [
+        "undefine",
+        "corexy"
+      ],
+      "textured_plate_temp_initial_layer": [
+        [
+          "45"
+        ],
+        [
+          "60",
+          "60"
+        ]
+      ],
+      "wipe_distance": [
+        [
+          "1"
+        ],
+        [
+          "1.2"
+        ]
+      ]
+    }
+  },
+  "gcode": {
+    "effective": {
+      "bed_exclude_area": "246x0,256x0,256x20,246x20",
+      "bed_shape": "0x0,256x0,256x256,0x256",
+      "enable_prime_tower": "1",
+      "extruder_offset": "0x1.5",
+      "filament_colour": "#000000;#FFFFFF",
+      "filament_map": "1,1",
+      "first_layer_temperature": "210",
+      "flush_volumes_matrix": "0,900,187,0",
+      "machine_load_filament_time": "51",
+      "machine_unload_filament_time": "0",
+      "nozzle_diameter": "0.4",
+      "printer_model": "Elegoo Centauri Carbon 2",
+      "wipe_distance": "1.2"
+    },
+    "estimates": {
+      "estimated first layer printing time (normal mode)": "1m 50s",
+      "estimated printing time (normal mode)": "13m 18s",
+      "filament cost": "0.03, 0.07",
+      "filament used [cm3]": "1.06, 2.85",
+      "filament used [g]": "1.32, 3.57",
+      "filament used [mm]": "439.36, 1186.15",
+      "total filament change": "5",
+      "total filament cost": "0.10",
+      "total filament used [g]": "4.89",
+      "total layers count": "5"
+    },
+    "first_wipe": [
+      "G1 F30000",
+      "G1 X122.45 Y130.117 E-.072"
+    ],
+    "flush": [
+      "A1 L200 T0 Q210 R210 S210",
+      "T0 L0 M523 N523 Q210 R240 S210",
+      "T1 L374.177 M523 N523 Q210 R240 S210",
+      "T0 L77.7456 M523 N523 Q210 R240 S210",
+      "T1 L374.177 M523 N523 Q210 R240 S210",
+      "T0 L77.7456 M523 N523 Q210 R240 S210",
+      "T1 L374.177 M523 N523 Q210 R240 S210"
+    ],
+    "layer_z": [
+      "0.2",
+      "0.4",
+      "0.6",
+      "0.8",
+      "1"
+    ],
+    "moves": {
+      "G1": 3381,
+      "G2": 1,
+      "G3": 0
+    },
+    "positive_e_xy_bounds": {
+      "Custom T0": [
+        82.0,
+        -1.2,
+        87.0,
+        -1.2
+      ],
+      "Outer wall T0": [
+        116.21,
+        122.71,
+        123.79,
+        130.29
+      ],
+      "Outer wall T1": [
+        132.21,
+        122.71,
+        139.79,
+        130.29
+      ],
+      "Prime tower T0": [
+        29.727,
+        167.159,
+        65.273,
+        176.341
+      ],
+      "Prime tower T1": [
+        26.526,
+        163.959,
+        68.474,
+        179.541
+      ]
+    },
+    "service_moves": [
+      "G180 S7",
+      "G1 X127 Y-1.2 F20000",
+      "G180 S8",
+      "G180 S9"
+    ],
+    "tools": [
+      "T0",
+      "T0",
+      "T1",
+      "T0",
+      "T1",
+      "T0",
+      "T1"
+    ],
+    "wipe_coordinates": [
+      [
+        "x",
+        "30.000"
+      ],
+      [
+        "x",
+        "30"
+      ],
+      [
+        "y",
+        "170.000"
+      ],
+      [
+        "y",
+        "170"
+      ]
+    ],
+    "wipe_count": 43
+  },
+  "inputs": {
+    "black.stl": "8d300ccf9f01db0a9df712713b56b5419f032ca162df5f97d7a10af2e8ab68f7",
+    "filament.json": "6c3489c7ae572e4c817429be44459020d6d98f3f1ab8d565cb6cd4d600a31696",
+    "machine.json": "bc5caa49d6dd331a8af27b20ea55a236053ce3f8c7c1d0106f74c33895a078a1",
+    "process.json": "7bc8d4728bd2379cfcb4e697a7eb432d3c5f32970d581c696c5016bf5f60abe5",
+    "white.stl": "5503ea29204606fca05bceb7f2faece6f8ec6a4ab083c423b866074e184d94fd"
+  },
+  "triangles": 24,
+  "warnings": [
+    "SupportSpotsGenerator does not currently handle different materials properly, only first will be used",
+    "SupportSpotsGenerator does not currently handle different materials properly, only first will be used"
+  ]
+}
