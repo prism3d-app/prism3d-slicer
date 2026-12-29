@@ -31,6 +31,12 @@ bunx playwright install chromium
 bun run test:browser
 ```
 
+For engine authors, the [Slic3r adapter SDK](families/slic3r/README.md)
+provides a C++17 lifecycle, host worker glue and conformance tests. Run
+`sh tools/ci/verify-slic3r.sh` with native ARM64 Docker after the frozen
+Bun install to exercise the default, integer-coordinate and deliberately
+faulty test ports. No engine package is installed.
+
 The [OrcaSlicer experiment](docs/orca-wasm-smoke.md) builds the official
 2.5.5 source for serial WebAssembly, runs a fixed Snapmaker U1 fixture
 offline under Node, and checks the separate worker build against its

@@ -18,5 +18,5 @@
     "noPropertyAccessFromIndexSignature": true,
     "types": ["bun"]
   },
-  "include": ["packages"]
+  "include": ["packages", "families/slic3r"]
 }

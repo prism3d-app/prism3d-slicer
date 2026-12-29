@@ -61,7 +61,7 @@ authorization, persistence and printing. See the host's
 and [SDK](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0037-slicing-sdk.md)
 decisions.
 
-The **Slic3r adapter SDK** lets engine authors implement that protocol.
+The [Slic3r adapter SDK](../families/slic3r/README.md) lets engine authors implement that protocol.
 It provides a default sequence for validation, setup, slicing, export
 and cleanup. An extension binds its upstream model, configuration, print
 and export APIs. It can override compatible defaults at documented
@@ -162,11 +162,9 @@ experiments/stock-orca-wasm/          # frozen proof, not a product
 Keep per-distribution build recipes, ordered patches, tests and source
 manifests together. Put the reusable U1 plate in qualification fixtures,
 not in an engine name. Today `engines/orca/` still contains the experiment.
-Reconcile its Docker targets, native comparison and fine-layer digests with
-[the evidence PR](https://github.com/prism3d-app/prism3d/pull/1638) before
-retiring the duplicate recipes. This repository alone should own experimental
-builds. The application keeps its integration tests against pinned outputs.
-Preserve reproduction commands and attribution.
+The application [retired its duplicate recipes](https://github.com/prism3d-app/prism3d/pull/1701)
+and keeps integration tests against pinned outputs. This repository owns
+the experimental builds. Preserve reproduction commands and attribution.
 
 The [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14#issuecomment-8193476459)
 concerns stock Orca 2.5.5: commands diverged on six layers at both placements,
