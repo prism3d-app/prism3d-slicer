@@ -96,12 +96,20 @@ The initial `#F2754E` and padded `#FFFFFF` give `[0,538,309,0]` per nozzle,
 with multipliers `[0.3,1,1,1]`, matching the independent CLI. This is
 not a measured purge or a multi-material slice.
 
-**783/790 fields agree.** The candidate (47,834 bytes) leaves seven
+**Baseline: 783/790 fields agree.** The candidate (47,834 bytes) leaves seven
 mixed-filament vectors at one entry; the CLI (47,879 bytes) sizes them
 to two. After saving the unmodified result, calling Orca's
 [metadata resizer](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PrintConfig.cpp#L11516-L11529)
 alone matches the release bytes. The [CLI calls it before FFF fill](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/OrcaSlicer.cpp#L4278-L4300).
-This late control is not a replacement export or a third candidate rule.
+That late control accounts for the discrepancy but cannot prove correct
+initialization.
+
+**Native settings-only correction: 790/790.** A [separate stage](Dockerfile.append)
+keeps that baseline and [calls the upstream resizer](metadata.patch) after
+mixed-slot validation and before the full FFF defaults, as the CLI does.
+The first export (`prepared-pair.json`) now matches all 47,879 release
+bytes; resizing again has no effect. This is not a change to the
+single-slot browser worker, nor evidence of two-slot slicing or flushing.
 
 ## Reproduce
 

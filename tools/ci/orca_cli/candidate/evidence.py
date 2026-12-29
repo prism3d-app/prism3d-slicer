@@ -120,3 +120,9 @@ class InitializedWorker(unittest.TestCase):
         self.assertEqual(cli["filament_colour"], ["#F2754E", "#FFFFFF"])
         self.assertEqual(cli["flush_volumes_matrix"], ["0", "538", "309", "0"] * 4)
         compare.read(self.root / "resized.json", PAIR_CLI, "metadata control")
+
+    def test_pair_initialized_before_fff_fill_matches_release(self):
+        early = compare.read(self.root / "prepared-pair.json", PAIR_CLI, "early pair")
+        cli = compare.read(self.root / "pair.cli.json", PAIR_CLI, "CLI pair")
+        self.assertEqual(len(early), 790)
+        self.assertEqual(early, cli)

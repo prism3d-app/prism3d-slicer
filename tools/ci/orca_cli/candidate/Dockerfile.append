@@ -21,6 +21,19 @@ RUN --network=none echo '19d229507578bed4df351488bb7fbfb037fe738c0432b2dd3c54091
 USER 10001
 RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 timeout 60 native-build/project_test
 
+# Keep the short-vector control. Independently test the CLI's actual
+# initialization order, not a repair to the serialized settings.
+FROM project-test AS pair-initialized
+USER root
+COPY --from=init metadata.patch ./
+RUN --network=none echo '40a46e4e181b7aff83dd9790413ca42b577acb9a220239b79451c25817361308  engine/bridge/cli_config.cpp' | sha256sum -c - && \
+    git apply --unidiff-zero metadata.patch && cmake --build native-build --target project_test -j1
+USER 10001
+RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
+    rm /evidence/pair.json /evidence/resized.json && timeout 60 native-build/project_test && \
+    cmp /evidence/pair.json /evidence/resized.json
+
 FROM hatch-evidence AS cli-evidence
 COPY --from=initialized /work/build/browser.mjs /work/build/browser.wasm /initialized/
 COPY --from=project-test /evidence/pair.json /evidence/resized.json /
+COPY --from=pair-initialized /evidence/pair.json /prepared-pair.json

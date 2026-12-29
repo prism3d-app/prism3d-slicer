@@ -1,0 +1,6 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -766 +766,3 @@
++    if (filament_count > 0)
++        resize_mixed_filament_metadata(m_print_config, size_t(filament_count), size_t(filament_count));
+     m_print_config.option<ConfigOptionEnum<PrinterTechnology>>("printer_technology", true)->value = printer_technology;
