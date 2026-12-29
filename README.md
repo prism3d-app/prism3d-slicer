@@ -4,8 +4,10 @@ Headless slicing tools for browser applications. This repository is the
 home for the public SDK and the engine build recipes. It does not contain
 a plate editor, a playground, a printer connection or a hosted service.
 
-Read the [proposed engine architecture](docs/engine-architecture.md) for
-the production contract, manufacturer forks and qualification policy.
+Read the [engine architecture](docs/engine-architecture.md) for the proposed
+design and the [decision records](docs/adr/README.md) for the alternatives,
+tradeoffs and checks. The [slicing initiative](https://github.com/prism3d-app/prism3d-architecture/issues/1)
+connects this work to its consumers.
 
 ## What works here
 
