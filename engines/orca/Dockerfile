@@ -69,6 +69,18 @@ COPY tools/ci/orca_wasm/smoke.cpp engine/
 RUN --network=none git apply --unidiff-zero u1.patch && \
     echo 'include(smoke)' >> engine/CMakeLists.txt && cmake --build build --target u1 -j6
 
+# Link the same compiled bridge and core to a single-use, geometry-only worker entry.
+FROM smoke AS worker
+COPY tools/ci/orca_wasm/browser.cmake engine/cmake/
+COPY tools/ci/orca_wasm/browser.cpp engine/
+RUN --network=none echo 'include(browser)' >> engine/CMakeLists.txt && \
+    cmake --build build --target browser -j6 && cd build && wc -c browser.* && sha256sum browser.*
+COPY tools/ci/orca_wasm/browser.sha256 build/
+RUN --network=none cd build && sha256sum --check browser.sha256
+
+FROM scratch AS browser
+COPY --from=worker /work/build/browser.mjs /work/build/browser.wasm /
+
 # Keep the harness separate from all sources, build state and credentials.
 FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS proof
 WORKDIR /proof
