@@ -1,3 +1,4 @@
+import type { WorkerRequest } from "@prism3d/slicer";
 import { serve, type Port } from "../worker";
 import { fixturePort, type Variant } from "./fixture";
 
@@ -17,13 +18,16 @@ interface Native {
   output(): number;
 }
 
+function onlyPart({ objects }: WorkerRequest["plate"]) {
+  if (objects.length !== 1 || objects[0]?.parts.length !== 1) return;
+  return objects[0].parts[0];
+}
+
 function bind(module: WebAssembly.Module): Port["run"] {
   return (job, emit) => {
-    const { objects } = job.plate;
-    const part = objects[0]?.parts[0];
+    const part = onlyPart(job.plate);
     const spacing = job.settings.process["spacing"];
-    if (objects.length !== 1 || objects[0]?.parts.length !== 1 || !part ||
-        typeof spacing !== "number" || !Number.isInteger(spacing)) return { failure: "unsupported" };
+    if (!part || typeof spacing !== "number" || !Number.isInteger(spacing)) return { failure: "unsupported" };
     const mesh = job.readMesh(part.mesh);
     if (mesh.byteLength !== 36) return { failure: "unsupported" };
     const progress = (percent: number) => emit({ op: "progress", percent });

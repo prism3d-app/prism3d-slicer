@@ -60,45 +60,37 @@ public:
     }
 };
 
+template<class Coordinates, class Binding>
+bool add_triangle(Binding &binding, const float *xyz, const std::array<double, 12> &matrix)
+{
+    std::array<Point, 3> triangle;
+    for (std::size_t j = 0; j < 3; ++j) {
+        triangle[j] = place(xyz + 3 * j, matrix);
+        for (auto value : triangle[j])
+            if (!std::isfinite(value))
+                return false;
+    }
+    const Coordinates convert{};
+    return binding.triangle(convert(triangle[0]), convert(triangle[1]), convert(triangle[2]));
+}
+
 template<class Coordinates, class Binding, class Part, class Check>
 bool add(Binding &binding, const Part &part, Check check)
 {
     const Geometry &mesh = part.geometry;
     if (!mesh.xyz || !mesh.floats || mesh.floats % 9 || !binding.begin_part(part))
         return false;
-    const Coordinates convert{};
     for (std::size_t i = 0; i < mesh.floats; i += 9) {
-        if (check())
-            return false;
-        std::array<Point, 3> triangle;
-        for (std::size_t j = 0; j < 3; ++j) {
-            triangle[j] = place(mesh.xyz + i + 3 * j, mesh.transform);
-            for (auto value : triangle[j])
-                if (!std::isfinite(value))
-                    return false;
-        }
-        if (!binding.triangle(convert(triangle[0]), convert(triangle[1]), convert(triangle[2])))
+        if (check() || !add_triangle<Coordinates>(binding, mesh.xyz + i, mesh.transform))
             return false;
     }
     return true;
 }
 
-template<class Binding, class Coordinates, class Input, class Host>
-Result execute(const Input &input, std::size_t limit, Job<Host> &job)
+template<class Binding, class Host>
+Result process(Binding &binding, std::size_t limit, Job<Host> &job)
 {
     const auto check = [&] { return job.check(); };
-    if (auto error = job.progress(5))
-        return *error;
-    if (input.parts.empty() || !Binding::supports(input))
-        return BindingError::unsupported;
-    if (auto error = job.progress(10))
-        return *error;
-    Binding binding;
-    if (!binding.setup(input))
-        return BindingError::setup;
-    for (const auto &part : input.parts)
-        if (check() || !add<Coordinates>(binding, part, check))
-            return BindingError::model;
     if (auto error = job.progress(30))
         return *error;
     if (!binding.slice(check))
@@ -109,6 +101,27 @@ Result execute(const Input &input, std::size_t limit, Job<Host> &job)
     if (auto error = std::get_if<OutputError>(&output))
         return *error;
     return std::get<std::string>(std::move(output));
+}
+
+template<class Binding, class Coordinates, class Input, class Host>
+Result execute(const Input &input, std::size_t limit, Job<Host> &job)
+{
+    if (auto error = job.progress(5))
+        return *error;
+    if (input.parts.empty() || !Binding::supports(input))
+        return BindingError::unsupported;
+    if (auto error = job.progress(10))
+        return *error;
+    Binding binding;
+    if (!binding.setup(input))
+        return BindingError::setup;
+    for (const auto &part : input.parts) {
+        if (auto error = job.check())
+            return *error;
+        if (!add<Coordinates>(binding, part, [&] { return job.check(); }))
+            return BindingError::model;
+    }
+    return process(binding, limit, job);
 }
 
 } // namespace detail

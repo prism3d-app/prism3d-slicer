@@ -67,16 +67,20 @@ async function preflight(variant: Variant) {
   const client = createClient(description, source);
   const listed = await client.request(JSON.stringify({ protocol: 1, id: "list", op: "describe" }));
   if (listed.op !== "describe") throw Error("Expected description");
+  const unsupported = JSON.parse(f.validate());
+  const valid = { ...unsupported, overrides: { ...unsupported.overrides, process: {} } };
+  const layers = { ...valid.plate, layerHeights: [{ z: 0, height: 0.1 }] };
   const failures = [];
-  for (const mode of ["selection", "catalog", "feature", "setting"]) {
-    const request = JSON.parse(f.validate());
-    if (mode !== "setting") request.overrides.process = {};
-    if (mode === "selection") request.selection = sibling.description.selection;
-    if (mode === "feature") request.plate.layerHeights = [{ z: 0, height: 0.1 }];
-    source.profiles = async () => mode === "catalog" ? sibling.catalog : catalog;
+  for (const [request, profiles] of [
+    [{ ...valid, selection: sibling.description.selection }, catalog],
+    [valid, sibling.catalog],
+    [{ ...valid, plate: layers }, catalog],
+    [unsupported, catalog],
+  ] as const) {
     try {
-      await client.request(JSON.stringify(request), f.options);
-      throw Error(`Accepted ${mode}`);
+      const test = createClient(description, { ...source, profiles: async () => profiles });
+      await test.request(JSON.stringify(request), f.options);
+      throw Error("Accepted unsupported plate");
     } catch (error) {
       if (!(error instanceof PlateError || error instanceof RecipeError)) throw error;
       failures.push(error.reason);

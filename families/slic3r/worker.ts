@@ -36,6 +36,13 @@ function transfers(descriptors: unknown, buffers: unknown) {
   return { views, expected };
 }
 
+function outputBudget(requested: unknown, { maxOutputBytes }: EngineDescription) {
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || requested !== maxOutputBytes) {
+    refuse("limit", "output");
+  }
+  return maxOutputBytes;
+}
+
 // Only the host SDK sends this message. It has already verified explicit
 // overrides; the worker receives resolved settings, not the override source.
 export async function unpack(
@@ -44,10 +51,7 @@ export async function unpack(
   const request = fields(raw, "job", "protocol", "id", "op", "recipe", "plate", "settings", "maxOutputBytes");
   const id = identifier(request.id, "id");
   if (request.protocol !== 1 || request.op !== "slice") refuse("protocol", id);
-  const maxOutputBytes = description.maxOutputBytes;
-  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || request.maxOutputBytes !== maxOutputBytes) {
-    refuse("limit", "output");
-  }
+  const maxOutputBytes = outputBudget(request.maxOutputBytes, description);
   const recipe = prepareRecipe(request.recipe, description.selection);
   const { meshes, ...model } = fields(request.plate, "plate", "id", "units", "materials", "objects", "layerHeights", "meshes");
   const { views, expected } = transfers(meshes, buffers);
