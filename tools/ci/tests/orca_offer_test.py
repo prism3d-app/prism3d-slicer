@@ -2,6 +2,7 @@ import hashlib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tools.ci import orca_offer as offer
 
@@ -36,9 +37,33 @@ class FrozenRecipe(unittest.TestCase):
             "work/NOTICE",
             "work/orca/LICENSE.txt",
             "emsdk/upstream/emscripten/LICENSE",
+            "usr/share/common-licenses/LGPL-2.1",
+            "work/deps-src/libnoise-1.0/src/noise.h",
+            "work/deps-src/nlopt-2.5.0/src/algs/luksan/COPYRIGHT",
+            "work/orca/deps_src/libnest2d/tools/benchmark.h",
+            "work/orca/deps_src/mcut/include/mcut/internal/cdt/LICENSE.txt",
         ):
             self.assertIn(f"notices/{name}", pins)
+        self.assertEqual(pins[f"runtime/{offer.RUNTIME}"], offer.RUNTIME_SHA256)
+        for script in ("stage.sh", "run.sh", "Dockerfile", "Dockerfile.append"):
+            self.assertIn(f"tools/ci/orca_relink/{script}", files)
         self.assertEqual(pins, offer.inventory()[1])
+
+    def test_notice_inventory_rejects_ambiguous_or_outside_paths(self):
+        entry = "a" * 64 + "  work/source/LICENSE"
+        for invalid in (
+            entry + "\n" + entry,
+            entry.replace("source/", "../"),
+            entry.replace("work/", "/work/"),
+            entry.replace("work/source/LICENSE", "work/LICENSE"),
+            "short  work/source/LICENSE",
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                patch.object(offer.subprocess, "check_output", return_value=invalid),
+                self.assertRaisesRegex(ValueError, "notice"),
+            ):
+                offer.notices()
 
     def test_reject_unreviewed_download(self):
         recipe = offer.local_files()["engines/orca/Dockerfile"].decode()
@@ -78,3 +103,9 @@ class CheckBundle(unittest.TestCase):
         archive.symlink_to("SHA256SUMS")
         with self.assertRaisesRegex(ValueError, "Unexpected link"):
             offer.check(self.root, self.pins)
+
+    def test_directory_link_cannot_redirect_offer_verification(self):
+        alias = Path(self.enterContext(TemporaryDirectory())) / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "offer directory"):
+            offer.check(alias, self.pins)

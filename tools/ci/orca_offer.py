@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import re
+import shlex
 import subprocess
 import tarfile
 from pathlib import Path
@@ -13,6 +14,8 @@ from engines.orca import inputs
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = "engines/orca"
 PORT_CACHE = "/emsdk/upstream/emscripten/cache/ports"
+RUNTIME = "emscripten-6.0.10-source.tar.gz"
+RUNTIME_SHA256 = "8bdc75b1731e9dee3684fd33f383113b45c56bbef2375c0bfb3a2a03765d8607"
 PORTS = {
     "zlib.3.2.tar.gz": (
         "b99a0b86c0ba9360ec7e78c4f1e43b1cbdf1e6936c8fa0f6835c0cd694a495a1",
@@ -28,11 +31,20 @@ ADD = re.compile(r"ADD --checksum=sha256:([a-f0-9]{64}) https://\S+ ([\w.-]+)")
 
 
 def notices() -> dict[str, str]:
-    pins = Path(__file__).with_name("orca_notices.sha256").read_text()
-    records = {name: pin for pin, name in (line.split() for line in pins.splitlines())}
-    records.update(
-        {f"work/{name}": pin for name, pin in (inputs.MUON | inputs.ORCA).items()}
+    pins = subprocess.check_output(
+        ["git", "show", "HEAD:tools/ci/orca_notices.sha256"], cwd=ROOT, text=True
     )
+    records = {f"work/{name}": pin for name, pin in (inputs.MUON | inputs.ORCA).items()}
+    for line in pins.splitlines():
+        pin, name = line.split("  ", 1)
+        if not re.fullmatch("[a-f0-9]{64}", pin) or name in records:
+            raise ValueError(f"Invalid or duplicate notice pin: {name}")
+        if (
+            not name.startswith(("work/", "emsdk/", "usr/share/common-licenses/"))
+            or ".." in Path(name).parts
+        ):
+            raise ValueError(f"Invalid notice path: {name}")
+        records[name] = pin
     return records
 
 
@@ -77,7 +89,14 @@ def replay(recipe: str) -> tuple[bytes, dict[str, str]]:
 
 def local_files() -> dict[str, bytes]:
     # Use the reviewed revision, never a dirty build tree or staged additions.
-    paths = [ENGINE, "LICENSE", "docs/orca-wasm-smoke.md", "docs/orca-source-offer.md"]
+    paths = [
+        ENGINE,
+        "LICENSE",
+        "docs/orca-wasm-smoke.md",
+        "docs/orca-source-offer.md",
+        "docs/orca-license-review.md",
+        "tools/ci/orca_relink",
+    ]
     data = subprocess.check_output(["git", "archive", "HEAD", "--", *paths], cwd=ROOT)
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         return {
@@ -99,6 +118,7 @@ def inventory() -> tuple[dict[str, bytes], dict[str, str]]:
     pins = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
     pins.update({f"{ENGINE}/archives/{name}": pin for name, pin in archives.items()})
     pins.update({f"notices/{name}": pin for name, pin in notices().items()})
+    pins[f"runtime/{RUNTIME}"] = RUNTIME_SHA256
     files["SHA256SUMS"] = "".join(
         f"{pins[name]}  {name}\n" for name in sorted(pins)
     ).encode()
@@ -117,10 +137,20 @@ def collect(directory: Path, files: dict[str, bytes]) -> None:
     extra = [
         "FROM deps AS records",
         "RUN --network=none cd / && mkdir /notices && cp --parents "
-        + " ".join(notices())
+        + shlex.join(notices())
         + " /notices/",
+        # Include runtime sources and JS glue generators, not SDK caches or
+        # prebuilt system libraries. Keep generated archive metadata stable.
+        (
+            "RUN --network=none cd /emsdk/upstream/emscripten && "
+            "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner "
+            "--exclude=__pycache__ --exclude='*.pyc' -cf /tmp/source.tar "
+            "AUTHORS LICENSE emscripten-revision.txt emscripten-version.txt "
+            "system src tools third_party cmake *.py && gzip -n -6 /tmp/source.tar"
+        ),
         "FROM scratch AS offer",
         "COPY --from=records /notices/ /notices/",
+        f"COPY --from=records /tmp/source.tar.gz /runtime/{RUNTIME}",
         (
             f"COPY --from=deps /work/*.tar.gz /work/deps-src/*.tar.gz /work/deps-src/*.zip "
             f"{PORT_CACHE}/*.tar.gz /{ENGINE}/archives/"
@@ -148,6 +178,8 @@ def collect(directory: Path, files: dict[str, bytes]) -> None:
 
 
 def check(directory: Path, pins: dict[str, str]) -> None:
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Expected a local offer directory")
     remaining = set(pins)
     for path in directory.rglob("*"):
         name = path.relative_to(directory).as_posix()
