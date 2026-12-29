@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { boundScratch, probe } from "./worker.mjs";
-import { checkProbe } from "./check.mjs";
+import { checkProbe, probeJobs } from "./check.mjs";
+import { scaleJobs } from "./scale.mjs";
 
 function filesystem() {
   const stream = {
@@ -85,6 +86,7 @@ test("refusal evidence must distinguish a rejected final block from a late file-
   };
   const verify = (record) => checkProbe(record, "output-limit", 15, limits);
   verify(result);
+  verify({ ...result, evidence: { ...evidence, blockBytes: 8 } }); // not just a one-byte overrun
   for (const change of [
     { postBytes: 10 }, { blockBytes: 3 }, { acceptedBytes: 0 }, { remainingJobs: 1 },
     { scratchBytes: 25 }, { refusedGrowth: 1 }, { pressureBytes: 1 },
@@ -93,6 +95,59 @@ test("refusal evidence must distinguish a rejected final block from a late file-
   }
   expect(() => verify({ ...result, outputBytes: 6 })).toThrow();
   expect(() => verify({ ...result, retained: false })).toThrow();
+});
+
+test("the original box probe still requires a one-byte boundary crossing", async () => {
+  const simulate = (drift) => probeJobs(async (_fixture, expected, _layers, limits) => {
+    if (expected === "returned") return { outputBytes: 10, evidence: { scratchBytes: 30, postBytes: 10 } };
+    const extra = expected === drift ? 1 : 0;
+    if (expected !== "scratch-limit") return { evidence: { acceptedBytes: 6, blockBytes: 4 + extra } };
+    const postBytes = limits.scratchLimit < 20 ? 0 : 6;
+    return { evidence: { scratchBytes: limits.scratchLimit - 3, refusedGrowth: 4 + extra, postBytes } };
+  });
+  await simulate();
+  await expect(simulate("output-limit")).rejects.toThrow();
+  await expect(simulate("scratch-limit")).rejects.toThrow();
+});
+
+test("a fixed scratch cap must block actual growth before post-processing", () => {
+  const evidence = {
+    remainingJobs: 0, openFiles: 0, scratchBytes: 20, firstPassBytes: 15, postBytes: 0,
+    acceptedBytes: 0, blockBytes: 0, refusedGrowth: 8, pressureBytes: 0,
+  };
+  const verify = (change) => checkProbe({
+    outcome: "scratch-limit", retained: true, progress: 97, sliceMs: 300,
+    initialHeapBytes: 100, heapBytes: 100, outputBytes: 0, evidence: { ...evidence, ...change },
+  }, "scratch-limit", undefined, { outputLimit: 12, scratchLimit: 24 });
+  verify({});
+  for (const change of [
+    { refusedGrowth: 4 }, { scratchBytes: 25 }, { acceptedBytes: 1 },
+    { openFiles: 1 }, { remainingJobs: 1 }, { pressureBytes: 1 },
+  ]) expect(() => verify(change)).toThrow();
+});
+
+test("each interruption gets an exact-budget pair retry with a fresh heap", async () => {
+  const control = { initialHeapBytes: 100, outputBytes: 12, evidence: { scratchBytes: 30 } };
+  const jobs = [];
+  await scaleJobs(async (fixture, expected, layers, limits) => {
+    jobs.push({ fixture, expected, layers, limits });
+    if (expected === "returned") return control;
+    return { evidence: { acceptedBytes: 4, blockBytes: 5, postBytes: 0 } };
+  });
+  expect(jobs).toHaveLength(15);
+  for (let i = 2; i < jobs.length; i += 2) {
+    expect(jobs[i - 1].expected).not.toBe("returned");
+    expect(jobs[i]).toEqual({
+      fixture: "pair", expected: "returned", layers: 5,
+      limits: { outputLimit: 12, scratchLimit: 30 },
+    });
+  }
+  for (const change of [{ initialHeapBytes: 150 }, { outputBytes: 11 }, { evidence: { scratchBytes: 29 } }]) {
+    await expect(scaleJobs(async (_fixture, expected, _layers, limits) => {
+      if (expected !== "returned") return { evidence: { acceptedBytes: 4, blockBytes: 5 } };
+      return limits.outputLimit === 12 ? { ...control, ...change } : control;
+    })).rejects.toThrow();
+  }
 });
 
 test("pressure evidence needs growth and a refused allocation, not just a failed slice", () => {

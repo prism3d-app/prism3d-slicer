@@ -6,6 +6,11 @@ can run another job. It does not qualify a build, set a product budget or
 exercise a printer. The [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14)
 stands.
 
+Two additional modes use a separately pinned 0.20 mm diagnostic, **not**
+the frozen Wasm. Run [the box probe](probe/observations.md) for one-byte
+edges in Chromium or the [scale matrix](probe/scale.md) for larger jobs,
+fixed ceilings and recovery in Chromium, Firefox and WebKit.
+
 ## Run
 
 From the repository root, use Bun 1.4.4 for the fast fixture and evidence
@@ -95,8 +100,8 @@ amd64 browser. Host load varied. Times rounded to ms, decimal MB.
 - Zero bytes means no result delivered. The frozen module does not expose
   private MEMFS scratch usage. Its 512 KiB check is **after** export;
   the [bounded writer](../../families/slic3r/README.md) is not wired in.
-  Real export and scratch limits, access loss, memory pressure and other
-  browsers and runtimes still need separate tests. The historical Firefox
+  Only the diagnostic tests real export and scratch limits, injected
+  access loss and allocation pressure. The historical Firefox
   limitation concerned 3D preview, not slicing. No toolpath parity claim.
 
 [build]: ../../docs/orca-wasm-smoke.md#retaining-the-exports

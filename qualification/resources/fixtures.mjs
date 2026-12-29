@@ -50,3 +50,12 @@ export function fixtures() {
     box: fixture(box(), "6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3"),
   };
 }
+
+export function scaleFixtures() {
+  return {
+    ...fixtures(),
+    pair: fixture(knurls(1, 2), "64ebeccc5c0de06ad521972c808c7342031f07a7c433a048067aad8c56f56648"),
+    wide: fixture(knurls(1, 9), "866c4e2c99cb3cff4da554b31315e0219438cae762993ced72e285e4030ee5db"),
+    tall: fixture(knurls(20, 1), "8b841cdfc7fa348f24289d141de3bd4746c248478c043bf1db7cc3317ecf0067"),
+  };
+}

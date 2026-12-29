@@ -1,21 +1,40 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chromium } from "./driver/index.mjs";
-import { fixtures } from "./fixtures.mjs";
+import { chromium, firefox, webkit } from "./driver/index.mjs";
+import { fixtures, scaleFixtures } from "./fixtures.mjs";
 import { trial } from "./trial.mjs";
 import { cancelAt, check, deadlineMs } from "./check.mjs";
 import { checkProbe, probeJobs } from "./probe/check.mjs";
+import { scaleJobs } from "./probe/scale.mjs";
 
-const target = process.argv[2];
+const [target, browserName, suite] = process.argv.slice(2);
+const scale = suite === "--scale";
 assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
+const browserType = { chromium, firefox, webkit }[browserName];
+const identity = { target, browser: browserName, suite: suite || "frozen" };
+const readCgroup = (name) => readFileSync(`/sys/fs/cgroup/${name}`, "utf8").trim();
+
+function report(event, fields) {
+  console.log(JSON.stringify({ ...identity, event, ...fields }));
+}
 
 function record(event, fields = {}) {
-  const counter = (name) => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
-  const currentBytes = counter("current");
-  const peakBytes = counter("peak");
+  const currentBytes = Number(readCgroup("memory.current"));
+  const peakBytes = Number(readCgroup("memory.peak"));
   assert.ok(currentBytes > 0 && peakBytes > 0);
-  console.log(JSON.stringify({ target, event, ...fields, currentBytes, peakBytes }));
+  const oom = scale ? Number(/^oom (\d+)$/m.exec(readCgroup("memory.events"))?.[1]) : undefined;
+  report(event, { ...fields, currentBytes, peakBytes, oom });
+  if (scale) assert.equal(oom, 0, "Expected a cgroup with no OOM events");
+}
+
+function environment() {
+  const memoryMax = Number(readCgroup("memory.max"));
+  const cpuMax = readCgroup("cpu.max");
+  assert.equal(memoryMax, 4 * 1024 ** 3, "Unsupported environment: expected a 4 GiB cgroup");
+  const [quota, period] = cpuMax.split(" ").map(Number);
+  assert.equal(quota, 2 * period, "Unsupported environment: expected a two-CPU quota");
+  return { memoryMax, cpuMax };
 }
 
 async function setup(page) {
@@ -37,21 +56,18 @@ async function setup(page) {
     readFileSync("worker.mjs", "utf8"),
   ].join("\n");
   return page.evaluateHandle(({ source, meshes }) => {
-    if (navigator.onLine || crossOriginIsolated) throw new Error("Unexpected browser mode");
+    if (navigator.onLine || crossOriginIsolated) throw new Error("Unsupported browser mode");
+    if (typeof Worker !== "function" || typeof WebAssembly !== "object")
+      throw new Error("Unsupported browser: Worker or WebAssembly unavailable");
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     return { url, meshes };
-  }, { source, meshes: fixtures() });
+  }, { source, meshes: scale ? scaleFixtures() : fixtures() });
 }
 
-async function replay(page) {
-  const unexpected = [];
-  page.on("pageerror", (error) => unexpected.push(error.message));
-  page.on("websocket", (socket) => unexpected.push(socket.url()));
-  const session = await setup(page);
+async function replay(page, session, unexpected) {
   page.on("request", (request) => {
     if (!request.url().startsWith("blob:")) unexpected.push(request.url());
   });
-  record("ready", { chromium: browser.version(), architecture: process.arch, deadlineMs });
 
   async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
@@ -65,7 +81,7 @@ async function replay(page) {
       closed,
     ]);
     result.closedMs = closedMs;
-    record(fixture, { ...result, limits });
+    record(fixture, { ...result, expected, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
     if (limits) checkProbe(result, expected, layers, limits);
@@ -73,7 +89,9 @@ async function replay(page) {
     return result;
   }
 
-  if (target === "diagnostic") {
+  if (scale) {
+    await scaleJobs(job);
+  } else if (target === "diagnostic") {
     await probeJobs(job);
   } else {
     await job("nine", "deadline");
@@ -87,9 +105,22 @@ async function replay(page) {
   record("closed");
 }
 
-const browser = await chromium.launch();
+let browser;
+let phase = "setup";
 try {
-  await replay(await browser.newPage());
+  const bounds = scale ? environment() : {};
+  browser = await browserType.launch();
+  const page = await browser.newPage();
+  const unexpected = [];
+  page.on("pageerror", (error) => unexpected.push(error.message));
+  page.on("websocket", (socket) => unexpected.push(socket.url()));
+  const session = await setup(page);
+  record("ready", { [browserName]: browser.version(), architecture: process.arch, deadlineMs, ...bounds });
+  phase = "replay";
+  await replay(page, session, unexpected);
+} catch (error) {
+  report(`${phase}-failed`, { reason: error.message.slice(0, 500) });
+  throw error;
 } finally {
-  await browser.close();
+  await browser?.close();
 }

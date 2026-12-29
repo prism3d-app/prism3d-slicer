@@ -2,16 +2,18 @@
 # From the repository root. Only the build and driver acquisition need network.
 set -eu
 
+browsers=chromium
 case "$#:${1-}" in
     0:) targets="browser browser-fine" ;;
     1:--probe) targets=diagnostic ;;
-    *) echo "Usage: $0 [--probe]" >&2; exit 2 ;;
+    1:--scale) targets=diagnostic; browsers="chromium firefox webkit" ;;
+    *) echo "Usage: $0 [--probe|--scale]" >&2; exit 2 ;;
 esac
 
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 case "$(docker info --format '{{.Architecture}}')" in
     aarch64|arm64) ;;
-    *) echo 'This replay requires native ARM64 Docker.' >&2; exit 1 ;;
+    *) echo 'Unsupported environment: this replay requires native ARM64 Docker.' >&2; exit 1 ;;
 esac
 
 temp=$(mktemp -d)
@@ -39,13 +41,26 @@ for target in $targets; do
     (cd "$temp/proof/$target" && shasum -a 256 -c "$target.sha256" >&2)
 done
 
-# Independent cgroup peaks. Still collect the second result if the first
-# build does not reproduce the historical deadline.
-status=0
-for target in $targets; do
+suite=${1-}
+replay() {
+    if [ "$suite" = --scale ]; then
+        set -- --cpus=2 --memory=4g --memory-swap=4g --pids-limit=512
+    fi
     docker run --rm --init --network none --read-only --user pwuser \
+        "$@" \
         --cap-drop ALL --security-opt=no-new-privileges --tmpfs /tmp -e HOME=/tmp \
         -v "$temp/proof:/proof:ro" -w /proof "$image" \
-        timeout -k 5s 6m node replay.mjs "$target" || status=1
+        timeout -k 5s 6m node replay.mjs "$target" "$browser" "$suite"
+}
+
+# Independent cgroup peaks. Collect other combinations even on failure.
+status=0
+for target in $targets; do
+    for browser in $browsers; do
+        replay || {
+            echo "$target/$browser: replay failed (container exit $?)" >&2
+            status=1
+        }
+    done
 done
 exit "$status"

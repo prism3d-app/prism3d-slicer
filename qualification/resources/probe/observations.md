@@ -82,5 +82,6 @@ Startup took 234–294 ms. Linear heap capacity grew from 268,435,456 to
 322,174,976 bytes on the pressure trial and started again at 268,435,456
 on retry. Whole-container peak was 2,132,967,424 bytes including Chromium,
 driver and caches. These are not engine-only memory measurements.
-Other browsers, heavy jobs on this diagnostic, other variants and
-distributions, real host withdrawal and per-build budgets remain open.
+See the [scale matrix](scale.md) for heavy jobs and other browsers on
+this diagnostic. Other variants and distributions, real host withdrawal
+and approved per-build budgets remain open.
