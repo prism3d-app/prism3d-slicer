@@ -150,6 +150,31 @@ RUN --network=none em++ @flags -DPRUSA_PLANNER -c module.cpp deny.cpp offline.cp
     -o plan.wasm && sha256sum plan.wasm && wc -c plan.wasm && \
     node -e 'require("assert").deepStrictEqual(WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync("plan.wasm"))), [])'
 
+# Opt-in post-link experiment. Use the pinned SDK's Binaryen on the
+# verified planner, without fast math or assumptions about trapping.
+FROM process AS optimized
+COPY wasm/plan.sha256 .
+RUN --network=none sha256sum -c plan.sha256 && \
+    /emsdk/upstream/bin/wasm-opt --version && \
+    /emsdk/upstream/bin/wasm-opt plan.wasm -O2 --enable-exception-handling \
+        --enable-bulk-memory --enable-mutable-globals --enable-sign-ext \
+        --enable-nontrapping-float-to-int --enable-multivalue --enable-reference-types --enable-extended-const \
+        -o plan-optimized.wasm && \
+    node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \
+        const read = require("node:fs").readFileSync; \
+        const original = read("plan.wasm"), optimized = read("plan-optimized.wasm"); \
+        assert(!original.equals(optimized), "unchanged planner"); \
+        const candidate = new Module(optimized); \
+        const surface = m => Module.exports(m).map(e => [e.name, e.kind]).sort(); \
+        assert.deepEqual(Module.imports(candidate), []); \
+        assert.deepEqual(surface(candidate), surface(new Module(original)));' && \
+    wc -c plan.wasm plan-optimized.wasm && \
+    sha256sum plan-optimized.wasm > proposed.sha256
+
+# No candidate module in the output. No instance, fixtures or runtime.
+FROM scratch AS optimized-digest
+COPY --from=optimized /cross/proposed.sha256 /
+
 FROM schedule AS module
 RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
 # Only defer the eager bridge-flow cache warmup (which instantiates
