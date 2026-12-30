@@ -1,0 +1,40 @@
+
+# Derived stages only. Keep both #87 binaries and their refusal pins.
+FROM ledge-core AS tower-core
+COPY --from=tower processor.hpp engine/bridge/
+COPY --from=tower source.sha256 fillet.patch native.patch ./
+RUN --network=none sha256sum -c source.sha256 && \
+    echo '3c240759a34756505eb189e2b6c319c8054e4921c081f7be8424d25d52bdd6af  engine/reference.cpp' | sha256sum -c - && \
+    git apply --unidiff-zero fillet.patch native.patch && \
+    cmake --build native-build --target reference -j1 && sha256sum native-build/reference
+
+FROM ledge-worker AS tower-worker
+COPY --from=tower processor.hpp engine/bridge/
+COPY --from=tower arm_trig.hpp orca/src/libslic3r/GCode/
+COPY --from=tower source.sha256 fillet.patch direction.patch worker.patch ./
+RUN --network=none sha256sum -c source.sha256 && \
+    echo '9474e0c128d66c549cdc163e72570fac430eeeca4e0bd4a25e119a8bc10eae81  engine/browser.cpp' | sha256sum -c - && \
+    echo '2ca6329291f10002095b95b8138895aa4a697cc9eeccde3d40118594ed78b62d  engine/bridge/slice_job.cpp' | sha256sum -c - && \
+    git apply --unidiff-zero fillet.patch direction.patch worker.patch && \
+    cmake --build build --target browser -j1 && sha256sum build/browser.mjs build/browser.wasm
+
+FROM scratch AS tower-browser
+COPY --from=tower-worker /work/build/browser.mjs /work/build/browser.wasm /tower/support/
+
+FROM tower-core AS tower-slices
+COPY --from=mesh ledge.stl /ledge.stl
+COPY --from=support mesh.sha256 ./
+COPY --from=tower native.sha256 ./
+USER 10001
+RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
+    set -eu; sha256sum -c native.sha256; \
+    (cd / && sha256sum -c /work/mesh.sha256); \
+    mkdir /evidence/tower; \
+    sha256sum native-build/reference > /evidence/tower/native.sha256; \
+    for name in unsupported tree supported dual; do \
+        timeout 60 native-build/reference "$name" 2>"/evidence/tower/$name.trace" || { cat "/evidence/tower/$name.trace"; exit 1; }; \
+        mv /evidence/"$name".* /evidence/tower/; \
+    done
+
+FROM scratch AS tower-native
+COPY --from=tower-slices /evidence/tower/ /tower/native/

@@ -9,18 +9,24 @@ init=tools/ci/orca_cli/candidate
 wipe=tools/ci/orca_cli/wipe
 channel=tools/ci/orca_cli/channel
 support=tools/ci/orca_cli/support
+tower=tools/ci/orca_cli/tower
 test -f node_modules/playwright-core/package.json
 build() {
     target=$1
     shift
     extra=/dev/null
     case "$target" in
-        ledge-*) extra="$support/Dockerfile.append"
+        ledge-*|tower-*) extra="$support/Dockerfile.append"
             set -- --build-context support="$support" --build-context mesh="$out/mesh" ;;
+    esac
+    variant=/dev/null
+    case "$target" in
+        tower-*) variant="$tower/Dockerfile.append"
+            set -- "$@" --build-context tower="$tower" ;;
     esac
     cat engines/orca/Dockerfile "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
         "$hatch/Dockerfile.append" "$init/Dockerfile.append" "$wipe/Dockerfile.append" \
-        "$channel/Dockerfile.append" "$extra" |
+        "$channel/Dockerfile.append" "$extra" "$variant" |
         docker buildx build --platform linux/arm64 --target "$target" -f - "$@" \
             --build-context probe="$probe" --build-context trial="$trial" \
             --build-context hatch="$hatch" --build-context init="$init" \
@@ -35,12 +41,19 @@ chromium() {
         mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
         timeout 270 node /probe/browser.cjs --candidate
 }
-if [ "${2-}" = --support ]; then
+if [ "${2-}" = --support ] || [ "${2-}" = --tower ]; then
     (cd "$out/mesh" && shasum -a 256 -c -) < "$support/mesh.sha256"
     build ledge-browser
     (cd "$out" && shasum -a 256 -c -) < "$support/worker.sha256"
     chromium -v "$PWD/$support:/probe:ro" > "$out/support.json"
     build ledge-native
+    if [ "$2" = --tower ]; then
+        build tower-browser
+        (cd "$out/tower" && shasum -a 256 -c -) < "$tower/worker.sha256"
+        chromium -v "$PWD/$support:/probe:ro" -v "$out/tower/support:/input/support:ro" \
+            > "$out/tower/support.json"
+        build tower-native
+    fi
     exit 0
 fi
 build cli-evidence
