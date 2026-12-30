@@ -1,8 +1,12 @@
 """Blocked H3C pair: #99 landmarks plus synthetic changes, not whole exports."""
 
 import hashlib
+import io
+import json
 import unittest
+from contextlib import redirect_stderr
 from importlib import import_module
+from unittest.mock import Mock, patch
 
 evidence = import_module("engines.bambu-studio.evidence")
 
@@ -115,3 +119,103 @@ class PairRegression(unittest.TestCase):
             trace([*self.change[:-1], b"M620 O3", self.extrusion])
         with self.assertRaisesRegex(ValueError, "Missing extrusion"):
             trace([*self.change, self.retract])
+
+
+def reject(lines):
+    commands = b"\n".join(lines)
+    gcode = b"; Legal and Compliance Notice\n" + commands
+    md5 = hashlib.md5(gcode, usedforsecurity=False).hexdigest().upper()
+    archive = Mock()
+    archive.read.side_effect = {
+        evidence.GCODE: gcode,
+        evidence.GCODE + ".md5": md5.encode(),
+    }.__getitem__
+    actual = hashlib.sha256(commands).hexdigest()
+    stderr = io.StringIO()
+    with redirect_stderr(stderr):
+        try:
+            evidence.check_commands(archive, gcode, evidence.COMMANDS["pair"], True)
+        except ValueError as error:
+            if str(error) != f"Unreviewed commands: {actual}":
+                raise
+        else:
+            raise AssertionError("Accepted an unreviewed pair")
+    return json.loads(stderr.getvalue().removeprefix("rejected H3C pair "))
+
+
+class RejectedPair(unittest.TestCase):
+    # Synthetic 1,230-line subset. Keep the real full-stream pin throughout.
+    subset = "c60ed74e74d007490cec2eedfa1d365905004740edbce32ad35fcc2d2b269715"
+    moves = (b"G1 X1 Y2 E.1",) * 1230
+
+    def test_same_xy_does_not_turn_drift_into_a_result(self):
+        lines = [
+            *self.moves[:405],
+            b"G1 X130.6 Y135.548 E-.57",
+            b"M400",
+            b"M104 I0 S173 N0 C",
+        ]
+        for change in range(2, 7):
+            lines.extend(
+                [f"M620 Q{change}".encode(), f"M620 O{change}".encode(), b"G1 X5"]
+            )
+            lines.append(self.moves[0])
+        with patch.object(evidence, "PAIR_XY_E", self.subset):
+            report = reject([*lines, *self.moves[410:]])
+        self.assertTrue(report["sameXYE"])
+        self.assertTrue(report["command406MatchesRelease"])
+        self.assertEqual(report["expected"], evidence.COMMANDS["pair"])
+        self.assertEqual(report["temperatures"][0]["afterXYE"], 405)
+        self.assertEqual(report["tower"][0]["nextXYE"], 406)
+        self.assertEqual(report["countDeltaFromSource"]["approachXY"], 5 - 19)
+        self.assertFalse(report["sameOtherAsSource"])
+
+    def test_do_not_align_to_changed_extrusions_or_echo_unreviewed_text(self):
+        report = reject([b"M104 XPRIVATE", *self.moves])
+        self.assertEqual(report["xySha256"], self.subset)
+        self.assertFalse(report["sameXYE"])
+        self.assertNotIn("tower", report)
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        self.assertNotIn("xyCount", reject([b"G1 X1 Ebad"]))
+        self.assertNotIn("xyCount", reject([b"G1 X1"] * 4097))
+
+    def test_bad_routes_do_not_leak_or_replace_the_original_refusal(self):
+        macros = [
+            line
+            for i in range(3, 7)
+            for line in (f"M620 Q{i}".encode(), f"M620 O{i}".encode(), self.moves[0])
+        ]
+        with patch.object(evidence, "PAIR_XY_E", self.subset):
+            for route in ([b"G1 XPRIVATE"], [b"G1 X2"] * 500, [b"G1 Y\xff"]):
+                lines = [
+                    b"M620 Q2",
+                    b"M620 O2",
+                    *route,
+                    self.moves[0],
+                    *macros,
+                    *self.moves[5:],
+                ]
+                report = reject(lines)
+                self.assertTrue(report["sameXYE"])
+                self.assertNotIn("tower", report)
+                self.assertNotIn("PRIVATE", json.dumps(report))
+            broken = [b"M620 Q2", *macros, b"M620 O2", *self.moves[4:]]
+            self.assertNotIn("tower", reject(broken))
+
+    def test_arm_source_reference_is_not_the_translated_failure(self):
+        # Only the source reached pair_trace in Actions job 163007674371.
+        trace = {
+            "counts": {
+                "M73": 37,
+                "M400": 80,
+                "injectedM104": 10,
+                "approachXY": 19,
+                "other": 2624,
+            },
+            "otherSha256": "174894ba63bc30fa5aac20c065a53adafe04cb6955eb45989de46c79452be440",
+        }
+        delta = evidence.source_delta(trace)
+        self.assertTrue(delta["sameOtherAsSource"])
+        self.assertEqual(set(delta["countDeltaFromSource"].values()), {0})
+        rejected = "12fb7a10314c0e6f76ae5d7c67eeb8803bd3c5d1fda1a1e80e2e6187c21ea3e5"
+        self.assertNotIn(rejected, evidence.PAIR_LANDMARKS)

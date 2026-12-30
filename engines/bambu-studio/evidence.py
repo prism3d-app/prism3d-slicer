@@ -25,6 +25,15 @@ PAIR_LANDMARKS = {
     SOURCE_PAIR: (2770, b"M73 P74 R2", b"M104 I0 S174 N0 C"),
     COMMANDS["pair"]: (2769, b"G1 X130.6 Y135.548 E-.57", b"M104 I0 S173 N0 C"),
 }
+# ARM64 job 163007674371, source trace only. Never a command allowlist.
+SOURCE_COUNTS = {
+    "M73": 37,
+    "M400": 80,
+    "injectedM104": 10,
+    "approachXY": 19,
+    "other": 2624,
+}
+SOURCE_OTHER = "174894ba63bc30fa5aac20c065a53adafe04cb6955eb45989de46c79452be440"
 ESTIMATES = {
     "source": ("416", "0.17"),
     "single": ("463", "0.11"),
@@ -208,12 +217,79 @@ def check_landmarks(lines, digest):
     require(cooling in lines, "Pair cooling drift")
 
 
+def pair_extrusions(lines):
+    anchors = list(positive_xy_indices(lines))
+    moves = b"\n".join(lines[i] for i in anchors)
+    return anchors, hashlib.sha256(moves).hexdigest()
+
+
+def source_delta(trace):
+    return {
+        "countDeltaFromSource": {
+            key: trace["counts"].get(key, 0) - count
+            for key, count in SOURCE_COUNTS.items()
+        },
+        "sameOtherAsSource": trace["otherSha256"] == SOURCE_OTHER,
+    }
+
+
+def numeric_routes(routes):
+    # The only free text in a trace comes from XY fields. Reject the entire
+    # detail rather than echoing unverified strings or dropping waypoints.
+    return all(
+        re.fullmatch(r"[XY]-?[0-9]{1,4}(?:\.[0-9]{1,6})?", field)
+        for route in routes
+        for point in (route["priorXY"], *route["G387"], *route["approachXY"])
+        for field in point
+    )
+
+
+def complete_changes(lines):
+    # Ignore the start template's O1, but require every toolchange Q/O in
+    # order. Otherwise a missing end could make a route span two macros.
+    markers = [
+        line
+        for line in lines
+        if line.startswith((b"M620 Q", b"M620 O")) and line != b"M620 O1"
+    ]
+    return markers == [
+        f"M620 {kind}{change}".encode() for change in range(2, 7) for kind in ("Q", "O")
+    ]
+
+
+def rejected_pair(commands, digest, expected):
+    # Diagnostic only. Keep the original refusal even for unparseable streams.
+    # Bound work on unknown data and keep the record smaller than the receipt.
+    count = commands.count(b"\n") + bool(commands)
+    report = {"actual": digest, "expected": expected, "commands": count}
+    if count > 4096:
+        return report
+    lines = commands.splitlines()
+    if len(lines) > 405:
+        report["command406MatchesRelease"] = (
+            lines[405] == PAIR_LANDMARKS[COMMANDS["pair"]][1]
+        )
+    try:
+        anchors, move_hash = pair_extrusions(lines)
+        same_moves = len(anchors) == 1230 and move_hash == PAIR_XY_E
+        report.update(xyCount=len(anchors), xySha256=move_hash, sameXYE=same_moves)
+        # Compare placements only when the shared ordinal axis is intact.
+        if not same_moves or not complete_changes(lines):
+            return report
+        trace = pair_trace(lines, anchors)
+        detail = {**report, **source_delta(trace), **trace}
+        if numeric_routes(trace["tower"]) and len(json.dumps(detail)) <= 4000:
+            return detail
+    except ValueError:
+        pass
+    return report
+
+
 def check_pair(commands, digest):
     lines = commands.splitlines()
-    anchors = list(positive_xy_indices(lines))
+    anchors, move_hash = pair_extrusions(lines)
     require(len(anchors) == 1230, "Wrong number of pair XY extrusions")
-    moves = b"\n".join(lines[i] for i in anchors)
-    require(hashlib.sha256(moves).hexdigest() == PAIR_XY_E, "Pair XY drift")
+    require(move_hash == PAIR_XY_E, "Pair XY drift")
     check_landmarks(lines, digest)
     # Keep this separate from the bounded release receipt and factory JSON.
     trace = pair_trace(lines, anchors)
@@ -230,6 +306,9 @@ def check_commands(archive, standalone, expected, pair):
     lines = (line.partition(b";")[0].strip() for line in gcode.splitlines())
     commands = b"\n".join(line for line in lines if line)
     digest = hashlib.sha256(commands).hexdigest()
+    if pair and expected in PAIR_LANDMARKS and digest != expected:
+        report = rejected_pair(commands, digest, expected)
+        print("rejected H3C pair", json.dumps(report), file=sys.stderr)
     require(digest == expected, f"Unreviewed commands: {digest}")
     if pair:
         check_pair(commands, digest)

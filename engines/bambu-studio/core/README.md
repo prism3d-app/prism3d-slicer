@@ -175,6 +175,44 @@ times or causation. A controlled route change with measured injector
 inputs is still needed. Do not patch in a guessed release coordinate,
 discard progress or accept the pair on the residual hash.
 
+### Hosted replay: third stream, not a new reference
+
+[Job 163007674371](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52672736105/job/163007674371)
+at `47ceb7f4e7e15c7ae039f5b761842e113a044627` reproduced the ARM64 core
+and its microprobe. The source pair had 37 M73, 80 M400, 10 generated
+M104, 19 approach moves and 2,624 other commands. Changes 2–6 had
+4/2/4/5/4 approach moves before XY extrusions 351/471/849/977/1177.
+The first I0 cooldown (174 °C with a preceding M400) was command 827
+after extrusion 350; I0 heating (210 °C) was command 966 after 391.
+
+On the same runner, the amd64 CLI under QEMU 10.2.3 passed the original
+H3C single. The original-profile pair reached the full command check
+with the expected estimate and nozzle sequence, but gave SHA-256
+`12fb7a10314c0e6f76ae5d7c67eeb8803bd3c5d1fda1a1e80e2e6187c21ea3e5`.
+That is neither reviewed digest. The job stopped before the pair's XY
+check, settings comparison, retarget or factory-fed replay. The log
+cannot tell us its command count or whether travel alone changed.
+This is not evidence that QEMU caused the difference.
+
+To distinguish release variability from a translation-specific result,
+run `sh engines/bambu-studio/run.sh` on native Linux amd64 and retain
+`--compare` on ARM64. The unflagged control uses the same pinned release
+stage, placed STLs and original presets as the first CLI pass; it lacks
+the source comparison files. Compare `H3C pair release settings SHA-256`
+to `EXPORTS["comparison"]["pair"]` in [compare.py](compare.py) first.
+Matching settings are not proof of matching commands.
+
+On a pair digest mismatch, `rejected H3C pair` on stderr now gives the
+actual and expected digests and command count. Within a 4,096-line
+diagnostic budget it also attempts the command-406 and XY checks. Only
+align the routes if the XY count and digest match and there are five
+changes. Detailed output is limited to 4,000 JSON characters and numeric
+coordinates. `countDeltaFromSource` subtracts the above **source** counts;
+`sameOtherAsSource` compares the remaining ordered lines with that job's
+source residual. Neither compares against a guessed release trace. Missing
+details mean no conclusion. The digest mismatch still fails the job
+without returning the archive, even when every diagnostic agrees.
+
 ### Layer and wall comparison
 
 The source report pins each object's filament and, in order, every layer's
