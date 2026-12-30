@@ -156,6 +156,48 @@ settings. Only sizes and digests are added to the replay report. No
 snapshot files, template expansion, new binary or browser execution.
 This does not establish that the browser can apply the settings.
 
+The [#165 ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52832531498/job/163545603804)
+at `25111e12c17af4da0a8cd30aae7829dbfda7778b` verified all nine source
+chains and six settings payloads, including both MK4S refusals. The
+complete G-code/BGCODE envelopes measured 24,590/24,591 bytes for
+COREONEL, 23,552/23,553 for MK4S and 21,472/21,473 for MINIIS.
+
+## Configuration WASM (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --config-wasm-build
+```
+
+`prusa-config-wasm-build` verifies the [compiler control](wasm/plan-compiler.sha256)
+before reusing its pinned Emscripten 6.0.10 objects. Remove the planner
+entry and link the [configuration entry](config/module.cpp) against an
+archive of dependencies using the same [offline link flags](wasm/link-plan.sh).
+Require zero imports and the control's export names and kinds. The build
+inspects module metadata without instantiation and exports only a proposed
+`config.wasm` checksum. Compare two fresh ARM64 builds at the same commit
+before considering a separate reviewed lock. No execution selector yet.
+
+For a future locked replay, the worker must **independently verify** the
+module, the requested snapshot's complete provenance and digest, and its
+settings length and digest before copying the typed payload alone. Never
+derive the expected pins or selection from the input. The module is not
+a verifier of untrusted snapshots or an arbitrary configuration loader.
+Use one selection per disposable offline worker, with the existing five
+second deadline, 120 s harness guard, 16 MiB fixed memory and 1 MiB stack.
+
+The private `exercise(selection, size, limit)` takes a zero-based index
+in stock order (G-code then BGCODE per printer). Both input and output
+are limited to 32 KiB. The [reader](config/reader.hpp) requires 374
+strictly ordered keys, Prusa-defined types and nullability, explicit nil
+flags, finite numbers and complete framing. It fills a fresh
+`DynamicPrintConfig`, not a string map. Clear the input before checking
+FFF, exact preset IDs, one 0.4 mm nozzle, output mode and no postprocessors.
+Run Prusa's `normalize_fdm()` and `validate()`, then enumerate the resulting
+configuration with the [same typed writers](config/options.hpp) as native.
+Compare **all returned bytes** with native in the subsequent replay.
+Refusals (`-1`) and output limit failures (`-2`) expose no result.
+No planning, template evaluation, printer instructions or shared ABI change.
+
 ### Subsequent browser comparison
 
 The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)

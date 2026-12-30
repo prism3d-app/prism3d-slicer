@@ -14,6 +14,7 @@ trap cleanup EXIT
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
+    1:--config-wasm-build) target=config-wasm-digest ;;
     1:--config|1:--snapshot)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
@@ -57,7 +58,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -75,7 +76,7 @@ mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
 if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
     mkdir "$tmp/config"
-    cp "$dir/config/observer.cpp" "$dir/config/record.hpp" "$tmp/config/"
+    cp "$dir/config/observer.cpp" "$dir/config/options.hpp" "$dir/config/record.hpp" "$tmp/config/"
     if [ "$target" = config-digest ]; then
         docker build --platform linux/arm64 --target "$target" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
@@ -84,6 +85,10 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
     fi
     cp "$dir/config/config-reference.sha256" "$dir/config/run.sh" "$tmp/"
 elif [ "$target" != native ]; then
+    if [ "$target" = config-wasm-digest ]; then
+        mkdir "$tmp/config"
+        cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
+    fi
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
@@ -91,7 +96,7 @@ elif [ "$target" != native ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton)
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build)
             set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
@@ -106,7 +111,7 @@ elif [ "$target" != native ]; then
         cat "$tmp/native/proposed.sha256" "$tmp/wasm-proposal/proposed.sha256"
         exit 0
     fi
-    if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ] || [ "$target" = singleton-digest ]; then
+    if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ] || [ "$target" = singleton-digest ] || [ "$target" = config-wasm-digest ]; then
         docker build --platform linux/arm64 --target "$target" "$@" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
         cat "$tmp/proposal/proposed.sha256"

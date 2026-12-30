@@ -115,6 +115,7 @@ timings as native measurements.
 | `prusa-config-build` | Verify the native control and propose a [stock configuration observer](../engines/prusaslicer/README.md#native-effective-configuration-build-only) checksum without executing it |
 | `prusa-config` | Run the [locked native observer](../engines/prusaslicer/README.md#native-configuration-replay) twice offline; require identical typed records for six selections and only `binary_gcode` to differ between formats |
 | `prusa-snapshot` | Repeat the native configuration checks and verify [single-selection stock snapshots](../engines/prusaslicer/README.md#stock-snapshot-diagnostic) against the six settings measurements and nine inheritance chains |
+| `prusa-config-wasm-build` | Verify the compiler control, then propose a [configuration-only WASM](../engines/prusaslicer/README.md#configuration-wasm-build-only) checksum without instantiating it |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -176,6 +177,10 @@ digest only with the same stock selection, format and record version.
 `prusa-snapshot` additionally reports the size and digest of each complete
 diagnostic snapshot. These include provenance and are not the settings
 digests. No snapshots are uploaded or run in the browser.
+
+For `prusa-config-wasm-build`, compare the `config.wasm` SHA-256 from two
+fresh ARM64 builds at one SHA. It is a proposed module identity only.
+The reviewed native observer and planner locks cannot authorize this module.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

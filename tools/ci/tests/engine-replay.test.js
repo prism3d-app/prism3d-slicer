@@ -33,6 +33,7 @@ const commands = {
   "prusa-config-build": "engines/prusaslicer/verify.sh --config-build",
   "prusa-config": "engines/prusaslicer/verify.sh --config",
   "prusa-snapshot": "engines/prusaslicer/verify.sh --snapshot",
+  "prusa-config-wasm-build": "engines/prusaslicer/verify.sh --config-wasm-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -366,24 +367,42 @@ fi
 `);
 });
 
+test("Prusa configuration WASM has no execution or native fallback", () => {
+  expect(replay(["prusa-config-wasm"], full).exitCode).toBe(2);
+  expect(replay(["prusa-config-wasm-build"], full, 17).exitCode).toBe(17);
+  prusaLauncher("exit 17", run => {
+    expect(run("--config-wasm").exitCode).toBe(2);
+    expect(run("--config-wasm-build", "--snapshot").exitCode).toBe(2);
+    expect(run("--config-wasm-build").exitCode).toBe(17);
+  });
+});
+
 test("single-binary proposals use the selected compiler flags without running a container", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
 if [ "$5" = config-digest ]; then
     test -s "$8/config/observer.cpp"
+    test -s "$8/config/options.hpp"
     test -s "$8/config/record.hpp"
     test ! -d "$8/wasm"
 fi
-if [ "$5" = compiler-digest ] || [ "$5" = singleton-digest ]; then
+if [ "$5" = compiler-digest ] || [ "$5" = singleton-digest ] || [ "$5" = config-wasm-digest ]; then
     test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
     shift 2
+fi
+if [ "$3" = config-wasm-digest ]; then
+    for file in selection.hpp config/module.cpp config/options.hpp config/reader.hpp config/record.hpp wasm/plan-compiler.sha256; do
+        test -s "$8/$file"
+    done
+    test ! -e "$8/config/observer.cpp"
+    test ! -e "$8/node_modules"
 fi
 test "$6 $7" = "--output type=local,dest=$8/proposal"
 mkdir "$8/proposal"
 echo 'proposal' > "$8/proposal/proposed.sha256"
 `, run => {
-    for (const mode of ["optimized", "compiler", "singleton", "config"]) {
+    for (const mode of ["optimized", "compiler", "singleton", "config", "config-wasm"]) {
       const flag = `--${mode}-build`;
       const result = run(flag);
       expect(result.exitCode).toBe(0);

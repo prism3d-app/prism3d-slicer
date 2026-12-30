@@ -37,6 +37,7 @@ on:
           - prusa-config-build
           - prusa-config
           - prusa-snapshot
+          - prusa-config-wasm-build
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls
