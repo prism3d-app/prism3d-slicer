@@ -14,7 +14,7 @@ trap 'exit 1' INT TERM
 curl -fsSL --proto '=https' https://codeload.github.com/elegooofficial/ElegooSlicer/tar.gz/3f1042e9e44c4ad10a721d7c9432c8fe15205202 -o "$stage/source.tar.gz"
 cp fixtures.py ECC.json "$stage/"
 mkdir "$stage/print"
-cp print/CMakeLists.txt print/carbon.cpp print/build.py print/backup.py \
+cp print/CMakeLists.txt print/carbon.cpp print/build.py print/backup.py print/filters.py \
     print/backup.cpp print/refuse.hpp print/guard_test.cpp "$stage/print/"
 docker build --target print-build --platform linux/arm64 --iidfile "$stage/image" \
     -t "$tag" -f factory/Dockerfile "$stage"
