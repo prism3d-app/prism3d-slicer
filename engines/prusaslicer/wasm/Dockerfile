@@ -264,8 +264,7 @@ RUN --network=none --mount=type=tmpfs,target=/probe,size=134217728 \
     sha256sum -c plan-stock.sha256 && \
     em++ @flags -c src/libslic3r/GCode/GCodeWriter.cpp -o /probe/GCodeWriter.o && \
     em++ @flags -c src/libslic3r/GCodeReader.cpp -o /probe/GCodeReader.o && \
-    sha256sum print/Print.o /tmp/GCode.o /probe/GCodeWriter.o /probe/GCodeReader.o > /probe/report && \
-    python3 -B export_link.py >> /probe/report && \
+    python3 -B export_link.py > /probe/report && \
     test "$(wc -c < /probe/report)" -le 131072 && cp /probe/report /export-link.txt
 
 FROM scratch AS export-link-report

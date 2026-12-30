@@ -349,11 +349,35 @@ flags. No new stubs, permissive undefined-symbol flags or host callbacks.
 3. Add the pinned `GCode/GCodeWriter.cpp` and `GCodeReader.cpp` objects.
    Require both sets of method references to resolve, **not** the native
    `prism3d_output` hook. Report newly introduced references separately.
+4. Require the exact #174 control report before compiling 15 additional
+   unmodified upstream units with the same `em++ @flags` and precompiled
+   header. Append their objects to the complete third link, including the
+   same `Print::export_gcode` root. Do not rebuild a smaller substitute.
+
+Two ARM64 runs at `ed78a0630b7aaff55b7ed061dc93d3449496aa86`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52859176832/job/163636036671),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52859190811/job/163636082547))
+matched across all 214 original report lines, including four object hashes
+and five inventory hashes. The root lacked four symbols. Restoring the
+generator exposed 104; the reader and writer resolved 37 and introduced
+none, leaving 67. The hash of the original report checks the whole baseline,
+not just these counts.
+
+The fourth link adds arc fitting, smooth paths and scarf seams; extrusion
+order, print extents and object labels; jump-point search, travel,
+perimeter avoidance and retraction; wiping and wipe-tower integration;
+spiral vase, cooling and pressure equalization. They cover 50 distinct
+baseline method labels before overloads. Require at least 50 exact symbol
+resolutions and a net reduction. Match the removed names against actual
+external definitions in the added objects using `llvm-nm`; never count a
+discarded reference as resolved. Keep the bounded output hook unresolved.
+This does not implement seam placement, storage, clock or template policy.
 
 Every probe must fail with unresolved symbols and leave no module.
 Other linker failures and unexpected success require review. Compare
-the four object hashes and all five inventory hashes across two fresh
-ARM64 jobs at one commit. Each inventory hashes the sorted unique mangled
+the 15 new object hashes and the resolved, introduced and remaining
+motion inventories across two fresh ARM64 jobs at one commit.
+Each inventory hashes the sorted unique mangled
 names, one per line including a final newline. Display labels omit
 arguments and collapse overloads; they are not the hash input. Only a
 text report of at most 128 KiB leaves the build. A missing-symbol list
