@@ -1,0 +1,77 @@
+import type { SliceEvent } from "@prism3d/slicer";
+import type { Port } from "../../families/slic3r/worker";
+import { boundScratch } from "../../qualification/resources/probe/worker.mjs";
+
+export interface Native {
+  HEAPU8: Uint8Array<ArrayBuffer>;
+  FS: Parameters<typeof boundScratch>[0];
+  UTF8ToString(ptr: number): string;
+  report(percent: number, code: string, message: string): void;
+  _mesh(): number;
+  _object_id(): number;
+  _transform(): number;
+  _add(floats: number, material: number): number;
+  _execute(index: number, layer: number, limit: number): number;
+  _no_space(): number;
+  _gcode(): number;
+  _grams(): number;
+  _seconds(): number;
+  _settings(): number;
+  _conformance(): number;
+}
+
+type Job = Parameters<Port["run"]>[0];
+type Failure = "limit" | "unsupported";
+
+function stage(engine: Native, job: Job): Failure | undefined {
+  const { objects, materials } = job.plate;
+  if (materials.some((tool, slot) => slot !== tool)) return "unsupported";
+  if (objects.length > 16) return "limit";
+  let remaining = 2048 * 36;
+  for (const object of objects) {
+    const part = object.parts[0];
+    if (!part || object.parts.length !== 1 || part.kind !== "solid" || part.material === null) return "unsupported";
+    const mesh = job.readMesh(part.mesh);
+    if (mesh.length > remaining) return "limit";
+    remaining -= mesh.length;
+    // All IDs were restricted to 128 ASCII bytes by the protocol decoder.
+    engine.HEAPU8.set(new TextEncoder().encode(object.id + "\0"), engine._object_id());
+    new Float64Array(engine.HEAPU8.buffer, engine._transform(), 12).set(part.transform);
+    engine.HEAPU8.set(mesh, engine._mesh());
+    if (!engine._add(mesh.byteLength / 4, part.material)) return "limit";
+  }
+  return undefined;
+}
+
+function events(emit: (event: SliceEvent) => void) {
+  return (percent: number, code: string, message: string) => {
+    if (percent < 0) emit({ op: "warning", code: `orca.${code}`, message });
+    else emit({ op: "progress", percent });
+  };
+}
+
+export function bind(engine: Native, index: number) {
+  // Cumulative MEMFS growth, including closed and deleted files. Enough
+  // for the common suite's repeated pair exports in one disposable worker.
+  const scratch = boundScratch(engine.FS, 8 * 1024 * 1024, engine._no_space());
+  const run: Port["run"] = (job, emit) => {
+    const failure = stage(engine, job);
+    if (failure) return { failure };
+    const height = job.settings.process["layer_height"];
+    if (typeof height !== "number") return { failure: "unsupported" };
+    engine.report = events(emit);
+    const size = engine._execute(index, height, job.maxOutputBytes);
+    if (scratch.refusedGrowth || size === -2) return { failure: "limit" };
+    if (size === -1) return { failure: "unsupported" };
+    const start = engine._gcode();
+    if (size <= 0 || size > job.maxOutputBytes || !start || start + size > engine.HEAPU8.byteLength) {
+      return { failure: "native" };
+    }
+    const estimate = (n: number) => n < 0 ? null : n;
+    return {
+      bytes: engine.HEAPU8.subarray(start, start + size),
+      estimates: { grams: estimate(engine._grams()), seconds: estimate(engine._seconds()) },
+    };
+  };
+  return { run, scratch };
+}

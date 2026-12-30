@@ -1,0 +1,143 @@
+--- a/engine/bridge/cli_config.hpp
++++ b/engine/bridge/cli_config.hpp
+@@ -36 +36,3 @@
+-                              const std::string              &work_dir);
++                              const std::string              &work_dir,
++                              const std::string              &vendor,
++                              Slic3r::BedType bed, double layer);
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -280 +280,2 @@
+-LoadedPreset load_config_file(const std::string &json_text, const std::string &file, const std::string &expected_type)
++LoadedPreset load_config_file(const std::string &json_text, const std::string &file,
++                              const std::string &expected_type, const std::string &vendor)
+@@ -317 +318 @@
+-    // Only the three embedded, digest-checked U1 leaves enter this test.
++    // Only embedded leaves selected by the verified catalog enter this binding.
+@@ -322 +323 @@
+-    const auto source = "/resources/profiles/Snapmaker/" + expected_type + "/" + preset.name + ".json";
++    const auto source = "/resources/profiles/" + vendor + "/" + expected_type + "/" + preset.name + ".json";
+@@ -324 +325 @@
+-            ForwardCompatibilitySubstitutionRule::Enable, reason))
++            ForwardCompatibilitySubstitutionRule::Disable, reason))
+@@ -350 +351,2 @@
+-                              const std::string              &work_dir)
++                              const std::string              &work_dir,
++                              const std::string &vendor, BedType bed, double layer)
+@@ -363,6 +365,3 @@
+-    LoadedPreset machine = load_config_file(machine_json, work_dir + "/machine.json", "machine");
+-    LoadedPreset process = load_config_file(process_json, work_dir + "/process.json", "process");
+-    const auto *bed = machine.config.option<ConfigOptionString>("default_bed_type");
+-    if (!bed || bed->value != "Textured PEI Plate")
+-        fail(CLI_CONFIG_FILE_ERROR, "Unexpected U1 bed");
+-    m_extra_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(btPTE));
++    LoadedPreset machine = load_config_file(machine_json, work_dir + "/machine.json", "machine", vendor);
++    LoadedPreset process = load_config_file(process_json, work_dir + "/process.json", "process", vendor);
++    m_extra_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(bed));
+@@ -407 +406 @@
+-                                                 work_dir + "/filament_" + std::to_string(index + 1) + ".json", "filament");
++                                                 work_dir + "/filament_" + std::to_string(index + 1) + ".json", "filament", vendor);
+@@ -766 +765,3 @@
++    if (filament_count > 0)
++        resize_mixed_filament_metadata(m_print_config, size_t(filament_count), size_t(filament_count));
+     m_print_config.option<ConfigOptionEnum<PrinterTechnology>>("printer_technology", true)->value = printer_technology;
+@@ -784,2 +785 @@
+-    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != 1)
+-        fail(CLI_CONFIG_FILE_ERROR, "Expected stock U1 tower, four tools and one filament");
++    m_print_config.set_key_value("layer_height", new ConfigOptionFloat(layer));
+--- a/engine/bridge/slice_job.cpp
++++ b/engine/bridge/slice_job.cpp
+@@ -348,18 +348,16 @@
+-SliceResult run_slice(SliceRequest request, JobReporter &reporter)
++struct PlateSession {
++    JobReporter &reporter;
++    JobDirGuard job_dir{make_job_dir("slice")};
++    PreparedConfig prepared;
++    Model model;
++    Print print;
++    StatusSink sink;
++    SliceRequest request;
++    std::vector<int> tools;
++
++    explicit PlateSession(JobReporter &events) : reporter(events), sink(events, print) {
++        request.want_toolpaths = false;
++    }
++
++void process()
+ {
+-    const Clock::time_point started = Clock::now();
+-    JobDirGuard             job_dir(make_job_dir("slice"));
+-    SliceResult             out;
+-
+-    reporter.progress(1, "Loading presets");
+-    PreparedConfig prepared;
+-    try {
+-        prepared = prepare_config(request.machine_json, request.process_json, request.filament_jsons, job_dir.path());
+-    } catch (const JobFailure &) {
+-        throw;
+-    } catch (const std::bad_alloc &) {
+-        throw;
+-    } catch (const std::exception &ex) {
+-        // e.g. ConfigurationError from a value Orca cannot deserialise; the CLI reports those as -5.
+-        fail(CLI_CONFIG_FILE_ERROR, std::string("The presets could not be combined: ") + ex.what());
+-    }
+@@ -374 +372,0 @@
+-    Model model;
+@@ -389 +386,0 @@
+-    Print print;
+@@ -395 +391,0 @@
+-    StatusSink sink(reporter, print);
+@@ -406 +401,3 @@
+     pre_check(model, build_volume, prepared.extruder_count, sink);
++    if (model.update_print_volume_state(build_volume) != model.objects.size())
++        fail(CLI_NO_SUITABLE_OBJECTS, "Refusing a partial plate");
+@@ -460,0 +458,4 @@
++    if (tools.size() > 1) {
++        final_filament_maps = tools;
++        new_print_config.option<ConfigOptionEnum<FilamentMapMode>>("filament_map_mode", true)->value = fmmManual;
++    }
+@@ -489 +490 @@
+-    print.set_status_callback([&sink](const PrintBase::SlicingStatus &status) { sink.on_status(status); });
++    print.set_status_callback([this](const PrintBase::SlicingStatus &status) { sink.on_status(status); });
+@@ -495,3 +496,0 @@
+-    const Clock::time_point loaded = Clock::now();
+-    out.timings.load_ms            = ms_between(started, loaded);
+-
+@@ -499 +497 @@
+-    try {
++    {
+@@ -501,2 +499,0 @@
+-        const Clock::time_point sliced = Clock::now();
+-        out.timings.slice_ms           = ms_between(loaded, sliced);
+@@ -560,0 +557,9 @@
++    }
++}
++
++SliceResult finish()
++{
++    SliceResult out;
++    GCodeProcessorResult gcode_result;
++    try {
++        const Clock::time_point sliced = Clock::now();
+@@ -573,8 +578,8 @@
+-        // The processor's own checks (nozzle hardness, bed temperature, timelapse). The CLI never
+-        // reports them and the GUI shows them only when sending to a Bambu Lab printer
+-        // (SelectMachine.cpp); for other printers they can be plain wrong (Orca rates a brass
+-        // nozzle below the hardness its generic PLA asks for), so they are reported the same way.
+-        if (print.is_BBL_printer())
+-            for (const GCodeProcessorResult::SliceWarning &warning : gcode_result.warnings)
+-                if (std::string text = processor_warning_text(warning); !text.empty())
+-                    sink.add_warning({warning.msg, std::move(text), {}});
++        // Preserve processor diagnostics even when the vendor UI filters them.
++        for (const auto &warning : gcode_result.warnings) {
++            auto text = processor_warning_text(warning);
++            if (text.empty()) text = warning.msg;
++            for (const auto &param : warning.params)
++                text += " [" + param + "]";
++            sink.add_warning({warning.error_code.empty() ? warning.msg : warning.error_code, text, {}});
++        }
+@@ -619,2 +624,0 @@
+-    out.timings.total_ms = ms_between(started, Clock::now());
+-    out.job_dir         = job_dir.release();
+@@ -622,0 +626 @@
++};
