@@ -22,6 +22,10 @@ case "${1-}" in
         out=target/orca-adapter/reference
         node qualification/resources/reuse/fixtures.mjs "$stage" --full
         cat "$dir/reference.Dockerfile" >> "$stage/Dockerfile" ;;
+    --compact)
+        target=compact-artifacts
+        out=target/orca-compact
+        cat "$dir/compact.Dockerfile" >> "$stage/Dockerfile" ;;
     *) exit 2 ;;
 esac
 docker buildx build --platform linux/arm64 --target "$target" \
@@ -29,5 +33,17 @@ docker buildx build --platform linux/arm64 --target "$target" \
     --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" --build-context channel="$cli/channel" \
     --build-context family=families/slic3r --build-context scratch-guard=qualification/resources/probe \
     --build-context memory=qualification/resources/export --build-context tower="$cli/tower" \
+    --build-context records=qualification/resources/history \
     --build-context meshes="$stage" --build-context adapter="$dir" --output "type=local,dest=$out" \
-    -f "$stage/Dockerfile" engines/orca
+    -f "$stage/Dockerfile" engines/orca >&2
+if [ "$target" = compact-artifacts ]; then
+    # Keep the original worker import and output directory untouched.
+    # Stage at the same depth so shared SDK imports resolve identically.
+    cp "$dir/consumer.ts" "$dir/selection.ts" "$dir/port.ts" "$dir/tsconfig.json" "$out/"
+    sed 's|"../../target/orca-adapter/plate.mjs"|"./plate.mjs"|' "$dir/test.worker.ts" > "$out/test.worker.ts"
+    grep -Fq 'import create from "./plate.mjs";' "$out/test.worker.ts"
+    bunx tsc --noEmit -p "$out" >&2
+    bun build "$out/consumer.ts" "$out/test.worker.ts" --target browser --outdir "$out" >&2
+    # Build only: print proposed identities for review. Never install a lock.
+    (cd "$out" && shasum -a 256 catalog.json plate.mjs plate.wasm test.worker.js)
+fi

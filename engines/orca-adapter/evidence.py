@@ -8,7 +8,7 @@ from pathlib import Path
 from qualification.comparisons import gate, provenance, u1
 from tools.ci.orca_cli.candidate import report
 
-from . import capacity
+from . import artifacts, capacity
 
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
@@ -25,10 +25,9 @@ def require(test, reason):
         raise ValueError(reason)
 
 
-def verify_build(capture):
-    pins = provenance.pins(HERE / "artifacts.sha256")
+def verify_build(capture, pins, out):
     for name, digest in pins.items():
-        require(gate.sha((OUT / name).read_bytes()) == digest, f"changed {name}")
+        require(gate.sha((out / name).read_bytes()) == digest, f"changed {name}")
     require(
         capture["pins"]
         == {
@@ -39,7 +38,7 @@ def verify_build(capture):
         "wrong comparison artifacts",
     )
     require("Chromium " + capture["chromium"] == provenance.DRIVER, "wrong browser")
-    catalog = json.loads((OUT / "catalog.json").read_bytes())
+    catalog = json.loads((out / "catalog.json").read_bytes())
     # Additional leaves change the projected indexes. The three U1
     # inheritance chains and machine descriptor must be byte-identical.
     for name, digest in provenance.pins(provenance.ENGINE / "u1.sha256").items():
@@ -152,11 +151,11 @@ def references(root, name, cases):
     }
 
 
-def build_inputs(manifest):
+def build_inputs(manifest, variant, pins):
     tower = provenance.CLI / "tower"
-    return {
+    recipe = {
         "upstream": manifest,
-        "artifacts": provenance.pins(HERE / "artifacts.sha256"),
+        "artifacts": pins,
         "tower": provenance.files(
             tower / "fillet.patch", tower / "direction.patch", tower / "arm_trig.hpp"
         ),
@@ -189,11 +188,18 @@ def build_inputs(manifest):
             )
         ),
     }
+    if variant == "compact":
+        recipe["compact"] = provenance.files(
+            HERE / "compact.Dockerfile",
+            HERE / "compact.py",
+            HERE / "artifacts.sha256",
+            Path("qualification/resources/history/history.patch"),
+        )
+    return recipe
 
 
-def matrix(root, capture, resources):
-    manifest = provenance.recipe()
-    recipe = build_inputs(manifest)
+def matrix(root, capture, resources, recipe):
+    manifest = recipe["upstream"]
     worker = gate.Build(
         provenance.DRIVER + " / arm64 / orca-plate-serial",
         capture["pins"]["wasm"],
@@ -256,17 +262,23 @@ def acquire(app):
     return root
 
 
-def main(path, app=None):
+def main(variant, path, app=None):
     capture = json.loads(Path(path).read_bytes())
-    catalog = verify_build(capture)
+    pins = artifacts.reviewed(variant)
+    out = Path("target/orca-compact") if variant == "compact" else OUT
+    catalog = verify_build(capture, pins, out)
+    recipe = build_inputs(provenance.recipe(), variant, pins)
     jobs = summarize(capture, catalog)
     for group in (capture["expanded"], capture["large"]):
         if group is not None:
             for key in ("first", "repeat"):
                 check_selection(group[key], catalog["targets"][0], capture["pins"])
-    resources = capacity.evaluate(capture, jobs, OUT / "reference")
+    resources = capacity.evaluate(capture, jobs, OUT / "reference", variant)
     result = {
         "status": "blocked",
+        "variant": variant,
+        "artifacts": pins,
+        "buildSha256": provenance.identity(recipe),
         "browser": capture["chromium"],
         "closed": capture["closed"],
         "peakBytes": capture["peak"],
@@ -278,7 +290,7 @@ def main(path, app=None):
         ],
         "jobs": jobs,
         "capacity": resources,
-        "u1": matrix(acquire(app), capture, resources)
+        "u1": matrix(acquire(app), capture, resources, recipe)
         if app
         else "native comparison not run",
     }

@@ -6,10 +6,101 @@ from copy import deepcopy
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from engines.orca import inputs
 
 catalog = import_module("engines.orca-adapter.catalog")
 evidence = import_module("engines.orca-adapter.evidence")
 capacity = import_module("engines.orca-adapter.capacity")
+compact = import_module("engines.orca-adapter.compact")
+artifacts = import_module("engines.orca-adapter.artifacts")
+sha = evidence.gate.sha
+
+
+class CompactBuild(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.source = self.root / "orca/src/libslic3r/GCode/GCodeProcessor.cpp"
+        self.source.parent.mkdir(parents=True)
+        self.source.with_suffix(".hpp").write_bytes(b"control header")
+        (self.root / "build").mkdir()
+        for name in ("plate.mjs", "plate.wasm"):
+            (self.root / "build" / name).write_bytes(name.encode())
+        (self.root / "artifacts.sha256").write_text(
+            "".join(f"{sha(f.encode())}  {f}\n" for f in artifacts.FILES)
+        )
+
+    def test_exact_patch_site_and_no_diagnostic_in_the_link(self):
+        resources = Path("qualification/resources")
+        inputs.verified(resources / "history/history.patch", compact.HISTORY)
+        capture = inputs.verified(resources / "export/capture.patch", compact.CAPTURE)
+        (self.root / "capture.patch").write_bytes(capture)
+        # Exercise the actual zero-context patch checker with a stand-in
+        # change after the omitted diagnostic. It must land at line 4107.
+        history = (
+            b"--- a/orca/src/libslic3r/GCode/GCodeProcessor.cpp\n"
+            b"+++ b/orca/src/libslic3r/GCode/GCodeProcessor.cpp\n"
+            b"@@ -4107 +4107 @@\n-old\n+new\n"
+        )
+        (self.root / "history.patch").write_bytes(history)
+        prefix = b"//\n" * 4102
+        body = b"        run_post_process();\nold\n"
+        probe = (
+            b"        EM_ASM({\n"
+            b"            postMessage({ moves: { count: $0, stride: $1 } });\n"
+            b"        }, m_result.moves.size(), sizeof(GCodeProcessorResult::MoveVertex));\n"
+        )
+        self.enterContext(
+            patch.multiple(
+                compact,
+                HISTORY=sha(history),
+                HEADER=sha(b"control header"),
+                BEFORE=sha(prefix + probe + body),
+                AFTER=sha(prefix + probe + body.replace(b"old", b"new")),
+            )
+        )
+        self.source.write_bytes(prefix + body + b"// drift\n")
+        with self.assertRaisesRegex(ValueError, "digest: .*GCodeProcessor.cpp"):
+            compact.adapt(self.root, inputs)
+        self.source.write_bytes(prefix + body)
+        compact.adapt(self.root, inputs)
+        result = self.source.read_bytes()
+        self.assertNotIn(b"postMessage", result)
+        self.assertIn(b"emscripten_get_heap_max()", result)
+        self.assertTrue(result.endswith(b"run_post_process();\nnew\n"))
+
+    def test_reject_changed_control_before_patching(self):
+        (self.root / "build/plate.wasm").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "digest: .*plate.wasm"):
+            compact.adapt(self.root, inputs)
+
+    def test_compact_needs_its_own_complete_reviewed_lock(self):
+        control = artifacts.reviewed("segmented")
+        self.enterContext(patch.object(artifacts, "HERE", self.root))
+        candidate = self.root / "compact.sha256"
+        with self.assertRaisesRegex(ValueError, "missing reviewed"):
+            artifacts.reviewed("compact")
+        rows = [f"{control[f]}  {f}\n" for f in artifacts.FILES]
+        (self.root / "artifacts.sha256").write_text("".join(rows))
+        for bad in (rows, rows[:-1], rows + rows[:1], rows[1:] + rows[1:2]):
+            with self.subTest(rows=bad), self.assertRaises(ValueError):
+                candidate.write_text("".join(bad))
+                artifacts.reviewed("compact")
+        rows[2] = f"{sha(b'new wasm')}  plate.wasm\n"
+        candidate.write_text("".join(rows))
+        pins = artifacts.reviewed("compact")
+        self.assertNotEqual(pins["plate.wasm"], control["plate.wasm"])
+        self.assertEqual(artifacts.reviewed("segmented"), control)
+        self.assertEqual(
+            evidence.build_inputs({}, "compact", pins)["compact"][
+                "qualification/resources/history/history.patch"
+            ],
+            compact.HISTORY,
+        )
+        candidate.write_text("".join(rows).replace(control["catalog.json"], "0" * 64))
+        with self.assertRaisesRegex(ValueError, "catalog"):
+            artifacts.reviewed("compact")
 
 
 class PlateProfiles(unittest.TestCase):
@@ -74,6 +165,24 @@ class PlateProfiles(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_compact_requires_both_large_runs_inside_the_lower_ceiling(self):
+        with self.assertRaisesRegex(ValueError, "native capacity"):
+            capacity.evaluate({"large": None}, {}, None, "compact")
+        limit = 2047 * 1024**2
+        capture = {
+            group: {
+                key: {"evidence": {"capacity": limit}} for key in ("first", "repeat")
+            }
+            for group in ("expanded", "large")
+        }
+        capacity.check_compact(capture)
+        for group, runs in capture.items():
+            for key in runs:
+                bad = deepcopy(capture)
+                bad[group][key]["evidence"]["capacity"] += 1
+                with self.subTest(group=group, key=key), self.assertRaises(ValueError):
+                    capacity.check_compact(bad)
+
     def test_short_budgets_must_reach_the_same_final_block(self):
         control = {"firstPass": 11, "output": {"bytes": 15}, "scratch": 35}
         progress = {"firstPassBytes": 11, "postBytes": 12, "scratchBytes": 32}

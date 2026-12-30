@@ -122,7 +122,18 @@ def check_boundaries(edges, control):
     return edges
 
 
-def evaluate(capture, jobs, root):
+def check_compact(capture):
+    if capture["large"] is None:
+        raise ValueError("compact replay requires native capacity comparison")
+    for group in (capture["expanded"], capture["large"]):
+        for key in ("first", "repeat"):
+            if not 0 < group[key]["evidence"]["capacity"] <= 2047 * 1024**2:
+                raise ValueError("unexpected compact capacity")
+
+
+def evaluate(capture, jobs, root, variant):
+    if variant == "compact":
+        check_compact(capture)
     settings = jobs["original"]["settings"]
     wide = plate(capture["expanded"], WIDE, 5, settings)
     if wide["normalized"] != WIDE_OUTPUT:
