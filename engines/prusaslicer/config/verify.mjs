@@ -71,13 +71,23 @@ function call(wasm, memory, index, settings, limit) {
   return new Uint8Array(memory, ptr, size).slice();
 }
 
-// One verified payload per instance. First succeed, then require failures to
-// clear stale output and a final exact-limit call to recover in that instance.
-export function exercise(wasm, index, settings) {
+function initialize(wasm) {
   wasm._initialize();
   const memory = wasm.memory.buffer;
   if (!(memory instanceof ArrayBuffer) || memory.byteLength !== 16 * 1024 * 1024)
     throw Error("memory");
+  return memory;
+}
+
+function identical(first, retry) {
+  return retry instanceof Uint8Array && first.length === retry.length &&
+    first.every((value, i) => retry[i] === value);
+}
+
+// One verified payload per instance. First succeed, then require failures to
+// clear stale output and a final exact-limit call to recover in that instance.
+export function exercise(wasm, index, settings) {
+  const memory = initialize(wasm);
   const run = (op, limit) => call(wasm, memory, op, settings, limit);
   const initial = run(index, capacity);
   if (typeof initial === "string") return initial;
@@ -85,7 +95,5 @@ export function exercise(wasm, index, settings) {
   for (const limit of [0, settings.length - 1])
     if (run(index, limit) !== "limit") return "limit refusal";
   const retry = run(index, settings.length);
-  if (!(retry instanceof Uint8Array) || retry.length !== initial.length ||
-      !initial.every((value, i) => retry[i] === value)) return "recovery";
-  return retry;
+  return identical(initial, retry) ? retry : "recovery";
 }

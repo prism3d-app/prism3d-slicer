@@ -108,6 +108,13 @@ def select(row, mode, snapshot):
     return settings
 
 
+def write_pair(transfer, snapshot, settings):
+    # Keep the native control separate: only the envelope enters the worker.
+    for frame in (snapshot, settings):
+        transfer.write(len(frame).to_bytes(4, "little"))
+        transfer.write(frame)
+
+
 def exercise(bundle, results, transfer=None):
     verify_sources(bundle)
     for row in profiles.STOCK:
@@ -117,11 +124,7 @@ def exercise(bundle, results, transfer=None):
             if select(row, mode, snapshot) != settings:
                 raise ValueError("selected settings mismatch")
             if transfer is not None:
-                # Two length-prefixed frames per row. Keep the original native
-                # bytes separate: only the envelope may enter the worker.
-                for frame in (snapshot, settings):
-                    transfer.write(len(frame).to_bytes(4, "little"))
-                    transfer.write(frame)
+                write_pair(transfer, snapshot, settings)
             print(f"stock snapshot {row[0]} {mode} bytes={len(snapshot)} "
                   f"snapshotSha256={digest(snapshot)}")
 
