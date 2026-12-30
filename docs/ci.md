@@ -89,7 +89,7 @@ timings as native measurements.
 | --- | --- |
 | `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
-| `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate-unmeasured) without executing it; print proposed digests |
+| `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
@@ -105,7 +105,7 @@ translation, not the ARM64 source core or factory-fed comparison. Both
 check the original command pins. A pass on one cannot excuse a mismatch
 on the other or establish why it happened.
 
-Compare the four `orca-compact-build` digests from two separate dispatches
+Compare the four `orca-compact-build` digests from two fresh runner jobs
 at the same revision. Review the inputs and identities before proposing a
 lock in a PR. Neither run modifies the repository. Without a reviewed lock
 `orca-compact-capacity` must fail, not run the segmented worker instead.
