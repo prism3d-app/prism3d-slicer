@@ -11,6 +11,8 @@ on:
         options:
           - orca-sdk
           - orca-capacity
+          - orca-compact-build
+          - orca-compact-capacity
           - orca-history
           - orca-tower
           - bambu
@@ -37,7 +39,7 @@ jobs:
           docker buildx version
           df -h .
       - name: Fetch the historical release launcher for independent comparisons
-        if: inputs.experiment == 'orca-tower' || inputs.experiment == 'orca-capacity'
+        if: inputs.experiment == 'orca-tower' || endsWith(inputs.experiment, '-capacity')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: prism3d-app/prism3d

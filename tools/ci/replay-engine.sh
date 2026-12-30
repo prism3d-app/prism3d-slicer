@@ -3,23 +3,30 @@
 set -eu
 [ "$#" -eq 1 ] || exit 2
 case "$1" in
-    orca-sdk|orca-capacity|orca-tower)
+    orca-compact-build)
+        # Proposed digests only. Never pipe build output into a trusted lock.
+        exec sh engines/orca-adapter/build.sh --compact
+        ;;
+    orca-sdk|orca-capacity|orca-compact-capacity|orca-tower)
         docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-        if [ "$1" = orca-tower ]; then
-            exec sh tools/ci/orca_cli/run.sh target/app --tower
-        fi
-        if [ "$1" = orca-capacity ]; then
-            set -- --capacity target/app
-        else
-            set --
-        fi
+        variant=segmented
+        case "$1" in
+            orca-tower) exec sh tools/ci/orca_cli/run.sh target/app --tower ;;
+            orca-sdk) set -- ;;
+            orca-capacity) set -- --capacity target/app ;;
+            orca-compact-capacity)
+                variant=compact
+                set -- --compact --capacity target/app
+                ;;
+        esac
         report=$(mktemp)
         trap 'rm -f "$report"' EXIT
         sh engines/orca-adapter/verify.sh "$@" > "$report"
-        jq -e --arg mode "${1-}" '
+        jq -e --arg variant "$variant" --arg mode "${1-}" '
+            select(.variant == $variant and .artifacts["plate.wasm"] == .capacity.pins.wasm) |
             select(.status == "blocked" and .capacity.pins.wasm != null) |
             select($mode == "" or (.capacity.native != null and .u1.status == "blocked")) |
-            {status, browser, closed, peakBytes, noGo, pins: .capacity.pins,
+            {status, variant, buildSha256, artifacts, browser, closed, peakBytes, noGo,
              native: .capacity.native, runs: .capacity.nine.runs,
              deadline: .capacity.deadline, blocked: (.u1.blocked? // null)}' "$report"
         ;;

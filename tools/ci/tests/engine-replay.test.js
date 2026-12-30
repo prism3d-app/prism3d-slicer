@@ -7,6 +7,8 @@ const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.
 const commands = {
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
+  "orca-compact-build": "engines/orca-adapter/build.sh --compact",
+  "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
@@ -34,7 +36,10 @@ exit "$RESULT"
   }
 }
 
-const short = { status: "blocked", capacity: { pins: { wasm: "fixture" } }, u1: "native comparison not run" };
+const short = {
+  status: "blocked", variant: "segmented", artifacts: { "plate.wasm": "fixture" },
+  capacity: { pins: { wasm: "fixture" } }, u1: "native comparison not run",
+};
 const full = {
   ...short,
   capacity: { ...short.capacity, native: { pair: "digest" } },
@@ -46,7 +51,8 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(Object.keys(commands).sort());
   for (const [name, command] of Object.entries(commands)) {
-    const result = replay([name], name === "orca-capacity" ? full : short);
+    const report = name.endsWith("-capacity") ? full : short;
+    const result = replay([name], name === "orca-compact-capacity" ? { ...report, variant: "compact" } : report);
     expect(result.exitCode).toBe(0);
     expect(result.stderr.toString().trim()).toBe(command);
     if (name === "orca-capacity") {
@@ -54,6 +60,13 @@ test("each manual option dispatches exactly its fixed experiment", () => {
       expect(result.stdout.toString()).not.toContain("raw capture");
     }
   }
+});
+
+test("a compact run cannot report the baseline or another worker's evidence", () => {
+  expect(replay(["orca-compact-capacity"], full).exitCode).not.toBe(0);
+  const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
+  expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
+  expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
 });
 
 test("unknown inputs, launcher failures and missing independent evidence fail closed", () => {
