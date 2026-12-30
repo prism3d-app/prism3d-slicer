@@ -84,7 +84,12 @@ def slice_plate(mode):
     }
     if target == "H3C":
         expected["extruder_nozzle_volume_type"] = machine["default_nozzle_volume_type"]
-    return {**inspect(mode, MODELS[target], expected), "diagnostics": warnings}
+    report = inspect(mode, MODELS[target], expected)
+    if Path("/factory.json").is_file():
+        from compare import check_export
+
+        report["settings"] = check_export(mode)
+    return {**report, "diagnostics": warnings}
 
 
 def execute(args, target):
@@ -128,11 +133,13 @@ def run(mode):
         data = Path(f"box{i}.stl").read_bytes()
         require(digest(data) == BOXES[i], "Only the pinned synthetic box is allowed")
     if mode == "retarget":
-        slice_plate("source")
+        source = slice_plate("source")
         os.rename("plate.3mf", "source.3mf")
         for name in ("plate_1.gcode", "result.json", "export.json"):
             Path(name).unlink()
     report = slice_plate(mode)
+    if mode == "retarget" and "settings" in source:
+        report["sourceSettings"] = source["settings"]
     Path("report.json").write_text(json.dumps(report, allow_nan=False))
 
 

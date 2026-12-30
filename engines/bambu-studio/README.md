@@ -4,8 +4,11 @@
 [#23](https://github.com/prism3d-app/prism3d-slicer/issues/23), not a
 browser build, upload service or authorized printer output. The release
 CLI runs without a display, installed application, account or network
-plugin. It still links GUI libraries. A corresponding source-only core
-build and a qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
+plugin. It still links GUI libraries. The [ARM64 source core](core/README.md)
+now resolves the BBL factory presets, validates settings, calculates purge
+volumes and slices the boxes into contours without those libraries.
+It does **not** generate toolpaths or 3MF. A complete source port and a
+qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
 are outstanding. Never run this on a user's project.
 
 ## Reproduce
@@ -17,11 +20,13 @@ ARM64):
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bunx tsc --noEmit -p engines/bambu-studio
-python3 -B -m unittest tools.ci.tests.bambu_test
-sh engines/bambu-studio/run.sh
+python3 -B -m unittest discover -s tools/ci/tests -p 'bambu*_test.py'
+sh engines/bambu-studio/run.sh            # original amd64 controls
+sh engines/bambu-studio/run.sh --core     # native ARM64, no AppImage
+sh engines/bambu-studio/run.sh --compare  # core, controls and factory-fed release
 ```
 
-Only the last command downloads public inputs and runs the release. It
+Choose one `run.sh` command. Each downloads pinned public inputs. The release
 requires the pinned artifacts in the [recipe](Dockerfile), including the
 signed Ubuntu snapshot and GCC 14.3.0. Each scenario gets a fresh offline
 container, no host mounts, a read-only root, no capabilities, UID 65534,
@@ -104,9 +109,9 @@ ZIP writer. A production port must implement both, not expose this driver.
   release, including BBL catalog `02.09.00.89`, flush data, printer
   metadata and template fragments. Apply parents, ordered includes and
   leaf options. This is an experiment with the pinned explicit values:
-  [factory resolution](https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L7211-L7255)
-  also compares includes to internal defaults. Obtain an independent
-  factory export before claiming equivalent native inheritance.
+  [factory resolution](https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L6962-L6986)
+  also compares includes to internal defaults. [The comparison](core/README.md)
+  found different effective settings even though the command digests agreed.
 - Retain the [AGPLv3 license and ancestry](https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/README.md#license),
   Bambu Studio, PrusaSlicer and Slic3r credits, upstream G-code notices
   and dependency notices. The pinned distribution is a comparison input,
