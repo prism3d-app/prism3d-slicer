@@ -1,0 +1,57 @@
+{
+  "provenance": {
+    "distribution": {
+      "repository": "https://github.com/prusa3d/PrusaSlicer",
+      "release": "2.9.8",
+      "commit": "9d6d12461f0ac466fa3f923a266a6ba818ef464a"
+    },
+    "source": {
+      "archiveSha256": "3dfe9d342bd43423bce8e7e3adeb30b24208bbc318ecfc005ab9fe2a45f5d8c5",
+      "inputsLockSha256": "0a01705aeb3d0d7514728ef42de068a82a60d465f643c57cf835cc727e852e0f"
+    },
+    "nativeBuild": {
+      "platform": "linux/arm64",
+      "prusa-check": "d2c0a9b380f293aeee702d31b09f035f454d94f7e4c0ed9c2fd5ecd1c3e2a58b",
+      "build.sha256": "5b38849e94001e6a714c8ea400c0b07ea61e619d4646fe0a58caae845240a6b7",
+      "toolchain.tsv": "0d90f67429ff6553cc49a49c3ef770a38d87da979c31c34f5d65b01561a5c962",
+      "config-reference": "4a55b783fb3005af87b85b3564b558cee17e657b0aa289f1edc4f4624e1783ea"
+    },
+    "catalog": {
+      "name": "PrusaResearch.ini",
+      "version": "2.4.14",
+      "sha256": "a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839"
+    }
+  },
+  "rows": {
+    "COREONEL": {
+      "chains": {
+        "printer:Prusa CORE One L HF0.4 nozzle": "f1f862692e7653828f498a1b606c6a7e2cddb5a3a211519bd45b43495941f41d",
+        "print:0.20mm SPEED @COREONEL HF0.4": "6e96f18fdd0ffc83038a4fb7c16e577c321c6fbde666a8da4d7770970fca051e",
+        "filament:Prusament PLA @COREONE HF0.4": "42807e4c031a77225763a676d7879ea98154d2d7c43015acdc0aa32739e76353"
+      },
+      "bytes": 22998,
+      "gcode": "880fbcc880a43e2b53e9186aa57ca4a165b3921e3d61d5ceafbac97e4b0fc846",
+      "bgcode": "9c75e76b0dfd835d87d0bb14a6b63628c76fcf0db16217fc1bae5882cf356844"
+    },
+    "MK4S": {
+      "chains": {
+        "printer:Original Prusa MK4S HF0.4 nozzle": "8a9c8540d056ef51e7faa97262aedae2b6bba68e939b8f14cc722ae507f422c9",
+        "print:0.20mm SPEED @MK4S HF0.4": "a11c9153539e16e98b6fcbaca24946965dee40afdf334aec05ec6caca260d2a9",
+        "filament:Prusament PLA @MK4S HF0.4": "6023e83d71f4237c365893628956ad6c1b5811709f030d27317982f0a0fd3861"
+      },
+      "bytes": 21972,
+      "gcode": "3e467e512daf314057fccd8bf01f6661c355f6f8304ab181b569becf90966cb2",
+      "bgcode": "453b5923cda92450fce7fd8e2f9882ad1989a00e082d4adc227c86afb3c6d761"
+    },
+    "MINIIS": {
+      "chains": {
+        "printer:Original Prusa MINI & MINI+ Input Shaper": "c7481e1cff9dc02cc6adabf7b179863b5d7c72f27fafea42112b9f9fbb2bb088",
+        "print:0.20mm SPEED @MINIIS 0.4": "2bd01c9d61f1e08382c4a82e8a028b6326483c52d0a42ea9a417fe6071e13365",
+        "filament:Prusament PLA @MINIIS": "f42a65cf186a6751e2e4ddb2819e5158abacb606f59b915d0deff8fe5fb20fae"
+      },
+      "bytes": 19882,
+      "gcode": "39a05c56105a0fd6204f2072e5793c6e0e0a77446ff02ef8a7d52c547c4a5512",
+      "bgcode": "bc8d3583d6397b73bc354bc0fefe534d069e47110c2e0286295578fb6691ea89"
+    }
+  }
+}

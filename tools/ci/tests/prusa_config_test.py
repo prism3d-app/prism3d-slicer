@@ -7,9 +7,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from engines.prusaslicer.config import snapshot
 from engines.prusaslicer.config.replay import LIMIT, compare
-from engines.prusaslicer.profiles import STOCK
+from engines.prusaslicer.profiles import STOCK, audit
 
 
 def words(*values):
@@ -21,9 +23,9 @@ def text(value):
     return words(len(data)) + data
 
 
-def settings(selection, binary):
+def settings(selection, binary, *, keys=9):
     model, printer, process, filament = selection
-    return {
+    options = {
         "printer_model": words(3, 0, 0) + text(model),
         "printer_settings_id": words(3, 0, 0) + text(printer),
         "print_settings_id": words(3, 0, 0) + text(process),
@@ -34,17 +36,20 @@ def settings(selection, binary):
         "start_gcode": words(3, 0, 0) + text("PRIVATE\n::error::\0"),
         "overrides": words(0x4005, 1, 2, 1, 0) + struct.pack("<dI", 1.25, 1),
     }
+    for i in range(keys - len(options)):
+        options[f"synthetic_{i}"] = words(2, 0, 0, i)
+    return options
 
 
 def encode(options):
     return words(len(options)) + b"".join(text(k) + options[k] for k in sorted(options))
 
 
-def stream(change=None):
+def stream(change=None, *, keys=9):
     data = text("prusa-config-v1") + words(6)
     for row in STOCK:
         for binary in (0, 1):
-            options = settings(row, binary)
+            options = settings(row, binary, keys=keys)
             if change and row == STOCK[0] and binary:
                 change(options)
             data += b"".join(map(text, row)) + words(binary) + encode(options)
@@ -142,3 +147,109 @@ class PrusaConfig(unittest.TestCase):
                 self.assertFalse(attempt())
                 path.write_bytes(original)
             self.assertTrue(attempt())
+
+
+def synthetic_catalog():
+    bundle = {"vendor": {"config_version": "2.4.14"}}
+    for model, printer, process, filament in STOCK:
+        bundle["printer:" + printer] = {
+            "printer_model": model,
+            "default_print_profile": process,
+            "default_filament_profile": "Prusament PLA @HF0.4" if model == "MK4S" else filament,
+            "nozzle_diameter": "0.4",
+            "binary_gcode": "1",
+        }
+        bundle["print:" + process] = {"layer_height": "0.2", "inherits": "base"}
+        bundle["print:base"] = {"setting": "synthetic"}
+        bundle["filament:" + filament] = {
+            "temperature": "220" if model == "MINIIS" else "230", "bed_temperature": "60"
+        }
+    return bundle
+
+
+class PrusaSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.report = io.StringIO()
+        self.enterContext(redirect_stdout(self.report))
+        self.bundle = synthetic_catalog()
+        data = stream(keys=374)
+        self.results = compare(data, data)
+        # Independent test-only references. Never regenerate the real measurements.
+        rows = {}
+        for row, pair in self.results.items():
+            rows[row[0]] = {
+                "chains": audit(self.bundle, row),
+                "bytes": len(pair["gcode"]),
+                "gcode": hashlib.sha256(pair["gcode"]).hexdigest(),
+                "bgcode": hashlib.sha256(pair["bgcode"]).hexdigest(),
+            }
+        self.enterContext(patch.dict(snapshot.MEASURED, rows=rows))
+
+    def tearDown(self):
+        self.assertNotIn("PRIVATE", self.report.getvalue())
+
+    def test_round_trip_one_selection_at_a_time(self):
+        snapshot.exercise(self.bundle, self.results)
+        self.assertEqual(self.report.getvalue().count("snapshotSha256="), 6)
+        for row, pair in self.results.items():
+            for mode, data in pair.items():
+                packet = snapshot.generate(row, mode, data)
+                self.assertLessEqual(len(packet), 32 * 1024)
+                self.assertEqual(packet.count(b"PRIVATE"), 1)
+                self.assertEqual(snapshot.select(row, mode, packet), data)
+
+    def test_reject_wrong_row_format_unknown_and_incompatible_requests(self):
+        row = STOCK[1]
+        packet = snapshot.generate(row, "gcode", self.results[row]["gcode"])
+        for request, mode in (
+            (row, "bgcode"), (row, "other"), (STOCK[0], "gcode"),
+            (("unknown", *row[1:]), "gcode"),
+            ((*row[:2], STOCK[0][2], row[3]), "gcode"),
+            ((*row[:3], "Prusament PLA @HF0.4"), "gcode"),
+        ):
+            with self.assertRaises(ValueError):
+                snapshot.select(request, mode, packet)
+
+    def test_reject_changed_source_and_inherited_settings(self):
+        snapshot.verify_sources(self.bundle)
+        with patch.dict(self.bundle["vendor"], config_version="other"):
+            with self.assertRaisesRegex(ValueError, "provenance"):
+                snapshot.verify_sources(self.bundle)
+        with patch.dict(self.bundle["print:base"], setting="changed"):
+            with self.assertRaisesRegex(ValueError, "inheritance"):
+                snapshot.verify_sources(self.bundle)
+
+    def test_reject_comparison_stream_metadata_changes_and_payload_drift(self):
+        row = STOCK[0]
+        data = self.results[row]["bgcode"]
+        packet = snapshot.generate(row, "bgcode", data)
+        altered = data.replace(b"PRIVATE", b"CHANGED")
+        forged = packet.replace(data, altered).replace(
+            snapshot.digest(data).encode(), snapshot.digest(altered).encode()
+        )
+        for bad in (
+            stream(), data, forged, packet[:-1], packet + b"x", packet + bytes(snapshot.LIMIT),
+            packet.replace(b"linux/arm64", b"linux/amd64"),
+            packet.replace(b"PrusaResearch.ini", b"other.ini"),
+            packet.replace(b'"nozzleMicrons":400', b'"nozzleMicrons":600'),
+            packet.replace(b'"overrides":{}', b'"overrides":{"x":1}'),
+            packet.replace(b"PRIVATE", b"CHANGED"),
+        ):
+            with self.assertRaises(ValueError):
+                snapshot.select(row, "bgcode", bad)
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            snapshot.generate(row, "bgcode", bytes(snapshot.LIMIT))
+        with self.assertRaisesRegex(ValueError, "settings drift"):
+            snapshot.generate(row, "bgcode", altered)
+
+    def test_typed_identity_is_checked_even_if_a_reference_is_misassigned(self):
+        row = STOCK[1]
+        data = self.results[row]["bgcode"]
+        reference = snapshot.MEASURED["rows"][row[0]]
+        with patch.dict(reference, gcode=snapshot.digest(data)):
+            with self.assertRaisesRegex(ValueError, "effective binary_gcode"):
+                snapshot.generate(row, "gcode", data)
+        partial = encode(settings(row, 0))
+        with patch.dict(reference, gcode=snapshot.digest(partial), bytes=len(partial)):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                snapshot.generate(row, "gcode", partial)

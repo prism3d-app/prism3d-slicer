@@ -14,7 +14,7 @@ trap cleanup EXIT
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
-    1:--config)
+    1:--config|1:--snapshot)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
             echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
@@ -57,7 +57,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -128,7 +128,11 @@ elif [ "$target" = config-replay ]; then
     # Independent processes and tmpfs mounts. No daemon logs of the streams.
     native --log-driver none > "$tmp/first.configs"
     native --log-driver none > "$tmp/second.configs"
-    python3 -B -m engines.prusaslicer.config.replay "$tmp/first.configs" "$tmp/second.configs"
+    if [ "$1" = --snapshot ]; then
+        python3 -B -m engines.prusaslicer.config.snapshot "$tmp/source.tgz" "$tmp/first.configs" "$tmp/second.configs"
+    else
+        python3 -B -m engines.prusaslicer.config.replay "$tmp/first.configs" "$tmp/second.configs"
+    fi
 else
     # Don't let a consumer's exit code mask a failed native run.
     native > "$tmp/fixtures.tar"
