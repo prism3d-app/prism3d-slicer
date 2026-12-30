@@ -17,6 +17,7 @@ on:
           - orca-paths-build
           - orca-tower
           - bambu
+          - bambu-core
           - bambu-release
           - prusa
           - prusa-optimized-build

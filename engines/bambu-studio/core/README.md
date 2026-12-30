@@ -89,6 +89,47 @@ or upload.
 
 ## Independent replay and differences
 
+### Source repeatability
+
+Use `sh engines/bambu-studio/run.sh --core` locally or dispatch only the
+native ARM64 source check with `gh workflow run engine-replay.yml --ref main -f experiment=bambu-core`.
+This path needs neither the AppImage nor translation. `bambu` runs the
+same check **before** the release comparison; `bambu-release` still tests
+the original CLI inputs on amd64. None substitutes for another.
+
+[Job 163273123431](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52752623109/job/163273123431)
+verified one source launch (`4da74928…` pair) before the release refused.
+Build once and [launch](verify.py) the same verified `factory` executable
+three times serially, each with the existing writer position initialization.
+Each process reloads the presets, builds fresh models, and processes P1S,
+H3C single and H3C pair in order. These are fresh processes in one sandbox,
+not separate builds. Remove the checked JSON, G-code and 3MF outputs
+between launches so missing writes cannot reuse the previous sample.
+Check the exact normalized diagnostics, including both `T65535` errors,
+and combined settings and wall digest `9a8fc25c…` on **every** launch.
+Each case must independently pass all the checks below, including its own
+complete command pin.
+
+Record `archiveSha256` for the exact ZIP, `gcodeSha256` for **all** G-code
+bytes including comments, `projectSha256` for the embedded project settings
+and `membersSha256` for the sorted member-name to SHA-256 map. Compare
+every decompressed member with launch 1, not ZIP packing, order or times.
+Only two kinds of values are masked in this comparison:
+
+- In `Metadata/model_settings.config`, require a distinct UUIDv4 on each
+  normal part. Mask only those values, not part IDs, transforms, assembly
+  references or 3D model UUIDs. The [writer][part] calls the upstream
+  [random generator][guid] for each fresh model.
+- In `3D/3dmodel.model`, require one equal pair of valid creation and
+  modification dates, then mask only their date strings. The [writer][date]
+  uses the current UTC day. Do not strip any G-code comments or metadata.
+
+Any failed check or other member drift stops the series. Only after all
+three agree does stdout carry one unchanged factory JSON for `--compare`.
+The member checks detect **between-launch** drift, not a reviewed golden
+archive. Matching them would not establish byte-identical ZIPs, correct
+physical coordinates, release parity or qualification.
+
 ### Print and export
 
 The [source reader](verify.py) and [release reader](../evidence.py) check
@@ -278,7 +319,7 @@ I0 after 396 → 397 XY extrusions, I1 after 823 → 825. The 2,624 other
 commands gave `bb54309f…`, not `647c9634…`. Comparing sample 2 to
 sample 1 instead, all five approaches changed and the first heater
 difference is I0 cooling after 350 (173 → 174 °C). The
-[repeat report](../README.md#pair-repeatability) distinguishes these
+[repeat report](../README.md#release-pair-repeatability) distinguishes these
 comparisons, including when no launch matches the reviewed stream.
 
 **One shared control, not a measured X.** Hold the reconstructed edges
@@ -393,8 +434,8 @@ This is not evidence of the release compiler or a complete dependency audit.
 
 Use one compile job, one CPU, 3,200 MiB RAM with no swap, 1 GiB executable
 tmpfs and 128 PIDs, non-root, no capabilities, no network, no host mounts,
-read-only root and a 1,200 s outer limit (45 s and an 8 MiB file cap for
-the probe). Restrict CPU affinity, TBB parallelism and the caller arena to
+read-only root and a 1,200 s outer limit (45 s and an 8 MiB file cap per
+launch). Restrict CPU affinity, TBB parallelism and the caller arena to
 one. The 512 KiB archive check happens **after** export; in-writer budgets
 and cancellation remain open. Only checked settings and geometry JSON
 cross to the release build, never the source 3MF or commands. The
@@ -454,6 +495,9 @@ No distribution review, WASM build or qualification is implied.
 [plate]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/slic3r/GUI/PartPlate.cpp#L7502-L7568
 [bounds]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9163-L9209
 [store]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9570-L9587
+[part]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/bbs_3mf.cpp#L8728-L8745
+[guid]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Model.cpp#L2229-L2235
+[date]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/bbs_3mf.cpp#L7720-L7725
 [travel]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1195-L1225
 [approach]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1183-L1199
 [position]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L3318-L3434

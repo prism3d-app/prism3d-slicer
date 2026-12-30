@@ -13,6 +13,7 @@ const commands = {
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
+  "bambu-core": "engines/bambu-studio/run.sh --core",
   "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
@@ -80,6 +81,14 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("Bambu core stays independent of release translation and propagates failures", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).toContain("inputs.experiment == 'bambu'");
+  expect(qemu.if).not.toContain("bambu-core");
+  expect(replay(["bambu-core"], short, 17).exitCode).toBe(17);
+  expect(replay(["bambu-core", "--compare"], short).exitCode).toBe(2);
 });
 
 test("Snapmaker wall replay requires release translation and propagates comparison failure", () => {
