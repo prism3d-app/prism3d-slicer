@@ -13,16 +13,26 @@
 
 using namespace Slic3r;
 
-static void require_box(const FullPrintConfig &cfg, unsigned tool)
+static void require_process(const FullPrintConfig &cfg)
 {
     if (cfg.wall_generator != PerimeterGeneratorType::Classic || cfg.slicing_mode != SlicingMode::Regular ||
-        cfg.zaa_enabled || cfg.spiral_mode || cfg.enable_support || cfg.raft_layers.value ||
-        cfg.xy_contour_compensation.value || cfg.xy_hole_compensation.value ||
+        cfg.zaa_enabled || cfg.spiral_mode || cfg.enable_support || cfg.raft_layers.value)
+        throw std::runtime_error("expected regular classic slicing without support or raft");
+}
+
+static void require_flow(const FullPrintConfig &cfg)
+{
+    if (cfg.set_other_flow_ratios || cfg.thick_bridges || cfg.bridge_flow.value != 1 ||
+        !cfg.use_relative_e_distances || cfg.nozzle_diameter.values.size() != 1)
+        throw std::runtime_error("unsupported flow or extrusion mode");
+}
+
+static void require_placement(const FullPrintConfig &cfg, unsigned tool)
+{
+    if (cfg.xy_contour_compensation.value || cfg.xy_hole_compensation.value ||
         cfg.filament_shrink.get_at(tool) != 100 || cfg.filament_shrinkage_compensation_z.get_at(tool) != 100 ||
-        cfg.elefant_foot_compensation_layers.value != 1 || cfg.set_other_flow_ratios ||
-        cfg.thick_bridges || cfg.bridge_flow.value != 1 || !cfg.use_relative_e_distances ||
-        cfg.filament_map.values.at(tool) != 1 || cfg.nozzle_diameter.values.size() != 1)
-        throw std::runtime_error("unsupported box settings");
+        cfg.elefant_foot_compensation_layers.value != 1 || cfg.filament_map.values.at(tool) != 1)
+        throw std::runtime_error("unexpected compensation or nozzle mapping");
 }
 
 struct LayerSlice {
@@ -43,15 +53,19 @@ static Flow flow(const FullPrintConfig &cfg, const LayerSlice &layer, FlowRole r
     return Flow::new_from_config_width(role, width, cfg.nozzle_diameter.values.front(), layer.height);
 }
 
-static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, const char *file, unsigned tool)
+static TriangleMesh load_box(const char *file)
 {
     TriangleMesh mesh;
     const auto &stats = mesh.stats();
-    if (!mesh.ReadSTLFile(file) || !stats.manifold() || stats.repaired() || stats.number_of_facets != 12 ||
+    if (!mesh.ReadSTLFile(file) || !stats.manifold() || stats.number_of_facets != 12 ||
         stats.number_of_parts != 1 || stats.min.z() != 0 || stats.size.z() != 1 || stats.volume != 64)
         throw std::runtime_error("invalid box mesh");
+    return mesh;
+}
 
-    const auto params = SlicingParameters::create_from_config(cfg, cfg, stats.max.z(), {tool}, Vec3d::Ones());
+static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, const TriangleMesh &mesh, unsigned tool)
+{
+    const auto params = SlicingParameters::create_from_config(cfg, cfg, mesh.stats().max.z(), {tool}, Vec3d::Ones());
     const auto profile = layer_height_profile_from_ranges(params, {});
     const auto bounds = generate_object_layers(params, profile, cfg.precise_z_height);
     std::vector<float> planes;
@@ -132,30 +146,39 @@ static void emit_wall(std::ostream &out, GCodeWriter &writer, const FullPrintCon
     }
 }
 
+static void emit_object(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
+                        const char *file, unsigned tool)
+{
+    require_placement(cfg, tool);
+    writer.toolchange(tool);
+    const auto layers = slice_mesh_layers(cfg, load_box(file), tool);
+    for (size_t i = 0; i < layers.size(); ++i) {
+        out << "T" << tool << " Z" << layers[i].z << "\n";
+        auto loops = perimeters(cfg, layers, i);
+        for (auto *entity : loops)
+            emit_wall(out, writer, cfg, dynamic_cast<ExtrusionLoop &>(*entity));
+    }
+}
+
 void slice_walls(DynamicPrintConfig project, const std::string &target, bool cool)
 {
     tbb::global_control serial(tbb::global_control::max_allowed_parallelism, 1);
-    const unsigned count = target == "ECC" ? 1 : 2;
+    const bool dual = target == "ECC2";
+    const unsigned count = dual ? 2 : 1;
     project.normalize_fdm_1();
     project.normalize_fdm_2(count, count);
     if (!project.validate(true).empty())
         throw std::runtime_error("invalid print settings");
     FullPrintConfig cfg;
     cfg.apply(project, true);
+    require_process(cfg);
+    require_flow(cfg);
     GCodeWriter writer;
     writer.apply_print_config(cfg);
-    writer.set_extruders(count == 1 ? std::vector<unsigned>{0} : std::vector<unsigned>{0, 1});
+    writer.set_extruders(dual ? std::vector<unsigned>{0, 1} : std::vector<unsigned>{0});
     std::ofstream out(target + (cool ? "_cool.walls" : "_textured.walls"));
     out.exceptions(std::ios::failbit | std::ios::badbit);
-    for (unsigned tool = 0; tool < count; ++tool) {
-        require_box(cfg, tool);
-        writer.toolchange(tool);
-        const auto layers = slice_mesh_layers(cfg, tool ? "white.stl" : count == 1 ? "black.stl" : "left.stl", tool);
-        for (size_t i = 0; i < layers.size(); ++i) {
-            out << "T" << tool << " Z" << layers[i].z << "\n";
-            auto loops = perimeters(cfg, layers, i);
-            for (auto *entity : loops)
-                emit_wall(out, writer, cfg, dynamic_cast<ExtrusionLoop &>(*entity));
-        }
-    }
+    emit_object(out, writer, cfg, dual ? "left.stl" : "black.stl", 0);
+    if (dual)
+        emit_object(out, writer, cfg, "white.stl", 1);
 }

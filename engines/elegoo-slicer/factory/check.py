@@ -80,6 +80,13 @@ def check_control(target, flat, release):
             raise ValueError(f"not an identical second value: {key}")
 
 
+def collect_move(moves, line):
+    if re.fullmatch(r"G1 X[\d.]+ Y[\d.]+ E[\d.]+", line):
+        moves.append(line)
+    elif " E" in line and (" X" in line or " Y" in line):
+        raise ValueError(f"unexpected wall move: {line}")
+
+
 def release_walls(target, data):
     """Project the pinned executable block into tool-major order, not print order."""
     _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
@@ -97,11 +104,20 @@ def release_walls(target, data):
         elif line.startswith((";TYPE:", ";WIPE_START")):
             moves = None
         elif moves is not None and line.startswith(("G1 ", "G2 ", "G3 ")):
-            if re.fullmatch(r"G1 X[\d.]+ Y[\d.]+ E[\d.]+", line):
-                moves.append(line)
-            elif " E" in line and (" X" in line or " Y" in line):
-                raise ValueError(f"unexpected wall move: {line}")
+            collect_move(moves, line)
     return wall_trace(layers)
+
+
+def layer_trace(tool, z, walls):
+    expected = ["Outer wall"] if z == "1" else ["Inner wall", "Outer wall"]
+    if [role for role, _ in walls] != expected:
+        raise ValueError(f"{tool} Z{z}: unexpected perimeter sequence")
+    yield f"{tool} Z{z}"
+    for role, moves in walls:
+        if len(moves) != 4:
+            raise ValueError(f"{tool} Z{z}: incomplete square")
+        yield role
+        yield from moves
 
 
 def wall_trace(layers):
@@ -110,14 +126,7 @@ def wall_trace(layers):
         if list(by_z) != ["0.2", "0.4", "0.6", "0.8", "1"]:
             raise ValueError(f"{tool}: unexpected wall layers")
         for z, walls in by_z.items():
-            lines.append(f"{tool} Z{z}")
-            expected = ["Outer wall"] if z == "1" else ["Inner wall", "Outer wall"]
-            if [role for role, _ in walls] != expected:
-                raise ValueError(f"{tool} Z{z}: unexpected perimeter sequence")
-            for role, moves in walls:
-                if len(moves) != 4:
-                    raise ValueError(f"{tool} Z{z}: incomplete square")
-                lines.extend([role, *moves])
+            lines.extend(layer_trace(tool, z, walls))
     return "\n".join(lines) + "\n"
 
 
