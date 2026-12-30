@@ -20,3 +20,15 @@ FROM checked_scan AS draw_digests
 COPY --from=draw_observer /tmp/build/pipeline draw-observer
 COPY --from=draw_module /mesh/draw.wasm .
 RUN --network=none sha256sum draw-observer draw.wasm && wc -c draw-observer draw.wasm
+
+FROM draw_digests AS checked_draw
+COPY draw/draw.sha256 .
+RUN --network=none sha256sum -c draw.sha256
+
+FROM scan_project AS draw_project
+COPY --from=checked_draw /candidate/draw-observer /bin/draw-observer
+COPY --from=checked_draw /candidate/draw.sha256 /
+
+FROM scan_browser AS draw_browser
+COPY --from=checked_draw /candidate/draw.wasm /candidate/draw.sha256 ./
+COPY draw/compare-draw.mjs .

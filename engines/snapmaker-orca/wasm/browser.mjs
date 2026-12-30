@@ -8,6 +8,7 @@ const experiments = {
   "--walls": { modules: ["mesh", "walls"], workers: 13, limit: "classic walls only" },
   "--fill": { modules: ["mesh", "walls", "fill"], workers: 17, limit: "fill boundaries, not infill paths" },
   "--scan": { modules: ["mesh", "walls", "fill", "scan"], workers: 24, limit: "native-classified exterior infill only" },
+  "--draw": { modules: ["mesh", "walls", "fill", "scan", "draw"], workers: 33, limit: "singleton draw diagnostic only" },
 };
 const { modules, workers, limit } = experiments[process.argv[2]];
 const pins = new Map();
@@ -109,6 +110,7 @@ async function compareFill(page, input, plate, paths) {
 
 const { plates, first, step, widths, fill, solid } = JSON.parse(readFileSync(0, "utf8"));
 const scan = pins.has("/scan.wasm") ? await import("./compare-scan.mjs") : null;
+const draw = pins.has("/draw.wasm") ? await import("./compare-draw.mjs") : null;
 const reports = [];
 const browser = await chromium.launch();
 try {
@@ -134,8 +136,10 @@ try {
     assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
     await comparePlate(page, name, reference, first, step);
     if (wallPin) await compareWalls(page, name, reference, widths);
-    if (scan)
-      reports.push(...await scan.compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid));
+    if (scan) {
+      const inspect = draw?.inspectDraw(pins.get("/draw.wasm"), reference.draw, scan.scanReport);
+      reports.push(...await scan.compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid, inspect));
+    }
   }
   await Promise.all(closed);
   assert.equal(closed.length, workers);

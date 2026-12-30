@@ -232,6 +232,7 @@ sh engines/snapmaker-orca/run.sh --walls-build # proposed digests only, not a re
 sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall module locks
 sh engines/snapmaker-orca/run.sh --fill     # also compare both fill boundaries per layer
 sh engines/snapmaker-orca/run.sh --scan     # also compare exterior solid patterns
+sh engines/snapmaker-orca/run.sh --draw     # trace decisions; keep the same failing scan gate
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
@@ -246,7 +247,8 @@ The optional [factory run](factory/README.md) repeats these controls
 before checking source-resolved inputs, output and a diagnostic variant.
 Success reproduces a **refusal**, not qualification. `--wasm`, the
 [lock-gated `--walls` replay](walls/README.md), [fill boundary
-comparison](fill/README.md) and `--scan` require the frozen Bun install and run the
+comparison](fill/README.md), `--scan` and [draw diagnostic](draw/README.md)
+require the frozen Bun install and run the
 pinned Chromium image.
 No stock build, printer, account or service is required.
 

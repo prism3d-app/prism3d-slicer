@@ -2,6 +2,7 @@
 # Inside the offline ARM64 container only. Keep stdout for comparison data.
 set -eu
 target=${1:-factory}
+if test "$target" = draw; then target=scan; fi
 project=/bin/project
 project_sha=fb00d1b5700ef73807d07ccee5bbe9dfb6606ad6e973370c1b7af13da73321bc
 case "$target" in
@@ -81,6 +82,17 @@ for kind, data in presets.items():
         probe "$project" "$project_sha"
         mv /tmp/original.gcode /tmp/moved.gcode .
     )
+    if test "$1" = draw; then
+        # Observe a second Print. The uninstrumented probe remains the
+        # reference for all settings, geometry, release and path gates.
+        mkdir draw
+        cp project/machine.json project/process.json project/filament.json project/expected draw/
+        (
+            cd draw
+            probe /bin/draw-observer "$(awk '$2 == "draw-observer" {print $1}' /draw.sha256)"
+            mv /tmp/original.gcode /tmp/moved.gcode .
+        )
+    fi
     mv control/*.gcode .
 fi
 python3 -I -c '
@@ -107,5 +119,19 @@ if sys.argv[1] == "project":
     for stage in stages[sys.argv[2]]:
         outputs.extend([f"original.{stage}.json", f"moved.{stage}.json"])
     bundle["project"] = {k: Path("project", k).read_bytes().decode() for k in outputs}
+    if sys.argv[3] == "draw":
+        from qualification.snapmaker import capture
+        for key in outputs:
+            control = Path("project", key).read_bytes()
+            traced = Path("draw", key).read_bytes()
+            if key.endswith(".gcode"):
+                control, traced = capture.output(control), capture.output(traced)
+            if control != traced:
+                sys.exit(f"native draw trace changed {key}")
+        # Print processes original then moved, one surface per exterior layer.
+        for layer in (0, 14):
+            rows = Path("draw", f"draw-{layer}").read_text().splitlines()
+            for name, row in zip(("original", "moved"), rows, strict=True):
+                bundle["project"][f"{name}.draw-{layer}"] = list(map(float, row.split()))
 print(json.dumps(bundle))
-' "$target" "$project"
+' "$target" "$project" "${1:-factory}"

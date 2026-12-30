@@ -32,11 +32,27 @@ class WallLauncher(unittest.TestCase):
         )
 
     def test_checked_in_pairs_reach_acquisition(self):
-        for mode in ("--walls", "--fill", "--scan"):
+        for mode in ("--walls", "--fill", "--scan", "--draw"):
             with self.subTest(mode=mode):
                 result = self.launch(mode)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("snap.tgz", result.stderr)
+
+    def test_draw_requires_the_scan_and_draw_locks(self):
+        draw = self.engine / "draw/draw.sha256"
+        observer, module = draw.read_bytes().splitlines(keepends=True)
+        self.scan.unlink()
+        self.assertIn("scan digests required", self.launch("--draw").stderr)
+        shutil.copy("engines/snapmaker-orca/scan/scan.sha256", self.scan)
+        draw.unlink()
+        for lock in (None, observer, module, module + observer, self.scan.read_bytes()):
+            with self.subTest(lock=lock):
+                if lock is not None:
+                    draw.write_bytes(lock)
+                result = self.launch("--draw")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("draw digests required", result.stderr)
+        self.assertIn("snap.tgz", self.launch("--scan").stderr)
 
     def test_scan_requires_the_full_chain_and_never_substitutes_the_fill_lock(self):
         observer, module = self.scan.read_bytes().splitlines(keepends=True)
@@ -95,7 +111,7 @@ class WallLauncher(unittest.TestCase):
         for stage in ("draw", "scan", "fill", "walls"):
             with self.subTest(stage=stage):
                 lock = self.engine / stage / f"{stage}.sha256"
-                lock.unlink(missing_ok=stage == "draw")
+                lock.unlink()
                 target = "wall_digests" if stage == "walls" else f"{stage}_digests"
                 result = self.launch(f"--{stage}-build")
                 self.assertEqual(result.returncode, 0, result.stderr)

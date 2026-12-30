@@ -7,7 +7,7 @@ case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
     --wasm|--walls-build|--fill-build|--scan-build|--draw-build) module=project ;;
-    --walls|--fill|--scan)
+    --walls|--fill|--scan|--draw)
         module=project
         python3 -I -c '
 import re, sys
@@ -17,13 +17,15 @@ def require(lock, pair, label):
     if not lock.is_file() or not re.fullmatch(pair, lock.read_bytes()):
         sys.exit(f"reviewed Snapmaker {label} digests required")
 require(root / "walls/walls.sha256", rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", "wall")
-if sys.argv[2] in ("--fill", "--scan"):
+if sys.argv[2] in ("--fill", "--scan", "--draw"):
     require(root / "fill/fill.sha256", rb"[0-9a-f]{64}  fill-observer\n[0-9a-f]{64}  fill\.wasm\n", "fill")
-if sys.argv[2] == "--scan":
+if sys.argv[2] in ("--scan", "--draw"):
     require(root / "scan/scan.sha256", rb"[0-9a-f]{64}  scan-observer\n[0-9a-f]{64}  scan\.wasm\n", "scan")
+if sys.argv[2] == "--draw":
+    require(root / "draw/draw.sha256", rb"[0-9a-f]{64}  draw-observer\n[0-9a-f]{64}  draw\.wasm\n", "draw")
 ' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build|--draw]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -62,7 +64,7 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build)
+    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build|--draw)
         browser_target=browser
         cp "$recipe" "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
@@ -135,22 +137,25 @@ for name, path in (("original", "in/original.stl"), ("moved", "moved.stl")):
         "markers": ["".join(lines[i:i+3]) for i, line in enumerate(lines) if line == ";LAYER_CHANGE\n"],
     }
 job = {"first": settings["initial_layer_print_height"], "step": settings["layer_height"], "plates": plates}
-if sys.argv[2] in ("--walls", "--fill", "--scan"):
+if sys.argv[2] in ("--walls", "--fill", "--scan", "--draw"):
     for name, plate in plates.items():
         plate["walls"] = json.loads(project[name + ".walls.json"])
     job["widths"] = [settings[k] for k in ("initial_layer_line_width", "outer_wall_line_width",
         "inner_wall_line_width", "elefant_foot_compensation", "resolution")]
-if sys.argv[2] in ("--fill", "--scan"):
+if sys.argv[2] in ("--fill", "--scan", "--draw"):
     for name, plate in plates.items():
         plate["domains"] = json.loads(project[name + ".fill.json"])
     job["fill"] = [settings[k] for k in ("internal_solid_infill_line_width",
         "infill_wall_overlap", "top_bottom_infill_wall_overlap")]
-if sys.argv[2] == "--scan":
+if sys.argv[2] in ("--scan", "--draw"):
     for name, plate in plates.items():
         plate["scan"] = json.loads(project[name + ".scan.json"])
     job["solid"] = {k: settings[k] for k in ("bottom_surface_pattern", "top_surface_pattern",
         "bottom_surface_density", "top_surface_density", "solid_infill_direction",
         "solid_infill_rotate_template", "top_surface_line_width", "enable_arc_fitting")}
+if sys.argv[2] == "--draw":
+    for name, plate in plates.items():
+        plate["draw"] = {layer: project[f"{name}.draw-{layer}"] for layer in (0, 14)}
 print(json.dumps(job))
 ' "$stage" "$1" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
