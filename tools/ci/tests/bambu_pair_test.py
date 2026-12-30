@@ -1,0 +1,117 @@
+"""Blocked H3C pair: #99 landmarks plus synthetic changes, not whole exports."""
+
+import hashlib
+import unittest
+from importlib import import_module
+
+evidence = import_module("engines.bambu-studio.evidence")
+
+
+def trace(lines):
+    return evidence.pair_trace(lines, list(evidence.positive_xy_indices(lines)))
+
+
+class PairRegression(unittest.TestCase):
+    def test_landmarks_belong_to_independent_command_pins(self):
+        # Padding exercises offsets only. These samples must never pass the
+        # full-stream or extrusion digests in the archive reader.
+        for digest, count, first, cooling in (
+            (
+                "4da749285607bf836fea9011574d9915352dcb66b6a63fb45869e3e18f51449d",
+                2770,
+                b"M73 P74 R2",
+                b"M104 I0 S174 N0 C",
+            ),
+            (
+                "d9df19ef00b61e6a90048767f63ec62bb83669a740abbcf6ef308067cd75e0eb",
+                2769,
+                b"G1 X130.6 Y135.548 E-.57",
+                b"M104 I0 S173 N0 C",
+            ),
+        ):
+            with self.subTest(digest=digest):
+                lines = [b"padding"] * count
+                lines[405] = first
+                lines[-1] = cooling
+                evidence.check_landmarks(lines, digest)
+                shifted = lines.copy()
+                shifted[404], shifted[405] = shifted[405], shifted[404]
+                for changed in (lines[1:], shifted):
+                    with self.assertRaisesRegex(ValueError, "command drift"):
+                        evidence.check_landmarks(changed, digest)
+                lines[-1] = b"M104 I1 S174 N0 C"
+                with self.assertRaisesRegex(ValueError, "cooling drift"):
+                    evidence.check_landmarks(lines, digest)
+
+    # Q/O and Y-only G387 records follow the pinned H3C template. Coordinates
+    # after the macro are deliberately synthetic, not guessed release travel.
+    change = (
+        b"M620 Q2",
+        b"G1 Z3.2 F3000",
+        b"T1",
+        b"G387 Y295 J1 F60000",
+        b"G387 Y265 J1 F18000",
+        b"M620 O2",
+    )
+    extrusion = b"G1 X1 Y2 E.1"
+    retract = b"G1 X130.6 Y135.548 E-.57"
+
+    def test_localize_one_extra_waypoint_despite_equal_extrusions(self):
+        start = [b"G387 Y265 J1 F18000", b"M620 O1", self.extrusion]
+        common = [*start, self.retract, *self.change]
+        end = [b"G1 X7 Y8", self.extrusion, b"T65535"]
+        direct = trace([*common, *end])
+        detour = trace([*common, b"G1 X6 Y9", *end])
+        self.assertEqual(
+            detour["tower"],
+            [
+                {
+                    "change": 2,
+                    "nextXYE": 2,
+                    "priorXY": ["X130.6", "Y135.548"],
+                    "G387": [["Y295"], ["Y265"]],
+                    "approachXY": [["X6", "Y9"], ["X7", "Y8"]],
+                }
+            ],
+        )
+        self.assertEqual(direct["counts"]["approachXY"], 1)
+        self.assertEqual(detour["counts"]["approachXY"], 2)
+        self.assertEqual(direct["otherSha256"], detour["otherSha256"])
+        rest = b"\n".join([*common, self.extrusion, b"T65535"])
+        self.assertEqual(direct["otherSha256"], hashlib.sha256(rest).hexdigest())
+        self.assertNotEqual(
+            direct["otherSha256"], trace([*common, *end[:-1]])["otherSha256"]
+        )
+
+    def test_heater_placement_uses_extrusion_ordinal_not_progress_or_line_text(self):
+        cooldown = b"M104 I0 S174 N0 C"
+        lines = [self.extrusion, b"M400", cooldown, self.extrusion]
+        after = trace([*lines, b"M104 I0 S220 N0 W"])
+        shifted = trace([b"M73 P74 R2", *lines])
+        moved = trace([self.extrusion, self.extrusion, cooldown, b"M400"])
+        self.assertEqual(after["counts"]["injectedM104"], 2)
+        self.assertEqual(shifted["counts"]["M73"], 1)
+        self.assertEqual(shifted["counts"]["M400"], 1)
+        self.assertEqual(
+            shifted["temperatures"][0],
+            {
+                "command": 4,
+                "afterXYE": 1,
+                "filament": 0,
+                "target": 174,
+                "phase": "C",
+                "wait": True,
+            },
+        )
+        self.assertEqual(after["temperatures"][0]["command"], 3)
+        self.assertEqual(after["temperatures"][1]["phase"], "W")
+        self.assertEqual(moved["temperatures"][0]["afterXYE"], 2)
+        self.assertFalse(moved["temperatures"][0]["wait"])
+        for line in (b"M104 I0 S174", b"M104 I0 S174 N1 C", b"M104 S0"):
+            self.assertEqual(trace([line])["counts"], {"other": 1})
+
+    def test_unpaired_macro_or_missing_next_extrusion_is_not_a_route(self):
+        with self.assertRaises(ValueError):
+            trace([*self.change[:-1], b"M620 O3", self.extrusion])
+        with self.assertRaisesRegex(ValueError, "Missing extrusion"):
+            trace([*self.change, self.retract])

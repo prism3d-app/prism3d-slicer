@@ -90,8 +90,10 @@ class SlicedArchive(unittest.TestCase):
     def test_pair_subset_keeps_order_and_spacing_not_retractions_or_z(self):
         moves = [b"G1 X3.2 E.2", b"G1  Y1   E0.1", b"G1 X3.2 E.2"]
         excluded = [b"G1 X0 E-.1", b"G1 Z.2 E1", b"G1 X1 E0", b"G0 X4", b"G1 E1"]
-        lines = b"\n".join([moves[0], *excluded, *moves[1:]])
-        self.assertEqual(list(evidence.positive_xy(lines)), moves)
+        lines = [moves[0], *excluded, *moves[1:]]
+        indices = list(evidence.positive_xy_indices(lines))
+        self.assertEqual(indices, [0, 6, 7])
+        self.assertEqual([lines[i] for i in indices], moves)
 
     def test_matching_extrusions_cannot_mask_heater_or_travel_changes(self):
         archive = Mock()

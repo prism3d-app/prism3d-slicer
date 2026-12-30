@@ -3,7 +3,10 @@
 import hashlib
 import json
 import re
+import sys
 import xml.etree.ElementTree as ET
+from bisect import bisect_left
+from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -17,6 +20,11 @@ COMMANDS = {
 # Keep the release pin independent. Both must reproduce the ordered subset.
 SOURCE_PAIR = "4da749285607bf836fea9011574d9915352dcb66b6a63fb45869e3e18f51449d"
 PAIR_XY_E = "0cd0d3f20fcd6dad8d1038a39acaa3d2b4d23bac1a540e56468d9d9686e6e156"
+# Observed in #99: count, one-based command 406 and an injected cooldown.
+PAIR_LANDMARKS = {
+    SOURCE_PAIR: (2770, b"M73 P74 R2", b"M104 I0 S174 N0 C"),
+    COMMANDS["pair"]: (2769, b"G1 X130.6 Y135.548 E-.57", b"M104 I0 S173 N0 C"),
+}
 ESTIMATES = {
     "source": ("416", "0.17"),
     "single": ("463", "0.11"),
@@ -105,15 +113,111 @@ def check_sequence(sequence, pair):
     require(sequence == expected, "Wrong filament or nozzle sequence")
 
 
-def positive_xy(commands):
-    """Ordered G1 lines with X or Y and positive E, not a motion simulator."""
-    for line in commands.splitlines():
+def xy_fields(line):
+    return [f.decode() for f in line.split()[1:] if f.startswith((b"X", b"Y"))]
+
+
+def positive_xy_indices(lines):
+    """Indices into the original lines: keep internal whitespace and duplicates."""
+    for index, line in enumerate(lines):
         fields = line.split()
         if not fields or fields[0] != b"G1":
             continue
         xy = any(f.startswith((b"X", b"Y")) for f in fields)
         if xy and any(f.startswith(b"E") and float(f[1:]) > 0 for f in fields):
-            yield line
+            yield index
+
+
+def tower_approaches(lines, anchors, motions):
+    # The start template also issues G387 and M620 O1. Identify changes
+    # by the matching Q/O pair, not by a Y move or T command alone.
+    routes = []
+    approach = set()
+    for start, line in enumerate(lines):
+        change = re.fullmatch(rb"M620 Q(\d+)", line)
+        if not change:
+            continue
+        end = lines.index(b"M620 O" + change[1], start + 1)
+        anchor = bisect_left(anchors, end)
+        require(anchor < len(anchors), "Missing extrusion after toolchange")
+        before = bisect_left(motions, start)
+        path = motions[
+            bisect_left(motions, end) : bisect_left(motions, anchors[anchor])
+        ]
+        approach.update(path)
+        routes.append(
+            {
+                "change": int(change[1]),
+                "nextXYE": anchor + 1,
+                "priorXY": xy_fields(lines[motions[before - 1]]) if before else [],
+                "G387": [
+                    xy_fields(s) for s in lines[start:end] if s.startswith(b"G387 ")
+                ],
+                "approachXY": [xy_fields(lines[i]) for i in path],
+            }
+        )
+    return routes, approach
+
+
+def pair_trace(lines, anchors):
+    """Diagnose the pinned mismatch, never an alternative equality test."""
+    motions = [
+        i
+        for i, line in enumerate(lines)
+        if line.split()[0] in (b"G0", b"G1", b"G2", b"G3") and xy_fields(line)
+    ]
+    routes, approach = tower_approaches(lines, anchors, motions)
+    counts = Counter()
+    temperatures = []
+    other = []
+    for index, line in enumerate(lines):
+        heater = re.fullmatch(rb"M104 I(\d+) S(\d+) N0 ([CW])", line)
+        op = line.split()[0]
+        if heater:
+            # Keep placement relative to the common ordered XY+E sequence,
+            # even when progress or an earlier detour shifts line numbers.
+            temperatures.append(
+                {
+                    "command": index + 1,
+                    "afterXYE": bisect_left(anchors, index),
+                    "filament": int(heater[1]),
+                    "target": int(heater[2]),
+                    "phase": heater[3].decode(),
+                    "wait": index > 0 and lines[index - 1] == b"M400",
+                }
+            )
+            counts["injectedM104"] += 1
+        elif index in approach:
+            counts["approachXY"] += 1
+        elif op in (b"M73", b"M400"):
+            counts[op.decode()] += 1
+        else:
+            other.append(line)
+    counts["other"] = len(other)
+    return {
+        "counts": counts,
+        "otherSha256": hashlib.sha256(b"\n".join(other)).hexdigest(),
+        "tower": routes,
+        "temperatures": temperatures,
+    }
+
+
+def check_landmarks(lines, digest):
+    count, first, cooling = PAIR_LANDMARKS[digest]
+    require(len(lines) == count and lines[405] == first, "Pair command drift")
+    require(cooling in lines, "Pair cooling drift")
+
+
+def check_pair(commands, digest):
+    lines = commands.splitlines()
+    anchors = list(positive_xy_indices(lines))
+    require(len(anchors) == 1230, "Wrong number of pair XY extrusions")
+    moves = b"\n".join(lines[i] for i in anchors)
+    require(hashlib.sha256(moves).hexdigest() == PAIR_XY_E, "Pair XY drift")
+    check_landmarks(lines, digest)
+    # Keep this separate from the bounded release receipt and factory JSON.
+    trace = pair_trace(lines, anchors)
+    print("blocked H3C pair", digest, json.dumps(trace), file=sys.stderr)
 
 
 def check_commands(archive, standalone, expected, pair):
@@ -128,10 +232,7 @@ def check_commands(archive, standalone, expected, pair):
     digest = hashlib.sha256(commands).hexdigest()
     require(digest == expected, f"Unreviewed commands: {digest}")
     if pair:
-        moves = list(positive_xy(commands))
-        require(len(moves) == 1230, "Wrong number of pair XY extrusions")
-        move_hash = hashlib.sha256(b"\n".join(moves)).hexdigest()
-        require(move_hash == PAIR_XY_E, "Pair XY drift")
+        check_pair(commands, digest)
     return commands
 
 

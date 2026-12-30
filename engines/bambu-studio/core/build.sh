@@ -59,5 +59,6 @@ print(json.dumps({f.stem: json.loads(f.read_bytes()) for f in Path.cwd().glob("*
 ' > settings
 echo '9a8fc25c8a37c02519ef50e742b2619f43cda20ad6a6da96f2f2b727cdee8003  settings' | sha256sum -c - >&2
 
+python3 -I /core/transition.py >&2
 python3 -B /core/verify.py >&2
 cat settings
