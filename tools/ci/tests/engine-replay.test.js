@@ -39,6 +39,10 @@ exit "$RESULT"
 
 const short = {
   status: "blocked", variant: "segmented", artifacts: { "plate.wasm": "fixture" },
+  jobs: {
+    pair: { bedTrigger: { affectedSlots: ["0", "1"] }, warnings: ["raw capture"] },
+    second: { bedTrigger: null },
+  },
   capacity: { pins: { wasm: "fixture" } }, u1: "native comparison not run",
 };
 const full = {
@@ -58,6 +62,9 @@ test("each manual option dispatches exactly its fixed experiment", () => {
     expect(result.stderr.toString().trim()).toBe(command);
     if (name === "orca-capacity") {
       expect(JSON.parse(result.stdout).blocked).toEqual(["warning"]);
+      expect(JSON.parse(result.stdout).bedTriggers).toEqual({
+        pair: { affectedSlots: ["0", "1"] }, second: null,
+      });
       expect(result.stdout.toString()).not.toContain("raw capture");
     }
   }

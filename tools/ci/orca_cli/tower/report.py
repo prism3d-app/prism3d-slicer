@@ -22,16 +22,16 @@ def highest_bed(temperatures: list[str]) -> int:
     return max(bed)
 
 
-def bed_trigger(settings: str, release: dict) -> dict:
+def bed_trigger(settings: str, temperatures: list[str], by_tool: dict) -> dict:
     """Check the inputs to 1000C001, not a substitute for a CLI observation."""
-    highest = highest_bed(release["cli"]["temperatures"])
+    highest = highest_bed(temperatures)
     raw = json.loads(settings)["temperature_vitrification"]
     if not isinstance(raw, list) or not raw:
         raise ValueError("invalid vitrification temperatures")
     if not all(isinstance(v, str) and re.fullmatch("[0-9]+", v) for v in raw):
         raise ValueError("expected integer U1 vitrification temperatures")
     thresholds = [int(v) for v in raw]
-    if release["byTool"].keys() != {f"T{i}" for i in range(len(thresholds))}:
+    if by_tool.keys() != {f"T{i}" for i in range(len(thresholds))}:
         raise ValueError("expected a depositing tool for each U1 filament slot")
     return {
         "highestBedC": highest,
@@ -85,7 +85,9 @@ def compare_slice(
     worker, events = channels(first)
     second, repeated = channels(repeat)
     release = ledge.compare_slice(name, cli, native, [worker, second])
-    trigger = bed_trigger(cli["settings"], release)
+    trigger = bed_trigger(
+        cli["settings"], release["cli"]["temperatures"], release["byTool"]
+    )
     checks = (
         processor_matches(name, processor),
         processor_delivered(name, events),
