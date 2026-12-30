@@ -56,24 +56,34 @@ offsets, writer, comparator, tool settings or compiler flags. This
 establishes sufficient arithmetic for these inputs, not the release's
 exact compiler or libm implementation, nor accuracy on arbitrary angles.
 
-## Two warning observations
+## Why `1000C001` is absent from the CLI receipt
 
-`release` runs the [existing strict comparison](../support/report.py).
-Only `unsupported` must report the noncritical cantilever: CLI warnings
-and plate message, native slice status, worker status vector and page
-event. `tree`, `supported` and `dual` must be quiet on these channels.
+The pinned Linux CLI [consumes slice statuses **before** `export_gcode`][export].
+It checks the exported path for errors, but does not add the processor's
+warning vector to [the `result.json` writer][receipt]. The vector is
+populated [during processor finalization][finalize]. A successful receipt
+does not establish whether the release binary produced that vector.
 
-`processor` checks the separate, unfiltered `GCodeProcessorResult`
-vector after export, including code, raw level, message and ordered
-parameters. The [upstream check][processor] sees a 55 °C bed against
-45 °C vitrification and emits `1000C001`, level `3`,
-`bed_temperature_too_high_than_filament`, once with `["0"]` for
-single-slot jobs and `["0","1"]` for `dual`. The page must receive the
-tagged processor event after any status and before completion. Both
-workers and native must match independently. The CLI receipt has no
-such observation; a matching export cannot clear that refusal. This
-explains the channel distinction in [#88](https://github.com/prism3d-app/prism3d-slicer/pull/88)
-without changing or qualifying that adapter.
+Read the [report](report.py) by phase:
+
+| Phase | Evidence | Limit |
+| --- | --- | --- |
+| `validation` | The [native driver][native] rejects any `Print::validate` warning before export. Its successful export implies validation passed. | The [CLI logs validation warnings][validate]; the [launcher](../capture.rs) does not request a pipe or capture logs. The [worker sink][sink] merges nonempty validation messages with other events. Neither has a separate raw validation vector here (`null`). |
+| `release` | CLI `warnings` and `plateWarning` (the plate's `warning_message`), native status callback, worker messages and page events. Only `unsupported` must report the [noncritical cantilever](../support/results.md#warning-admission-is-separate-from-matching-g-code). | Empty `[]` and `""` are affirmative observations for the three supported cases on those receipt fields only. Unexpected receipt fields are invalid evidence, not proof of silence. |
+| `processor` | Native `GCodeProcessorResult.warnings` and both unfiltered worker vectors, including raw level, code, message and ordered parameters. The page must receive the tagged event after any status and before completion. | `processor.match` checks only these sources against the fixture. `processor.cli` is **`null`**, not an empty vector. This blocks every case, even if all other captures disappear. |
+
+`processor.trigger` independently checks whether the **release inputs**
+explain the expected parameters. For these pinned exports only, take the
+maximum integer `S` from actual [M140 and M190 commands][bed], not nozzle
+temperatures or the last bed command. Check resolved `temperature_vitrification`
+for each zero-based slot and require a depositing tool per slot (T0,
+also T1 for `dual`). This one-to-one mapping is specific to these fixtures.
+The [upstream check][processor] includes a used filament if its nonzero
+threshold is at or below the bed maximum. Here 55 °C reaches 45 °C:
+expect `1000C001`, level `3`, `bed_temperature_too_high_than_filament`,
+once with `["0"]` or `["0","1"]` for `dual`. The trigger is an explanation,
+never a synthesized CLI warning. Unknown processor rows remain in the
+report and fail comparison. This does not qualify [the separate adapter](https://github.com/prism3d-app/prism3d-slicer/pull/88).
 
 ## Reproduce
 
@@ -107,3 +117,10 @@ remains open.
 [integration]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode.cpp#L2007-L2069
 [arm]: https://github.com/ARM-software/optimized-routines/tree/3752b981a6f3b89b5468476a87568a29fd9e0822/math
 [processor]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode/GCodeProcessor.cpp#L8459-L8489
+[export]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/OrcaSlicer.cpp#L7207-L7276
+[receipt]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/OrcaSlicer.cpp#L534-L608
+[validate]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/OrcaSlicer.cpp#L7073-L7152
+[finalize]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode/GCodeProcessor.cpp#L4099-L4110
+[bed]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode/GCodeProcessor.cpp#L6942-L6956
+[native]: ../../../../engines/orca/native/reference.cpp#L78-L90
+[sink]: https://github.com/Muon-3D/muon3d-slicer-engine/blob/207d6dd47db10fa61afd51e854b8ffd54043943b/engine/bridge/slice_job.cpp#L477-L484

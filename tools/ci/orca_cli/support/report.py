@@ -55,6 +55,19 @@ def checked_plate(receipt: dict) -> dict:
 
 def check_receipt(name: str, receipt: dict) -> None:
     plate = checked_plate(receipt)
+    # Linux record_exit_reson at the pinned revision. Don't silently discard
+    # a new channel (e.g. a processor vector) and report it as unobserved.
+    extra = receipt.keys() - {
+        "downward_compatible_machine", "upward_compatible_machine",
+        "plate_index", "return_code", "error_string", "prepare_time",
+        "export_time", "layer_height", "wall_loops", "sparse_infill_density",
+        "sliced_count", "sliced_plates", "warnings", "strict_mode",
+    }
+    extra_plate = plate.keys() - {
+        "id", "sliced_time", "sliced_time_with_cache", "triangle_count", "warning_message",
+    }
+    if extra or extra_plate:
+        raise ValueError(f"unrecognized CLI receipt fields: {sorted(extra | extra_plate)}")
     expected = []
     message = ""
     if name == "unsupported":
@@ -68,8 +81,9 @@ def check_receipt(name: str, receipt: dict) -> None:
         raise ValueError("invalid CLI warning plate")
 
 
-def verified_release(name: str, cli: dict) -> list[str]:
-    check_receipt(name, json.loads(cli["receipt"]))
+def verified_release(name: str, cli: dict) -> tuple[list[str], dict]:
+    receipt = json.loads(cli["receipt"])
+    check_receipt(name, receipt)
     settings, export = RELEASE[name]
     lines = normalized(cli["gcode"])
     if (
@@ -77,7 +91,7 @@ def verified_release(name: str, cli: dict) -> list[str]:
         or u1.digest(lines) != export
     ):
         raise ValueError("unexpected CLI settings or G-code")
-    return lines
+    return lines, receipt
 
 
 def check_layer(name: str, layer: u1.Layer, index: int, count: int) -> None:
@@ -143,6 +157,7 @@ def native_warnings(name: str, statuses: list) -> bool:
         return statuses == []
     return (
         len(statuses) == 1
+        and statuses[0].keys() == {"text", "needSupport", "nonCritical", "object"}
         and statuses[0]["text"] == CANTILEVER
         and all(
             statuses[0][field] is True
@@ -167,7 +182,7 @@ def differences(reference: u1.Plan, other: u1.Plan) -> list[dict]:
 
 
 def compare_slice(name: str, cli: dict, native: dict, runs: list) -> dict:
-    reference = verified_release(name, cli)
+    reference, receipt = verified_release(name, cli)
     parsed = plan(name, reference)
     first, repeat = runs
 
@@ -203,7 +218,8 @@ def compare_slice(name: str, cli: dict, native: dict, runs: list) -> dict:
         == normalized(repeat["gcode"]),
         "cli": summary(reference, parsed),
         "byTool": deposits(parsed),
-        "warnings": json.loads(cli["receipt"])["warnings"],
+        "warnings": receipt["warnings"],
+        "plateWarning": receipt["sliced_plates"][0]["warning_message"],
         **results,
     }
 

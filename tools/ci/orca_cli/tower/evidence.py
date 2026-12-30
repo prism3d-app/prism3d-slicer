@@ -23,7 +23,25 @@ class TowerEvidence(unittest.TestCase):
                     self.assertEqual(observed["byTool"], release["byTool"])
                     self.assertTrue(observed["warningsEqual"])
                     self.assertEqual(observed["firstTenCommandDifferences"], [])
-                self.assertTrue(result["processor"]["match"])
+                self.assertEqual(
+                    release["plateWarning"],
+                    report.ledge.CANTILEVER if name == "unsupported" else "",
+                )
+                self.assertEqual(result["validation"]["native"], "passed (warnings fatal)")
+                self.assertIsNone(result["validation"]["cli"])
+                processor = result["processor"]
+                self.assertTrue(processor["match"])
+                self.assertIsNone(processor["cli"])
+                slots = ["0", "1"] if name == "dual" else ["0"]
+                self.assertEqual(processor["native"][0]["params"], slots)
+                self.assertEqual(
+                    processor["trigger"],
+                    {
+                        "highestBedC": 55,
+                        "vitrificationC": [45] * len(slots),
+                        "affectedSlots": slots,
+                    },
+                )
                 self.assertEqual(result["status"], "blocked")
                 self.assertEqual(
                     result["blockers"], ["processor warnings absent from CLI receipt"]
