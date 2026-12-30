@@ -18,9 +18,14 @@ case "$#:${1-}" in
     1:--compiler-build) target=compiler-digest ;;
     1:--surface-build) target=surface-digest ;;
     1:--pattern-build) target=pattern-digest ;;
-    1:--surface)
-        target='surface-fixtures'
-        browser='browser-surface'
+    1:--surface|1:--pattern)
+        variant=${1#--}
+        target="$variant-fixtures"
+        browser="browser-$variant"
+        if [ "$variant" = pattern ] && [ ! -s "$dir/wasm/pattern.sha256" ]; then
+            echo 'Missing reviewed pattern.sha256; --pattern-build only proposes digests.' >&2
+            exit 1
+        fi
         if [ ! -s "$dir/wasm/surface.sha256" ]; then
             echo 'Missing reviewed surface.sha256; --surface-build only proposes digests.' >&2
             exit 1
@@ -35,7 +40,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -59,7 +64,7 @@ if [ "$target" != native ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
     if [ "$target" = surface-digest ] || [ "$target" = pattern-digest ]; then

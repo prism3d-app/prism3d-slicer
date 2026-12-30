@@ -27,6 +27,7 @@ const commands = {
   "prusa-surface-build": "engines/prusaslicer/verify.sh --surface-build",
   "prusa-surface": "engines/prusaslicer/verify.sh --surface",
   "prusa-pattern-build": "engines/prusaslicer/verify.sh --pattern-build",
+  "prusa-pattern": "engines/prusaslicer/verify.sh --pattern",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -207,12 +208,13 @@ function prusaLauncher(docker, check) {
   }
 }
 
-test("Prusa pattern observation has no replay or fallback to the surface controls", () => {
-  expect(replay(["prusa-pattern"], full).exitCode).toBe(2);
+test("Prusa pattern replay cannot substitute the surface controls or digest collection", () => {
+  expect(replay(["prusa-pattern"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-pattern", "--pattern-build"], full).exitCode).toBe(2);
   expect(replay(["prusa-surface"], full, 19).exitCode).toBe(19);
   expect(replay(["prusa-surface", "--surface-build"], full).exitCode).toBe(2);
   prusaLauncher("exit 17", run => {
-    expect(run("--pattern").exitCode).toBe(2);
+    expect(run("--pattern", "--surface").exitCode).toBe(2);
     expect(run("--pattern-build", "--surface").exitCode).toBe(2);
   });
 });
@@ -250,12 +252,12 @@ echo "$path" > "$8/$path/proposed.sha256"
   });
 });
 
-test("surface replay runs both locked images and transfers native fixtures to the browser", () => {
+test.each(["surface", "pattern"])("%s replay runs both locked images and transfers native fixtures", pair => {
   prusaLauncher(`
 case "$1" in
     build)
         image=$5
-        if [ "$image" = browser-surface ]; then
+        if [ "$image" = browser-${pair} ]; then
             test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
             shift 2
         fi
@@ -266,8 +268,8 @@ case "$1" in
         for image do :; done
         echo "$image" >&2
         case "$image" in
-            surface-fixtures) echo fixtures ;;
-            browser-surface) test "$(cat)" = fixtures ;;
+            ${pair}-fixtures) echo fixtures ;;
+            browser-${pair}) test "$(cat)" = fixtures ;;
             *) exit 2 ;;
         esac
         ;;
@@ -275,9 +277,9 @@ case "$1" in
     *) exit 2 ;;
 esac
 `, run => {
-    const result = run("--surface");
+    const result = run(`--${pair}`);
     expect(result.exitCode).toBe(0);
-    expect(result.stderr.toString()).toBe("surface-fixtures\nbrowser-surface\n");
+    expect(result.stderr.toString()).toBe(`${pair}-fixtures\nbrowser-${pair}\n`);
   });
 });
 
@@ -311,7 +313,7 @@ echo 'proposal' > "$8/proposal/proposed.sha256"
 test("Prusa requires the selected lock and compiler flags, with no fallback on build failure", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
-if [ "$5" = browser-compiler ] || [ "$5" = browser-surface ]; then
+if [ "$5" = browser-compiler ] || [ "$5" = browser-surface ] || [ "$5" = browser-pattern ]; then
     test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
     shift 2
 fi
@@ -319,6 +321,7 @@ test "$6" = --iidfile
 exit 17
 `, (run, withoutLock) => {
     expect(withoutLock("--surface").stderr.toString()).toContain("Missing reviewed surface.sha256");
+    expect(withoutLock("--pattern").stderr.toString()).toContain("Missing reviewed pattern.sha256");
     for (const mode of ["optimized", "compiler"]) {
       const missing = withoutLock(`--${mode}`);
       expect(missing.exitCode).toBe(1);
@@ -326,7 +329,7 @@ exit 17
     }
     for (const [flag, image] of [
       ["--wasm", "browser"], ["--optimized", "browser-optimized"], ["--compiler", "browser-compiler"],
-      ["--surface", "browser-surface"],
+      ["--surface", "browser-surface"], ["--pattern", "browser-pattern"],
     ]) {
       const result = run(flag);
       expect(result.exitCode).toBe(17);

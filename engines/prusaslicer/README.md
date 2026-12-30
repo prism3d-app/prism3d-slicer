@@ -549,8 +549,8 @@ before extending those builds. The [insertions](wasm/instrument-pattern.sh)
 require exact hashes for the surface-instrumented `Fill.cpp` and pinned
 `FillRectilinear.cpp`. Build sequentially and export only the proposed
 `pattern-reference` and `plan-pattern.wasm` checksums. Review both lines
-from two fresh ARM64 builds at one commit before proposing a lock. No
-execution mode, replacement sampler, fast math or change to any deadline.
+from two fresh ARM64 builds at one commit before proposing a lock.
+This command does not execute either observer or update the lock.
 
 The [observer](wasm/pattern-trace.hpp) prefixes the **whole** previous
 surface stream, including the trailing plan. For layers 1, 3, 14 and 15,
@@ -581,10 +581,45 @@ winner, observation outside the call, overflow and reset.
   carry counts. Costs are binary32, widths and spacing binary64, all
   other fields 32-bit integers.
 
-A later replay must retain all compiler and surface gates, check the
-entire previous stream on each side, and compare outputs in call order
-before attributing any difference to a trial. A different draw can still
-produce the same winning path. Keep the eleven controls and five refusals.
+### Pattern replay
+
+```sh
+sh engines/prusaslicer/verify.sh --pattern
+```
+
+The [diagnostic lock](wasm/pattern.sha256) matches two ARM64 builds at
+`23bc8aff2c652f1f12bedffd0086e1a05e4b0a46`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52800995910/job/163438166092),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52801015436/job/163438233356)).
+Both verified the prior identities and reported the same 46,142,056-byte
+`pattern-reference` and 5,960,623-byte `plan-pattern.wasm`.
+
+`prusa-pattern` runs the full compiler and surface checks, then four
+additional disposable browser workers under the same five-second timer,
+16 MiB memory and output limits. The harness still has 120 seconds.
+Require all eight plan suffixes and all eight **complete surface streams**
+as exact suffixes of the corresponding pattern streams, side by side.
+Before comparing calls, require matching shifts, classified and grouped
+inputs and check each call's group, expolygon, pattern and method against
+that side's recorded dispatch.
+
+Read `fill outputs` for the eleven controls and five expected refusals:
+
+- `firstOutputCall` is the zero-based first call whose returned paths
+  differ, or `null`. `output` names the first differing point component,
+  count, width or endpoint flag. Compare the common sequence before
+  reporting a length difference. `state` compares adjusted spacing and
+  caught failures separately.
+- `search` compares the ordered region records, eligible queue, trial
+  history and winner. `winningLinks` compares only the actual returned
+  region/direction sequence. `searchOnly` means different search records
+  but identical output and state for this call. It does not imply a
+  different starting point, nor clear a plan discrepancy.
+- The two chain summaries show queue size, trial count, the first draw
+  and directional costs, and the winning trial, cost and first link.
+  `flipped` selects the high end. Check the observed winning ordinal
+  against the first strict minimum without recomputing geometry.
+  No trial or orientation difference alone establishes causality.
 
 ### Next blockers
 
