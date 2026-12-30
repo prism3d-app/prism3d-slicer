@@ -33,9 +33,15 @@ class PrusaSelection(unittest.TestCase):
                 resolve(config, "print:leaf")
 
     def test_stock_combinations_without_upstream(self) -> None:
+        self.compile_and_run("selection_test.cpp")
+
+    def test_serial_scheduler_without_upstream(self) -> None:
+        self.compile_and_run("wasm/serial_test.cpp")
+
+    def compile_and_run(self, source: str) -> None:
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "selection"
+            binary = Path(directory) / "test"
             subprocess.run(
                 [
                     "c++",
@@ -46,10 +52,10 @@ class PrusaSelection(unittest.TestCase):
                     "-pedantic",
                     "-I",
                     root,
-                    root / "engines/prusaslicer/selection_test.cpp",
+                    root / "engines/prusaslicer" / source,
                     "-o",
                     binary,
                 ],
                 check=True,
             )
-            subprocess.run([binary], check=True)
+            subprocess.run([binary], check=True, timeout=10)

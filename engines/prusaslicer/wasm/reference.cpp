@@ -1,12 +1,48 @@
 #include "layers.hpp"
 #include <convert/convert.hpp>
+#include <libslic3r/Fill/FillRectilinear.hpp>
 #include <libslic3r/GCode/GCodeProcessor.hpp>
+#include <libslic3r/Surface.hpp>
 #include <tbb/global_control.h>
 
 #include <fstream>
 
 namespace {
 using namespace Slic3r;
+
+// Direct layer loop on native, without the browser scheduler or writer.
+void infill(const std::string &name, const prism3d::prusa::Layers &layers)
+{
+    std::ofstream out(name + ".paths", std::ios::binary);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    const auto word = [&](int32_t n) { out.write(reinterpret_cast<const char *>(&n), sizeof(n)); };
+    FillParams params;
+    params.density = 0.5f;
+    FillRectilinear fill;
+    fill.angle = 0;
+    fill.spacing = 0.3;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        fill.layer_id = i;
+        fill.z = (i + 1) / 5.0;
+        Polylines paths;
+        for (const auto &region : layers[i]) {
+            const Surface surface(stInternal, region);
+            auto lines = fill.fill_surface(&surface, params);
+            if (lines.empty())
+                throw std::runtime_error("empty native infill");
+            append(paths, std::move(lines));
+        }
+        word(paths.size());
+        for (const auto &path : paths) {
+            word(path.points.size());
+            for (const auto &point : path.points) {
+                word(point.x());
+                word(point.y());
+            }
+        }
+    }
+    out.close();
+}
 
 void reference(const std::string &name, const indexed_triangle_set &mesh)
 {
@@ -33,6 +69,7 @@ void reference(const std::string &name, const indexed_triangle_set &mesh)
         return true;
     });
     out.close();
+    infill(name, layers);
 }
 
 void convert(const std::string &source, const std::string &target, bool encode)
@@ -62,6 +99,11 @@ int main()
     its_flip_triangles(cavity);
     its_merge(box, std::move(cavity));
     reference("hollow", box);
+    auto second = its_make_cube(10, 8, 3);
+    for (auto &p : second.vertices)
+        p.x() += 14;
+    its_merge(box, std::move(second));
+    reference("islands", box);
 
     for (std::string model : {"COREONEL", "MK4S", "MINIIS"}) {
         convert(model + ".bgcode", model + ".decoded", false);

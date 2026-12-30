@@ -25,9 +25,10 @@ RUN --network=none echo '-std=c++17 -O2 -DNDEBUG -fwasm-exceptions -I. -Isrc -Ii
     em++ @flags -DLibBGCode_VERSION='"0.3.0"' -c bg/core/core.cpp bg/binarize/*.cpp bg/convert/convert.cpp
 COPY wasm/serial.hpp .
 RUN --network=none mkdir -p include/tbb include/oneapi && ln -s ../tbb include/oneapi/tbb && \
-    for header in blocked_range concurrent_vector parallel_for parallel_reduce scalable_allocator spin_mutex task_arena; do \
+    for header in blocked_range concurrent_vector parallel_for parallel_reduce partitioner \
+        scalable_allocator spin_mutex task_arena task_group; do \
         ln -s /cross/serial.hpp "include/tbb/$header.h"; done && \
-    echo 'namespace boost { using std::lock_guard; }' > include/boost/thread/lock_guard.hpp && \
+    printf '%s\n' '#include <mutex>' 'namespace boost { using std::lock_guard; }' > include/boost/thread/lock_guard.hpp && \
     echo '#define BOOST_LOG_TRIVIAL(level) for (; false;) std::cerr' > include/boost/log/trivial.hpp
 RUN --network=none em++ @flags -c src/libslic3r/TriangleMeshSlicer.cpp
 RUN --network=none em++ @flags -c src/libslic3r/TriangleMesh.cpp
@@ -48,13 +49,35 @@ COPY --from=comparator /build/reference /reference
 COPY wasm/reference.sha256 /
 CMD ["sh", "-ec", "sha256sum -c candidate.sha256 reference.sha256 >&2; sha256sum --quiet -c build.sha256 >&2; timeout 360 /prusa-check >&2; cd /tmp; timeout 20 /reference >&2; sha256sum * >&2; tar cf - *"]
 
-FROM cross AS module
+FROM cross AS schedule
 COPY --from=configured /usr/local/include/nanosvg include/nanosvg/
+COPY --from=configured /src/src/libseqarrange/include/ include/
+COPY wasm/scheduler.hpp src/libslic3r/Thread.hpp
+COPY wasm/pipeline.hpp include/tbb/parallel_pipeline.h
+# Select the ordered oneAPI interface in GCode.cpp. Boost.Beast's
+# thumbnail header transitively includes Asio; no thread or signal API.
+RUN --network=none echo '#define TBB_VERSION_MAJOR 2021' > include/tbb/version.h && \
+    echo '-Ideps/libigl -Ideps/agg -DBOOST_ASIO_DISABLE_THREADS' >> flags
+# Compile the real scheduler and its callers. Keep these unlinked objects
+# separate: unresolved dependencies must never become imports or stubs.
+RUN --network=none mkdir print && \
+    for unit in Print PrintApply PrintBase PrintObject PrintObjectSlice PrintConfig Config Model \
+        PerimeterGenerator Fill/Fill SupportSpotsGenerator Support/SupportMaterial \
+        Support/TreeModelVolumes Support/TreeSupport Support/OrganicSupport \
+        Brim ArrangeHelper GCode/ConflictChecker GCode; do \
+        em++ @flags -O0 -c "src/libslic3r/$unit.cpp" -o "print/${unit##*/}.o" || exit 1; done
+
+FROM schedule AS module
 RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
+# Only defer the eager bridge-flow cache warmup (which instantiates
+# every pattern). Leave Fill::use_bridge_flow and its lazy lookup intact.
+RUN --network=none echo 'bed5d505c1f6c841951d515dc0d8e6ed05a59d68ee0ae733bd2c6f495e5695af  src/libslic3r/Fill/FillBase.cpp' | sha256sum -c - && \
+    sed -i '/^static bool use_bridge_flow_initializer = Fill::use_bridge_flow(ipGrid);$/d' src/libslic3r/Fill/FillBase.cpp && \
+    em++ @flags -c src/libslic3r/BoundingBox.cpp src/libslic3r/Fill/FillBase.cpp src/libslic3r/Fill/FillRectilinear.cpp
 COPY families/slic3r/*.hpp families/slic3r/
-COPY wasm/*.hpp wasm/module.cpp wasm/deny.cpp ./
+COPY wasm/layers.hpp wasm/mesh.hpp wasm/infill.hpp wasm/codec.hpp wasm/module.cpp wasm/deny.cpp ./
 RUN --network=none em++ @flags module.cpp deny.cpp *.o --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
-    -Wl,--wrap=__wasi_fd_write,--wrap=__wasi_fd_seek,--wrap=__wasi_fd_close \
+    -Wl,--wrap=getenv,--wrap=__wasi_fd_write,--wrap=__wasi_fd_seek,--wrap=__wasi_fd_close \
     -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=16777216 -sSTACK_SIZE=1048576 \
     -sABORTING_MALLOC=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS=_input,_output,_exercise \
     -o probe.wasm && sha256sum probe.wasm && wc -c probe.wasm && \

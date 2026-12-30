@@ -1,10 +1,10 @@
-#include "mesh.hpp"
+#include "infill.hpp"
 #include "codec.hpp"
 
 namespace {
 using namespace prism3d;
 constexpr size_t capacity = 128 * 1024;
-enum class Operation : unsigned { slice, conformance, encode, decode };
+enum class Operation : unsigned { slice, conformance, encode, decode, infill, infill_conformance };
 float buffer[capacity / sizeof(float)];
 std::string result;
 
@@ -19,18 +19,19 @@ int finish(Result answer)
     return error && *error == slic3r::OutputError::limit_exceeded ? -2 : -1;
 }
 
-int contours(size_t size, size_t limit, bool conformance)
+template<class Binding>
+int geometry(size_t size, size_t limit, bool conformance)
 {
     if (size % sizeof(float))
         return -1;
     const slic3r::Geometry mesh{buffer, size / sizeof(float), {1,0,0,33, 0,1,0,27, 0,0,1,0}};
     const prusa::Mesh input{{prusa::Mesh::Part{mesh}}};
     slic3r::testing::Host host;
-    auto answer = slic3r::run<prusa::Contours>(input, limit, host);
+    auto answer = slic3r::run<Binding>(input, limit, host);
     if (conformance) {
         const auto &expected = std::get<std::string>(answer);
-        slic3r::testing::conformance<prusa::Contours>(input, prusa::Mesh{}, expected.size(),
-            [] { return prusa::Contours::active == 0; },
+        slic3r::testing::conformance<Binding>(input, prusa::Mesh{}, expected.size(),
+            [] { return Binding::active == 0; },
             [&](const std::string &retry) { return retry == expected; });
     }
     return finish(std::move(answer));
@@ -39,7 +40,9 @@ int contours(size_t size, size_t limit, bool conformance)
 int dispatch(Operation op, size_t size, size_t limit)
 {
     if (op == Operation::slice || op == Operation::conformance)
-        return contours(size, limit, op == Operation::conformance);
+        return geometry<prusa::Contours>(size, limit, op == Operation::conformance);
+    if (op == Operation::infill || op == Operation::infill_conformance)
+        return geometry<prusa::Infill>(size, limit, op == Operation::infill_conformance);
     if (op == Operation::encode || op == Operation::decode)
         return finish(prusa::convert(reinterpret_cast<char *>(buffer), size, op == Operation::encode, limit));
     return -1;
