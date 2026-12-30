@@ -77,6 +77,20 @@ async function setup(page) {
   }, { source, meshes: makeFixtures() });
 }
 
+async function compareOutput(result, session) {
+  if (!result.outputBytes) return;
+  if (full) {
+    Object.assign(result, await session.evaluate(inspectOutput));
+  } else if (reuse) {
+    result.digest = digest(result.gcode);
+    delete result.gcode;
+  }
+}
+
+function deadlineFor(fixture, expected) {
+  return full && fixture === "nine" && expected === "returned" ? fullLimits.deadlineMs : deadlineMs;
+}
+
 async function replay(page, session, unexpected) {
   page.on("request", (request) => {
     if (!request.url().startsWith("blob:")) unexpected.push(request.url());
@@ -84,7 +98,7 @@ async function replay(page, session, unexpected) {
 
   async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
-    const timeout = full && fixture === "nine" && expected === "returned" ? fullLimits.deadlineMs : deadlineMs;
+    const timeout = deadlineFor(fixture, expected);
     const start = performance.now();
     const closed = page.waitForEvent("worker").then(async (worker) => {
       await worker.waitForEvent("close", { timeout: timeout + 10_000 });
@@ -98,12 +112,7 @@ async function replay(page, session, unexpected) {
     ]);
     result.closedMs = closedMs;
     if (full) result.deadlineMs = timeout;
-    if (full && result.outputBytes) {
-      Object.assign(result, await session.evaluate(inspectOutput));
-    } else if (reuse && result.outputBytes) {
-      result.digest = digest(result.gcode);
-      delete result.gcode;
-    }
+    await compareOutput(result, session);
     record(fixture, { ...result, expected, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
@@ -112,30 +121,26 @@ async function replay(page, session, unexpected) {
     return result;
   }
 
+  const runJobs = {
+    "": frozenJobs,
+    "--probe": probeJobs,
+    "--scale": scaleJobs,
+    "--phases": phaseJobs,
+    "--reuse": reuseJobs,
+    "--full": (run) => fullJobs(run, arm === "on"),
+  }[suite];
   await runJobs(job);
   await session.evaluate(({ url }) => URL.revokeObjectURL(url));
   await page.close();
   record("closed");
 }
 
-async function runJobs(job) {
-  if (full) {
-    await fullJobs(job, arm === "on");
-  } else if (reuse) {
-    await reuseJobs(job);
-  } else if (timed) {
-    await phaseJobs(job);
-  } else if (bounded) {
-    await scaleJobs(job);
-  } else if (target === "diagnostic") {
-    await probeJobs(job);
-  } else {
-    await job("nine", "deadline");
-    await job("box", "returned", fine ? 28 : 15);
-    await job("nine", "cancelled");
-    await job("box", "returned", fine ? 28 : 15);
-    await job("short", "returned", fine ? 9 : 5);
-  }
+async function frozenJobs(job) {
+  await job("nine", "deadline");
+  await job("box", "returned", fine ? 28 : 15);
+  await job("nine", "cancelled");
+  await job("box", "returned", fine ? 28 : 15);
+  await job("short", "returned", fine ? 9 : 5);
 }
 
 let browser;
