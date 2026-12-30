@@ -121,18 +121,22 @@ async function replay(page, session, unexpected) {
     return result;
   }
 
-  const runJobs = {
-    "": frozenJobs,
-    "--probe": probeJobs,
-    "--scale": scaleJobs,
-    "--phases": phaseJobs,
-    "--reuse": reuseJobs,
-    "--full": (run) => fullJobs(run, arm === "on"),
-  }[suite];
   await runJobs(job);
   await session.evaluate(({ url }) => URL.revokeObjectURL(url));
   await page.close();
   record("closed");
+}
+
+function runJobs(job) {
+  switch (suite) {
+    case "": return frozenJobs(job);
+    case "--probe": return probeJobs(job);
+    case "--scale": return scaleJobs(job);
+    case "--phases": return phaseJobs(job);
+    case "--reuse": return reuseJobs(job);
+    case "--full": return fullJobs(job, arm === "on");
+    default: throw new Error("Unknown replay suite");
+  }
 }
 
 async function frozenJobs(job) {
