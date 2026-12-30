@@ -71,13 +71,30 @@ if test "${1:-}" = --wasm; then
     cat "$engine/factory/Dockerfile" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
     docker build --target browser --platform linux/arm64 --iidfile "$stage/browser" -t "$browser" "$stage"
     python3 -I -c '
-import json, sys
+import base64, json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
 project = json.load(sys.stdin)["project"]
-print(json.dumps({k: project[k + ".contours.json"] for k in ("original", "moved")}))
-' < "$input" > "$stage/contours.json"
+settings = json.loads(project["project.json"])
+plates = {}
+for name, path in (("original", "in/original.stl"), ("moved", "moved.stl")):
+    gcode = project[name + ".gcode"]
+    _, rest = gcode.split("; EXECUTABLE_BLOCK_START\n")
+    body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+    lines = body.splitlines(keepends=True)
+    plates[name] = {
+        "stl": base64.b64encode((root / path).read_bytes()).decode(),
+        "contours": project[name + ".contours.json"],
+        "layers": json.loads(project[name + ".json"])["layers"],
+        "markers": ["".join(lines[i:i+3]) for i, line in enumerate(lines) if line == ";LAYER_CHANGE\n"],
+    }
+print(json.dumps({"first": settings["initial_layer_print_height"],
+                  "step": settings["layer_height"], "plates": plates}))
+' "$stage" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
         --cap-drop ALL --security-opt no-new-privileges --user pwuser \
         --cpus 1 --memory 1g --memory-swap 1g --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777 \
-        "$(cat "$stage/browser")" timeout -k 2 60 node browser.mjs < "$stage/contours.json"
+        "$(cat "$stage/browser")" timeout -k 2 60 node browser.mjs < "$stage/plates.json"
 fi

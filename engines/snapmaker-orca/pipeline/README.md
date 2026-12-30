@@ -18,6 +18,7 @@ BuildKit and amd64 translation:
 sh engines/snapmaker-orca/run.sh --pipeline
 sh engines/snapmaker-orca/run.sh --project
 bun install --frozen-lockfile --ignore-scripts
+bun test engines/snapmaker-orca/wasm/plate.test.mjs
 sh engines/snapmaker-orca/run.sh --wasm
 python3 -B -m unittest discover -s tools/ci/tests -p 'snapmaker*_test.py'
 ```
@@ -87,7 +88,7 @@ reloads the two verified STLs through `TriangleMesh::ReadSTLFile`
 and runs the manufacturer's multi-plane `slice_mesh` at each `Layer::slice_z`
 from `Print` (float32, 0.125 to 2.95 mm, **not** the print Z markers).
 The [offline Chromium comparison](../wasm/browser.mjs) pins the native
-records, passes only vertices, indices and planes to each [worker](../wasm/worker.mjs)
+records, passes only vertices, indices and planes to each control [worker](../wasm/worker.mjs)
 and checks every signed XY coordinate in order, including collinear
 intersections. No ring rotation, sorting or tolerance.
 
@@ -96,14 +97,15 @@ intersections. No ring rotation, sorting or tolerance.
 | Original | `dabbd50f5e50cd94c77d3d71cc0bc850d12c25cd4ae9cd84b94f31d3ec5eba95` |
 | Translated | `fdeeacae4a0a26fb7ec3e6827905f88427403c07516a031fa633f03ad03c81d2` |
 
-Both match all 15 rings in Chromium 161.0.8219.4. Bad digest,
+Both matched all 15 rings in Chromium 161.0.8219.4 in [#94](https://github.com/prism3d-app/prism3d-slicer/pull/94). Bad digest,
 truncation and out-of-range vertex index fail before the valid retries;
-five disposable workers close. The [203,517-byte module](../wasm/mesh.sha256)
+five disposable workers in this control. The [203,517-byte module](../wasm/mesh.sha256)
 has fixed 16 MiB memory, 1 MiB stack and a fixture-only bounded
 [input/output buffer](../wasm/mesh.cpp). The host supplies an empty
 environment and bounded stderr, checks the `slice_mesh` debug message
 and rejects descriptor reads, seeks, closes and other imports. Network
-is disabled; Playwright fulfills only the test page, worker and module.
+is disabled; Playwright fulfills only the test page, worker, local
+plate helper and module.
 
 The [cross-build](../wasm/Dockerfile) uses pinned Emscripten and the
 same Snapmaker tree and Debian headers. It compiles `TriangleMeshSlicer.cpp`
@@ -112,8 +114,43 @@ to stderr, omits an unused OpenSSL include and takes just the edge-index
 functions from `TriangleMesh.cpp` to avoid STEP/OCCT. Retire these
 adaptations with upstream headless support. Retain manufacturer, Clipper,
 Boost, Eigen, cereal, Emscripten, musl and LLVM notices for review. This
-is **only** raw mesh slicing. Native still supplies repair and scheduling;
-no browser preset loading, `Print`, path generation, export or package.
+is **only** raw mesh slicing. Native supplies repair and scheduling to
+this control.
+
+## Raw STL and layer metadata
+
+`--wasm` also starts a fresh worker for each **raw binary STL**. It
+receives the placement name, 684 bytes encoded as base64 and only the
+two height strings from the CLI-matched project, not native vertices,
+indices, planes, layer results or G-code. The [fixture helper](../wasm/plate.mjs)
+requires the exact STL digest for that placement. These closed boxes
+allow indexing in first-encounter order without a repair step. This
+is not a replacement for ADMesh on other inputs.
+
+1. For this fixed-height, no-raft case, use the first layer (0.25 mm)
+   then 0.2 mm steps while the midpoint is below the STL top, as in
+   [Slicing.cpp](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Slicing.cpp#L747-L805).
+   Keep integer nanometres for print Z; round **only the midplanes**
+   to float32. The last cut is at 2.95 mm, but the last print Z is
+   3.05 mm. Check all 75 input words and every ordered output word
+   against the control using the same pinned WASM.
+2. Compute signed areas from the counted rings, including collinear
+   points. Compare every `(zNm, areaNm2)` to the native `Print` islands.
+   Emit only the three comment lines `;LAYER_CHANGE`, `;Z:` and
+   `;HEIGHT:` for each layer and compare them byte for byte, including
+   LF, with the [manufacturer export](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/GCode.cpp#L5391-L5403).
+   The host extracts these from the source executable block already
+   compared with the release. No motion commands enter the worker.
+3. Require refusal of a placement swap and a changed first height,
+   recovery on the valid inputs, and nine worker closures including
+   the five controls. Keep the same module, sandbox and time limits.
+
+The [Bun tests](../wasm/plate.test.mjs) check both input digests and
+exercise synthetic ring mutations without Docker. They do **not** prove
+the Chromium checks passed. The extra processing and comment formatting
+are fixture-specific JavaScript, not a port of `Print` or `GCode`.
+Browser preset resolution, general repair and scheduling, toolpaths,
+executable export, diagnostics and estimates remain open. Still **no-go**.
 
 ## Original `--pipeline` control
 

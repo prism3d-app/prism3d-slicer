@@ -36,6 +36,6 @@ COPY --from=mesh /mesh/mesh.wasm .
 COPY wasm/mesh.sha256 .
 RUN --network=none sha256sum -c mesh.sha256
 COPY node_modules/playwright-core node_modules/playwright-core/
-COPY wasm/browser.mjs wasm/worker.mjs ./
+COPY wasm/browser.mjs wasm/worker.mjs wasm/plate.mjs ./
 USER pwuser
 ENV HOME=/tmp
