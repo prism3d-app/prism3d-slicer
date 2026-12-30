@@ -47,6 +47,48 @@ Only generated geometry enters the browser and native tests. Keep the
 JSON and the launcher's `target/orca-cli.*` local. No live hardware,
 printer credentials, uploaded assets or third-party engine services.
 
+## Opt-in compact history candidate (unmeasured)
+
+The observations below are for **#97**, not this candidate. Keep the
+[segmented lock](artifacts.sha256) and default commands unchanged. The
+[#95 diagnostic](../../qualification/resources/history/README.md) used
+a different worker, initialization and export digest. Its measurements
+do not establish a memory bound or a speedup for this SDK worker.
+
+1. On the same native ARM64 build host after the frozen Bun install, run
+   `sh engines/orca-adapter/build.sh --compact`. This builds into
+   `target/orca-compact` and prints **proposed** SHA-256 records for
+   `catalog.json`, `plate.mjs`, `plate.wasm` and `test.worker.js` to
+   stdout. It does not execute the worker, install a lock or upload
+   anything. Compare independent builds at the same source revision.
+2. **Blocked pending reviewed build digests.** Only after review, supply
+   the four records in `engines/orca-adapter/compact.sha256`. Never pipe
+   a build straight into a lock. A missing or incomplete lock, the old
+   WASM identity or a different catalog stops verification before build.
+   The replay rebuilds and checks all four files before running Chromium,
+   then rechecks them and the captured worker, catalog and WASM identities.
+3. With the same Playwright image and capacity prerequisites, run
+   `sh engines/orca-adapter/verify.sh --compact --capacity > target/orca-compact-report.json`.
+   Append the optional APP path before redirection for the additional
+   release and native matrix. There is no short compact replay: both
+   downloads, the real 60 s interruption, exact-budget recovery, wide
+   one-byte refusals and the independent native pair and nine-knurl
+   comparison are mandatory. Compare `variant`, `artifacts`, `buildSha256`,
+   `capacity.nine.runs` and `peakBytes` with a fresh segmented replay.
+   Even exact agreement leaves the result **blocked**.
+
+The [candidate stage](compact.Dockerfile) checks the #97 link, then
+[applies](compact.py) the pinned [history patch](../../qualification/resources/history/history.patch)
+at its exact source positions. Restore the three omitted diagnostic lines
+only to check the #95 processor preimage and postimage. Before rebuilding
+all consumers, replace them with a 72-byte `MoveVertex` assertion and a
+2,047 MiB linked-heap check. The headless worker retains ordered moves,
+both durations and planner calculations, not the per-move preview fields.
+Do not use this layout for preview; remove it if those fields are needed.
+No diagnostic `postMessage`, fixed writer, timing CRC or native changes.
+The lower ceiling applies only to WASM, not the browser or container.
+All other limits, warnings and normalized G-code pins stay the same.
+
 ## Boundary
 
 1. [Build](build.sh) from the pinned [#19 inputs](../../docs/orca-wasm-smoke.md),
