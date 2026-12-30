@@ -14,13 +14,20 @@ FACTORY_MODES = ("factory", "rib", *WARNING_CONTROLS)
 SLICE_MODES = ("slice", *FACTORY_MODES)
 
 
+def meshes(target, mode):
+    if mode in WARNING_CONTROLS and target != "ECC2":
+        raise ValueError("warning controls require Carbon 2")
+    black = f"/in/{target}.stl" if mode == "rib" else f"/in/{target}/black.stl"
+    if target == "ECC2" and mode != "one-box":
+        return [black, f"/in/{target}/white.stl"]
+    return [black]
+
+
 def command(target, bed, mode, out):
     inputs = Path("/in") / target
     multi = target == "ECC2"
-    if mode in WARNING_CONTROLS and not multi:
-        raise ValueError("warning controls require Carbon 2")
     count = 2 if multi else 1
-    two_objects = multi and mode != "one-box"
+    objects = meshes(target, mode)
 
     def preset(kind):
         path = inputs / f"{kind}.json"
@@ -50,7 +57,7 @@ def command(target, bed, mode, out):
         "--load-filaments",
         ";".join([preset("filament")] * count),
         "--load-filament-ids",
-        "1,2" if two_objects else "1",
+        "1,2" if len(objects) == 2 else "1",
         "--curr-bed-type",
         BEDS[bed],
         "--wipe-tower-x",
@@ -72,8 +79,7 @@ def command(target, bed, mode, out):
         "--export-settings",
         str(out / "export.json"),
         *action,
-        f"/in/{target}.stl" if mode == "rib" else str(inputs / "black.stl"),
-        *([str(inputs / "white.stl")] if two_objects else []),
+        *objects,
     ]
 
 

@@ -88,9 +88,11 @@ def check_slowdown_delta(baseline, control):
         raise ValueError("unexpected overhang speed G-code delta")
 
 
-def check_warning_controls(bed, pins, export, data):
+def check_warning_controls(bed, pins, source, export, data):
     import capture
 
+    if source["filament_type"] != ["PLA", "PLA"] or source["enable_support"] != "0":
+        raise ValueError("expected two PLA entries and supports off")
     root = Path("/tmp") / bed
     # Keep both PLA entries and colours but remove the second object and assignment.
     pinned(capture.run("ECC2", bed, "one-box"), pins["release"])
@@ -464,9 +466,7 @@ def check_plate(target, bed, control, pins, bundle, mode):
     if data.splitlines().count(b"; extruder_clearance_radius = 68") != 1:
         raise ValueError("clearance not in G-code metadata")
     if target == "ECC2":
-        if source["filament_type"] != ["PLA", "PLA"] or source["enable_support"] != "0":
-            raise ValueError("expected two PLA entries and supports off")
-        check_warning_controls(bed, pins, export, data)
+        check_warning_controls(bed, pins, source, export, data)
     if mode in ("--walls", "--paths"):
         compare_walls(target, bed, bundle[f"{target}_{bed}.walls"], data)
     if mode == "--paths":
