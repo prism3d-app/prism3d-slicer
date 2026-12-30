@@ -264,9 +264,13 @@ CMake and Ninja, and the same [manufacturer source pin](../README.md#what-was-me
 in-tree dependencies, version input and profile JSON are extracted.
 The [runner](run.sh) stages public inputs, then builds offline as a
 non-root user with no host mounts or capabilities, a read-only root,
-one CPU, 4 GiB RAM, 1 GiB temporary storage, 128 PIDs and 900 s timeout.
-The time limit includes all five links and their checks. The two
-checkpoints show elapsed time from the start of the Python build, the
+one CPU, 4 GiB RAM, 1 GiB temporary storage and 128 PIDs.
+The 1,200-second timeout covers all five partial links and their checks
+together. This is a [temporary build-only limit](https://github.com/prism3d-app/prism3d-slicer/issues/29#issuecomment-8233459288)
+until the build is split into independently verified stages. It does not
+change the release comparison or browser slicing deadlines.
+
+Both checkpoints show elapsed time from the start of the Python build, the
 cumulative cgroup `memory.peak` in bytes if readable, and current
 `/tmp` usage in bytes. The difference in elapsed time includes the eight
 compiles, partial link and inspection. Neither a change in the cumulative
