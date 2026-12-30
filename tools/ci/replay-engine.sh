@@ -52,6 +52,7 @@ case "$1" in
     prusa-surface) exec sh engines/prusaslicer/verify.sh --surface ;;
     prusa-pattern-build) exec sh engines/prusaslicer/verify.sh --pattern-build ;;
     prusa-pattern) exec sh engines/prusaslicer/verify.sh --pattern ;;
+    prusa-singleton-build) exec sh engines/prusaslicer/verify.sh --singleton-build ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;

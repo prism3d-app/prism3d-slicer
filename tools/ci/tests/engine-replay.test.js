@@ -28,6 +28,7 @@ const commands = {
   "prusa-surface": "engines/prusaslicer/verify.sh --surface",
   "prusa-pattern-build": "engines/prusaslicer/verify.sh --pattern-build",
   "prusa-pattern": "engines/prusaslicer/verify.sh --pattern",
+  "prusa-singleton-build": "engines/prusaslicer/verify.sh --singleton-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -286,11 +287,21 @@ esac
   });
 });
 
-test("compiler and post-link proposals use different flags; neither digest build runs a container", () => {
+test("Prusa singleton collection has no execution mode or observer fallback", () => {
+  expect(replay(["prusa-singleton-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-singleton-build", "--pattern"], full).exitCode).toBe(2);
+  expect(replay(["prusa-singleton"], full).exitCode).toBe(2);
+  prusaLauncher("exit 17", run => {
+    expect(run("--singleton").exitCode).toBe(2);
+    expect(run("--singleton-build", "--compiler").exitCode).toBe(2);
+  });
+});
+
+test("single-module proposals use the selected compiler flags without running a container", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
-if [ "$5" = compiler-digest ]; then
+if [ "$5" = compiler-digest ] || [ "$5" = singleton-digest ]; then
     test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
     shift 2
 fi
@@ -298,7 +309,7 @@ test "$6 $7" = "--output type=local,dest=$8/proposal"
 mkdir "$8/proposal"
 echo 'proposal' > "$8/proposal/proposed.sha256"
 `, run => {
-    for (const mode of ["optimized", "compiler"]) {
+    for (const mode of ["optimized", "compiler", "singleton"]) {
       const flag = `--${mode}-build`;
       const result = run(flag);
       expect(result.exitCode).toBe(0);

@@ -169,6 +169,29 @@ RUN --network=none test "$PLANNER_CXX_OPT" = -O2 && \
 FROM scratch AS compiler-digest
 COPY --from=compiler /cross/proposed.sha256 /
 
+# Uninstrumented compiler planner. Replace only the first index expression
+# in the pinned unit, not the orientation draw or subsequent trial logic.
+FROM compiler AS singleton
+COPY wasm/plan-compiler.sha256 wasm/singleton.hpp ./
+RUN --network=none sha256sum -c plan-compiler.sha256 && \
+    unit=src/libslic3r/Fill/FillRectilinear.cpp && \
+    echo "653ba1750d6edc678fc5ed96a413270de79c295c586ccdfffb20110528c30087  $unit" | sha256sum -c - && \
+    sed -i -e '17a#include "singleton.hpp"' \
+        -e '2438c\            int first_idx = prism3d::prusa::first_region_index(queue.size(), rng);' "$unit" && \
+    echo "0dfa37de84b7d51da5b7d0d710c9be351029a205676466707f6f8de212d218ac  $unit" | sha256sum -c - && \
+    em++ @flags -c "$unit" -o FillRectilinear.o && \
+    sh link-plan.sh plan-singleton.wasm && \
+    node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \
+        const read = require("node:fs").readFileSync; \
+        const original = read("plan-compiler.wasm"), candidate = read("plan-singleton.wasm"); \
+        assert(!original.equals(candidate), "unchanged planner"); \
+        const surface = bytes => Module.exports(new Module(bytes)).map(e => [e.name, e.kind]).sort(); \
+        assert.deepEqual(surface(candidate), surface(original));' && \
+    wc -c plan-compiler.wasm plan-singleton.wasm && sha256sum plan-singleton.wasm > proposed.sha256
+
+FROM scratch AS singleton-digest
+COPY --from=singleton /cross/proposed.sha256 /
+
 # The source hash guards the classification, dispatch and completion
 # hooks. Count each group's expolygons before thin fills are appended.
 FROM configured AS surface-source

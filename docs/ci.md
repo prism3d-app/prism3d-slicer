@@ -110,6 +110,7 @@ timings as native measurements.
 | `prusa-surface` | Run the [locked surface comparison](../engines/prusaslicer/README.md#classified-surface-replay), including the full compiler suite and exact trailing plan checks |
 | `prusa-pattern-build` | Verify the surface pair, then propose [pattern output and planner choice observers](../engines/prusaslicer/README.md#pattern-outputs-and-planner-choices-build-only) without executing them |
 | `prusa-pattern` | Verify the [locked pattern pair](../engines/prusaslicer/README.md#pattern-replay) and compare ordered outputs independently of trial choices after the surface and plan checks |
+| `prusa-singleton-build` | Verify the uninstrumented compiler planner, then propose a [singleton index candidate](../engines/prusaslicer/README.md#singleton-index-candidate-build-only) digest without running it |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -152,6 +153,10 @@ For `prusa-pattern-build`, compare `pattern-reference` and
 checksums are prerequisites, not proposals for these new observers.
 `prusa-pattern` requires both locks and checks each complete surface
 stream as a suffix, not just the trailing plan.
+
+For `prusa-singleton-build`, compare the final `plan-singleton.wasm`
+checksum from two fresh runs at one SHA. The compiler control remains
+separately pinned; this option cannot run the candidate or update a lock.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

@@ -44,6 +44,9 @@ class PrusaSelection(unittest.TestCase):
     def test_pattern_trace_without_upstream(self) -> None:
         self.compile_and_run("wasm/pattern_test.cpp")
 
+    def test_singleton_index_and_generator_state(self) -> None:
+        self.compile_and_run("wasm/singleton_test.cpp")
+
     def compile_and_run(self, source: str) -> None:
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as directory:
