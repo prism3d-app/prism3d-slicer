@@ -15,6 +15,8 @@ from unittest.mock import call, patch
 build = import_module("engines.elegoo-slicer.print.build")
 backup = build.backup
 filters = build.filters
+abi = filters.abi
+geometry = build.geometry
 fixtures = import_module("engines.elegoo-slicer.fixtures")
 
 
@@ -243,10 +245,14 @@ class CarbonLink(unittest.TestCase):
             patch.object(subprocess, "run") as run,
             patch.object(build, "inspect_object", return_value=[]) as inspect,
             patch.object(filters, "compare") as compare,
-            patch.object(build, "digests", return_value=("new", "symbols")),
+            patch.object(
+                build,
+                "digests",
+                return_value=(build.EXPORT_CONTROL, build.EXPORT_INVENTORY),
+            ),
             redirect_stdout(io.StringIO()) as output,
         ):
-            build.main()
+            build.verify_export()
         verify.assert_called_once_with()
         run.assert_called_once_with(
             ["cmake", "--build", "build", "-j1", "--target", "export_filters"],
@@ -256,7 +262,169 @@ class CarbonLink(unittest.TestCase):
             build.EXPORT, build.GUARDED_ENTRIES, build.GUARDED_CALLS
         )
         compare.assert_called_once_with(build.ISOLATED, build.EXPORT)
-        self.assertIn("new  export.o", output.getvalue())
+        self.assertIn(build.EXPORT_CONTROL + "  export.o", output.getvalue())
+        self.assertNotIn("Proposed", output.getvalue())
+
+    def test_both_export_hashes_gate_the_geometry_target(self):
+        with (
+            patch.object(build, "verify_controls"),
+            patch.object(build, "inspect_object", return_value=[]),
+            patch.object(filters, "compare"),
+            patch.object(subprocess, "run") as run,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            for hashes in (
+                ("wrong", build.EXPORT_INVENTORY),
+                (build.EXPORT_CONTROL, "wrong"),
+            ):
+                with (
+                    patch.object(build, "digests", return_value=hashes),
+                    self.assertRaisesRegex(ValueError, "unreviewed export"),
+                ):
+                    build.main()
+        self.assertNotIn("geometry", str(run.call_args_list))
+        self.assertNotIn("Proposed", output.getvalue())
+
+    def test_geometry_uses_the_guarded_entry_points_and_measured_export_delta(self):
+        with (
+            patch.object(build, "verify_export") as verify,
+            patch.object(subprocess, "run") as run,
+            patch.object(build, "inspect_object", return_value=[]) as inspect,
+            patch.object(geometry, "compare") as compare,
+            patch.object(build, "digests", return_value=("new", "symbols")),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            compare.side_effect = ValueError("changed geometry")
+            with self.assertRaisesRegex(ValueError, "changed geometry"):
+                build.main()
+            self.assertNotIn("Proposed", output.getvalue())
+            compare.side_effect = None
+            build.main()
+        self.assertEqual(verify.call_count, 2)
+        run.assert_called_with(
+            ["cmake", "--build", "build", "-j1", "--target", "geometry"], check=True
+        )
+        inspect.assert_called_with(
+            build.GEOMETRY, build.GUARDED_ENTRIES, build.GUARDED_CALLS
+        )
+        compare.assert_called_with(build.EXPORT, build.GEOMETRY)
+        self.assertIn("new  geometry.o", output.getvalue())
+
+
+class GeometryLink(unittest.TestCase):
+    def test_only_the_named_weak_definitions_can_replace_undefined_symbols(self):
+        original = dict.fromkeys(geometry.WEAK, "U")
+        candidate = {name: kind for name, (kind, _, _) in geometry.WEAK.items()}
+        self.assertEqual(Counter(candidate.values()), {"W": 12, "V": 3})
+        self.assertEqual(
+            geometry.check_bindings(original, candidate), (set(), set(), set())
+        )
+        for name, kind in candidate.items():
+            for wrong in {"T", "W", "V", "U", "w"} - {kind}:
+                with (
+                    self.subTest(name=name, wrong=wrong),
+                    self.assertRaises(ValueError),
+                ):
+                    geometry.check_bindings(original, {**candidate, name: wrong})
+        with self.assertRaises(ValueError):
+            geometry.check_bindings(
+                {**original, "extra": "U"}, {**candidate, "extra": "W"}
+            )
+        with self.assertRaises(ValueError):
+            geometry.check_bindings({}, candidate)
+
+    def test_each_weak_function_call_and_both_vtable_relocations_are_required(self):
+        for stage, slot in (("export", 1), ("geometry", 2)):
+            refs = Counter()
+            for name, record in geometry.WEAK.items():
+                if record[0] == "W":
+                    refs["R_AARCH64_CALL26", name] = record[slot]
+                else:
+                    refs["R_AARCH64_ADR_GOT_PAGE", name] = record[slot]
+                    refs["R_AARCH64_LD64_GOT_LO12_NC", name] = record[slot]
+            geometry.check_weak_relocations(refs, stage)
+            for key in refs:
+                wrong = refs.copy()
+                wrong[key] -= 1
+                with self.subTest(stage=stage, key=key), self.assertRaises(ValueError):
+                    geometry.check_weak_relocations(wrong, stage)
+            with self.assertRaises(ValueError):
+                geometry.check_weak_relocations(
+                    refs, "geometry" if slot == 1 else "export"
+                )
+
+    def test_exact_seven_imports_but_only_nextafter_has_a_relocation(self):
+        imports = {(name, "U") for name in geometry.ADDED}
+        self.assertEqual(len(imports), 7)
+        refs = Counter({("R_AARCH64_CALL26", "nextafter"): 1})
+        geometry.check_imports(imports, refs)
+        for wrong in (
+            imports ^ {("nearbyint", "U"), ("nearbyint", "w")},
+            imports ^ {("atof", "U"), ("nearbyint", "U")},
+        ):
+            with self.assertRaisesRegex(ValueError, "imports"):
+                geometry.check_imports(wrong, refs)
+        for wrong in (
+            Counter(),
+            refs + refs,
+            refs + Counter({("R_AARCH64_ABS64", "nearbyint"): 1}),
+        ):
+            with self.assertRaisesRegex(ValueError, "relocations"):
+                geometry.check_imports(imports, wrong)
+
+    def test_vendor_arc_overload_and_call_must_survive(self):
+        required = {(filters.ARC_LENGTH, "T")}
+        calls = Counter({("R_AARCH64_CALL26", filters.ARC_LENGTH): 1})
+        geometry.check_arc(required, calls, calls)
+        for wrong in (
+            {(filters.ARC_LENGTH, "W")},
+            {(filters.ARC_LENGTH + "_overload", "T")},
+        ):
+            with self.assertRaisesRegex(ValueError, "not resolved"):
+                geometry.check_arc(wrong, calls, calls)
+        for before, after in (
+            (Counter(), calls),
+            (calls, calls + calls),
+            (calls, Counter({("R_AARCH64_ABS64", filters.ARC_LENGTH): 1})),
+        ):
+            with self.assertRaisesRegex(ValueError, "changed cooling"):
+                geometry.check_arc(required, before, after)
+
+    def test_abi_digest_preserves_type_and_raw_name(self):
+        expected = fixtures.digest(b"T C1\nT C2\nU other\n")
+        entries = [("other", "U"), ("C2", "T"), ("C1", "T")]
+        self.assertEqual(geometry.digest(entries), expected)
+        for change in (("other", "w"), ("other2", "U")):
+            self.assertNotEqual(geometry.digest([change, *entries[1:]]), expected)
+
+    def test_new_references_report_actual_relocations_not_just_net_change(self):
+        added = {("C1", "U"), ("C2", "U"), ("other", "w")}
+        refs = Counter(
+            {
+                ("R_AARCH64_CALL26", "C1"): 2,
+                ("R_AARCH64_ABS64", "C1"): 1,
+                ("R_AARCH64_CALL26", "C2"): 1,
+                ("R_AARCH64_CALL26", "C11"): 4,
+            }
+        )
+        with (
+            patch.object(
+                subprocess, "check_output", return_value="same()\nsame()\nother\n"
+            ) as demangle,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            geometry.report_new(added, refs)
+        demangle.assert_called_once_with(
+            ["c++filt"], input="C1\nC2\nother\n", text=True
+        )
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "Geometry new: same(), 3 retained relocations",
+                "Geometry new: same(), 1 retained relocations",
+                "Geometry new: other, 0 retained relocations",
+            ],
+        )
 
 
 class ExportFilters(unittest.TestCase):
@@ -281,16 +449,14 @@ class ExportFilters(unittest.TestCase):
         self.enterContext(redirect_stdout(io.StringIO()))
         with patch.object(subprocess, "check_output") as objdump:
             objdump.return_value = text
-            after = filters.references(build.EXPORT)
+            after = abi.references(build.EXPORT)
             filters.check_references(Counter(), after)
             for replacement in ("atan2", "atan.stub"):
                 objdump.return_value = text.replace(" atan\n", f" {replacement}\n")
                 with self.assertRaisesRegex(ValueError, "no retained call"):
-                    filters.check_references(
-                        Counter(), filters.references(build.EXPORT)
-                    )
+                    filters.check_references(Counter(), abi.references(build.EXPORT))
         reader = next(iter(filters.DROPPED))
-        with self.assertRaisesRegex(ValueError, "referenced reader"):
+        with self.assertRaisesRegex(ValueError, "referenced symbol"):
             filters.check_references(Counter({("R_AARCH64_ABS64", reader): 1}), after)
 
     def test_filters_must_be_retained_as_strong_text_including_abi_tagged_methods(self):
@@ -308,25 +474,25 @@ class ExportFilters(unittest.TestCase):
                 filters.require_filters(text.replace(" T " + name, " W " + name))
 
     def test_measure_both_sides_even_if_the_net_change_is_zero(self):
-        before = filters.parse("C1 U\nC2 U\nother U\noptional w\n")
-        after = filters.parse(
+        before = abi.parse("C1 U\nC2 U\nother U\noptional w\n")
+        after = abi.parse(
             "C1 T 0 18\nC2 T 0 18\nother U\noptional w\nadded U\nextra v\n"
         )
         self.assertEqual(
-            filters.delta(before, after),
+            abi.delta(before, after),
             ({("C1", "T"), ("C2", "T")}, set(), {("added", "U"), ("extra", "v")}),
         )
 
     def test_dropped_or_weakened_references_are_not_resolutions(self):
         self.assertEqual(
-            filters.delta({"writer": "U", "flag": "U"}, {"flag": "D"}),
+            abi.delta({"writer": "U", "flag": "U"}, {"flag": "D"}),
             ({("flag", "D")}, {("writer", "U")}, set()),
         )
         for changed in ({"writer": "W"}, {"writer": "w"}, {"writer": "B"}):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                filters.delta({"writer": "U"}, changed)
+                abi.delta({"writer": "U"}, changed)
         with self.assertRaisesRegex(ValueError, "duplicate"):
-            filters.parse("writer T 0 4\nwriter U\n")
+            abi.parse("writer T 0 4\nwriter U\n")
 
 
 class BackupIsolation(unittest.TestCase):

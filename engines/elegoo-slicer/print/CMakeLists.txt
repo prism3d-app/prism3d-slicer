@@ -44,7 +44,16 @@ add_library(gcode_io OBJECT EXCLUDE_FROM_ALL
     ${core}/GCode/SpiralVase.cpp ${core}/GCode/PressureEqualizer.cpp
     ${core}/GCode/AdaptivePAProcessor.cpp ${core}/GCode/AdaptivePAInterpolator.cpp
     ${core}/GCode/PchipInterpolatorHelper.cpp)
-foreach(target lifecycle guards gcode_io)
+# Use the vendor's native geometry and both in-tree clipping implementations.
+add_library(planar OBJECT EXCLUDE_FROM_ALL
+    ${core}/Point.cpp ${core}/Line.cpp ${core}/BoundingBox.cpp ${core}/MultiPoint.cpp
+    ${core}/Polygon.cpp ${core}/Polyline.cpp ${core}/ExPolygon.cpp
+    ${core}/Geometry.cpp ${core}/Geometry/ConvexHull.cpp ${core}/Geometry/Circle.cpp
+    ${core}/Circle.cpp ${core}/ArcFitter.cpp
+    ${core}/ClipperUtils.cpp ${core}/clipper.cpp ${deps}/clipper/clipper_z.cpp
+    ${core}/Clipper2Utils.cpp ${deps}/clipper2/Clipper2Lib/src/clipper.engine.cpp
+    ${deps}/clipper2/Clipper2Lib/src/clipper.offset.cpp)
+foreach(target lifecycle guards gcode_io planar)
     target_compile_definitions(${target} PRIVATE BOOST_ALL_DYN_LINK NDEBUG BBL_RELEASE_TO_PUBLIC=1
         USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -fsigned-char -ffp-contract=off)
@@ -68,3 +77,9 @@ add_custom_target(export_filters
     COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o export.o
         $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards> $<TARGET_OBJECTS:gcode_io>
     DEPENDS lifecycle guards gcode_io COMMAND_EXPAND_LISTS VERBATIM)
+
+add_custom_target(geometry
+    COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o geometry.o
+        $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards> $<TARGET_OBJECTS:gcode_io>
+        $<TARGET_OBJECTS:planar>
+    DEPENDS lifecycle guards gcode_io planar COMMAND_EXPAND_LISTS VERBATIM)
