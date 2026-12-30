@@ -65,16 +65,21 @@ function area(ring) {
   return twice / 2;
 }
 
+function readRing(words, offset) {
+  const count = words[offset];
+  const end = offset + 1 + 2 * count;
+  if (!Number.isInteger(count) || count < 3 || count > 12 || end > words.length)
+    throw Error("invalid ring length");
+  return words.slice(offset + 1, end);
+}
+
 export function processLayers(words, printZ) {
   if (printZ.length !== 15 || words.length > 375) throw Error("layer limits");
   const layers = [], markers = [];
   let offset = 0, previous = 0;
   for (const zNm of printZ) {
-    const count = words[offset++];
-    if (!Number.isInteger(count) || count < 3 || count > 12 || offset + 2 * count > words.length)
-      throw Error("invalid ring length");
-    const ring = words.slice(offset, offset + 2 * count);
-    offset += 2 * count;
+    const ring = readRing(words, offset);
+    offset += 1 + ring.length;
     layers.push({ zNm, areaNm2: area(ring) });
     markers.push(`;LAYER_CHANGE\n;Z:${zNm / nm}\n;HEIGHT:${(zNm - previous) / nm}\n`);
     previous = zNm;

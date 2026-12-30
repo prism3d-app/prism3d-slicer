@@ -11,6 +11,13 @@ function checkImports(module, wasi) {
   }
 }
 
+function slice(api, mesh) {
+  new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
+  const n = api.slice(mesh.length);
+  if (n < 0 || n > 375) throw Error("invalid contour count");
+  return Array.from(new Int32Array(api.memory.buffer, api.output(), n));
+}
+
 self.onmessage = async ({ data: { input, pin } }) => {
   try {
     const bytes = await (await fetch("/mesh.wasm")).arrayBuffer();
@@ -49,10 +56,7 @@ self.onmessage = async ({ data: { input, pin } }) => {
     const plate = Array.isArray(input) ? null : await preparePlate(input);
     const mesh = plate ? plate.input : input;
     if (mesh.length !== 75) return postMessage("input");
-    new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
-    const n = api.slice(mesh.length);
-    if (n < 0 || n > 375) throw Error("invalid contour count");
-    const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
+    const words = slice(api, mesh);
     const result = plate ? { mesh, ...processLayers(words, plate.printZ) } : {};
     postMessage({ words, diagnostic, ...result });
   } catch (error) {
