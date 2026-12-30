@@ -17,6 +17,7 @@ const commands = {
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
   "bambu-core": "engines/bambu-studio/run.sh --core",
+  "bambu-observer": "engines/bambu-studio/run.sh --observer",
   "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
@@ -114,9 +115,11 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
 test("Bambu core stays independent of release translation and propagates failures", () => {
   const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
   expect(qemu.if).toContain("inputs.experiment == 'bambu'");
-  expect(qemu.if).not.toContain("bambu-core");
-  expect(replay(["bambu-core"], short, 17).exitCode).toBe(17);
-  expect(replay(["bambu-core", "--compare"], short).exitCode).toBe(2);
+  for (const mode of ["bambu-core", "bambu-observer"]) {
+    expect(qemu.if).not.toContain(mode);
+    expect(replay([mode], short, 17).exitCode).toBe(17);
+    expect(replay([mode, "--compare"], short).exitCode).toBe(2);
+  }
 });
 
 test("Snapmaker wall replay requires release translation and propagates comparison failure", () => {

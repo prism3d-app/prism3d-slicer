@@ -2,8 +2,8 @@
 # Opt-in local experiment. The ARM64 core alone never needs the AppImage.
 set -eu
 case "$#:${1:-}" in
-    0:|1:--core|1:--compare) ;;
-    *) echo "usage: sh $0 [--core|--compare]" >&2; exit 2 ;;
+    0:|1:--core|1:--observer|1:--compare) ;;
+    *) echo "usage: sh $0 [--core|--observer|--compare]" >&2; exit 2 ;;
 esac
 dir=engines/bambu-studio
 stage=$(mktemp -d)
@@ -36,7 +36,7 @@ acquire source.tgz https://codeload.github.com/bambulab/BambuStudio/tar.gz/7aff2
 if test "$#" -gt 0; then
     mkdir "$stage/core"
     cp "$dir"/core/*.cpp "$dir"/core/CMakeLists.txt "$dir"/core/*.py \
-        "$dir"/core/observer.hpp "$dir"/core/observer.cmake "$stage/core/"
+        "$dir"/core/observer.* "$stage/core/"
     cp "$dir/evidence.py" "$stage/"
     docker buildx build --platform linux/arm64 --load --iidfile "$stage/core.id" \
         -t "$tag-core" -f "$dir/core/Dockerfile" "$stage"
@@ -46,7 +46,7 @@ if test "$#" -gt 0; then
         --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777 \
         "$(cat "$stage/core.id")" timeout -k 2 1200 sh -s -- "$1" \
         < "$dir/core/build.sh" > "$stage/factory.json"
-    if test "$1" = --core; then exit 0; fi
+    if test "$1" != --compare; then exit 0; fi
 fi
 
 acquire b.AppImage https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage

@@ -2,7 +2,7 @@
 # Only in the offline ARM64 container. Reserve stdout for the pinned evidence.
 set -eu
 case "${1:-}" in
-    --core|--compare) ;;
+    --core|--observer|--compare) ;;
     *) exit 2 ;;
 esac
 cmake -GNinja -S /core -B build >&2
@@ -57,11 +57,17 @@ EOF
 )
 
 # Reuse the verified build tree only after the three original launches.
-# The proposal is never executed and cannot become a factory handoff.
-if [ "$1" = --core ]; then
+# The proposal path cannot execute the observer. Only the separate
+# diagnostic uses the reviewed lock, not the digest printed by --core.
+if [ "$1" != --compare ]; then
     cmake -S /core -B build -DBAMBU_OBSERVER=ON >&2
     cmake --build build -j1 --target observer >&2
     echo "$factory_pin" | sha256sum -c - >&2
-    echo 'Proposed Bambu source observer SHA-256 (build only, not reviewed):' >&2
-    sha256sum build/observer >&2
+    if [ "$1" = --core ]; then
+        echo 'Proposed Bambu source observer SHA-256 (build only, not reviewed):' >&2
+        sha256sum build/observer >&2
+    else
+        ulimit -f 16384
+        python3 -B /core/control.py >&2
+    fi
 fi

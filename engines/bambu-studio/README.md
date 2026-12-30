@@ -26,12 +26,13 @@ bun test engines/bambu-studio/repeat.test.ts
 python3 -B -m unittest discover -s tools/ci/tests -p 'bambu*_test.py'
 sh engines/bambu-studio/run.sh            # original amd64 controls
 sh engines/bambu-studio/run.sh --core     # native ARM64, no AppImage
+sh engines/bambu-studio/run.sh --observer # locked ARM64 source controls only
 sh engines/bambu-studio/run.sh --compare  # core, controls and factory-fed release
 ```
 
 Choose one `run.sh` command. Each downloads pinned public inputs. To reuse
 those downloads set `BAMBU_INPUTS` to a directory containing `source.tgz`
-and, except for `--core`, `b.AppImage`. Both paths verify the same pinned
+and, except for `--core` and `--observer`, `b.AppImage`. Both paths verify the same pinned
 bytes inside the build before extracting them. The release
 requires the pinned artifacts in the [recipe](Dockerfile), including the
 signed Ubuntu snapshot and GCC 14.3.0. Each scenario gets a fresh offline
@@ -47,8 +48,10 @@ The [source repeatability check](core/README.md#source-repeatability)
 runs three fresh headless processes before any CLI comparison.
 `--core` (manual replay `bambu-core`) then builds a separate
 [route and cooling observer](core/README.md#observer-digest-proposal)
-for digest review only, without executing it. A successful series
-does not clear a release refusal.
+for digest review only, without executing it. `--observer` (manual replay
+`bambu-observer`) requires the reviewed digest before the separate
+[controlled source comparison](core/README.md#controlled-source-comparison).
+Neither series clears a release refusal.
 
 ### Release pair repeatability
 
