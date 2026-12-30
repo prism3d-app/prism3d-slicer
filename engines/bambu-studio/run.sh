@@ -35,7 +35,8 @@ acquire() {
 acquire source.tgz https://codeload.github.com/bambulab/BambuStudio/tar.gz/7aff212e8ab491fb29065973e65de5e5fe0918b8
 if test "$#" -gt 0; then
     mkdir "$stage/core"
-    cp "$dir"/core/*.cpp "$dir"/core/CMakeLists.txt "$dir"/core/*.py "$stage/core/"
+    cp "$dir"/core/*.cpp "$dir"/core/CMakeLists.txt "$dir"/core/*.py \
+        "$dir"/core/observer.hpp "$dir"/core/observer.cmake "$stage/core/"
     cp "$dir/evidence.py" "$stage/"
     docker buildx build --platform linux/arm64 --load --iidfile "$stage/core.id" \
         -t "$tag-core" -f "$dir/core/Dockerfile" "$stage"
@@ -43,7 +44,7 @@ if test "$#" -gt 0; then
         --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
         --cpus 1 --memory 3200m --memory-swap 3200m --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777 \
-        "$(cat "$stage/core.id")" timeout -k 2 1200 sh -s \
+        "$(cat "$stage/core.id")" timeout -k 2 1200 sh -s -- "$1" \
         < "$dir/core/build.sh" > "$stage/factory.json"
     if test "$1" = --core; then exit 0; fi
 fi

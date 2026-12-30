@@ -130,6 +130,50 @@ The member checks detect **between-launch** drift, not a reviewed golden
 archive. Matching them would not establish byte-identical ZIPs, correct
 physical coordinates, release parity or qualification.
 
+### Observer digest proposal
+
+[Job 163322776892](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52767278864/job/163322776892)
+at `86898f9` reproduced the writer-seeded source pair in three processes.
+Ordered commands (`4da74928…`), whole G-code (`5ce85d84…`), project
+settings (`b09821a2…`) and compared members (`a2f59cb8…`) agreed.
+Raw ZIP digests did not. This establishes a repeatable control for that
+run, not a deterministic manufacturer release.
+
+To collect the next build identity, run `bambu-core` twice on fresh ARM64
+runners at the **same commit**. Only after the original pinned build,
+transition controls and all three source launches pass does `--core`
+reconfigure the temporary build tree for a second ELF. It prints a
+**proposed**, not trusted, SHA-256 for `build/observer` on stderr and
+rechecks `build/factory`. Neither the observer nor a generated lock leaves
+the sandbox. Compare both digests before proposing a reviewed pin.
+`--compare` and the release-only run do not build this observer.
+
+The [observer patch](observer.cmake) operates on generated copies of two
+pinned units. It uses the same toolchain and link inputs, replacing the
+two instrumented objects for the second link. Its [hooks](observer.hpp)
+are designed to answer whether changing **only** the initial X also
+changes downstream timing or the entire command stream:
+
+- At [the position reader call][travel], record writer X, seed X and
+  parsed XY. Fixed controls are `writer` (unchanged), `zero` and
+  `centers` (128 for even changes, 146 for odd). No raw coordinate
+  input or uninitialized read. Record the returned path on the original
+  object-space integer grid plus the origin, before travel serialization.
+- At the [timed cooldown][drop], capture the free window, requested
+  heating time, nominal and adjusted insertion IDs, actual lower and
+  selected move IDs and times, cooling duration, rate, temperatures and
+  floor. These are source processor IDs **before** insertion, not final
+  command or extrusion ordinals. This hook does not cover heating-only
+  or final idle shutdown.
+
+This proposal **does not run the observer** or measure those quantities.
+A future pinned experiment must reproduce the source control first,
+retain complete command digests and separate the synthetic inputs from
+both official observations. A route match alone cannot explain residual
+commands, establish a physical head position or clear a release refusal.
+Remove the diagnostic once upstream defines the missing axis and the
+source timing and command differences are accounted for.
+
 ### Print and export
 
 The [source reader](verify.py) and [release reader](../evidence.py) check

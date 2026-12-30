@@ -150,3 +150,8 @@ target_link_options(factory PRIVATE -fuse-ld=/usr/bin/ld.lld-14 -Wl,--gc-section
 target_link_libraries(factory PRIVATE boost_log boost_log_setup boost_thread boost_filesystem
     boost_regex boost_locale boost_nowide boost_iostreams tbb tbbmalloc crypto qhull noise
     miniz glu-libtess gmp mpfr nlopt expat jpeg png z)
+
+if(BAMBU_OBSERVER)
+    include(observer.cmake)
+    set_target_properties(factory PROPERTIES OUTPUT_NAME observer)
+endif()

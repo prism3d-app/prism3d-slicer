@@ -45,7 +45,9 @@ export or timeout fails the replay.
 
 The [source repeatability check](core/README.md#source-repeatability)
 runs three fresh headless processes before any CLI comparison.
-`--core` (manual replay `bambu-core`) stops there; a successful series
+`--core` (manual replay `bambu-core`) then builds a separate
+[route and cooling observer](core/README.md#observer-digest-proposal)
+for digest review only, without executing it. A successful series
 does not clear a release refusal.
 
 ### Release pair repeatability
