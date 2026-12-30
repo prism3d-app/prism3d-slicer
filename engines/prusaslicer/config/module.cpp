@@ -112,17 +112,31 @@ void apply_settings(Reader &in, DynamicPrintConfig &config)
 
 bool matches(const DynamicPrintConfig &config, unsigned selection)
 {
-    const auto &row = stock.at(selection / 2);
     const auto &filaments = config.option_throw<const ConfigOptionStrings>("filament_settings_id")->values;
     const auto &nozzles = config.option_throw<const ConfigOptionFloats>("nozzle_diameter")->values;
-    return config.option_throw("printer_technology")->getInt() == ptFFF &&
-           config.option_throw<const ConfigOptionString>("printer_model")->value == row.model &&
-           config.option_throw<const ConfigOptionString>("printer_settings_id")->value == row.printer &&
-           config.option_throw<const ConfigOptionString>("print_settings_id")->value == row.process &&
-           filaments.size() == 1 && filaments.front() == row.filament &&
-           nozzles.size() == 1 && nozzles.front() == 0.4 &&
+    if (filaments.size() != 1 || nozzles.size() != 1 || nozzles.front() != 0.4)
+        return false;
+    const prism3d::prusa::Presets resolved{
+        config.option_throw<const ConfigOptionString>("printer_model")->value,
+        config.option_throw<const ConfigOptionString>("printer_settings_id")->value,
+        config.option_throw<const ConfigOptionString>("print_settings_id")->value,
+        filaments.front()
+    };
+    return resolved == stock.at(selection / 2) &&
+           config.option_throw("printer_technology")->getInt() == ptFFF &&
            config.option_throw<const ConfigOptionStrings>("post_process")->values.empty() &&
            config.option_throw<const ConfigOptionBool>("binary_gcode")->value == bool(selection % 2);
+}
+
+bool configure(DynamicPrintConfig &config, unsigned selection, size_t size)
+{
+    Reader in({buffer, size});
+    apply_settings(in, config);
+    std::memset(buffer, 0, size);
+    if (!matches(config, selection))
+        return false;
+    config.normalize_fdm();
+    return config.validate().empty();
 }
 
 void observe(Record &out, const DynamicPrintConfig &config)
@@ -152,13 +166,7 @@ int exercise(unsigned selection, size_t size, size_t limit)
         return -1;
     try {
         DynamicPrintConfig config;
-        Reader in({buffer, size});
-        apply_settings(in, config);
-        std::memset(buffer, 0, size);
-        if (!matches(config, selection))
-            return -1;
-        config.normalize_fdm();
-        if (!config.validate().empty())
+        if (!configure(config, selection, size))
             return -1;
         Record observed;
         observe(observed, config);
