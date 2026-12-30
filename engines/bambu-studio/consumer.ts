@@ -94,11 +94,17 @@ function input(job: Extract<PreparedRequest, { op: "slice" }>) {
   return [`${job.plate.id} ${rows.length}`, ...rows].join("\n");
 }
 
-async function exercise(image: string) {
+async function exercise(image: string, variant: string) {
+  assert.ok(["reference", "comparison", "factory"].includes(variant));
   const pins = sandbox(image, ["cat", "/in/profiles.json"]);
-  assert.equal(sha(pins), "acee5bccfa8d821678008dab3b707967ae9bc538321b39e8e7a138eaf8ed6561");
+  assert.equal(sha(pins), variant === "factory"
+    ? "3cf99a77a451519ce08e77f9adf84ed9062aeae386cf03c701c2765667ba06a2"
+    : "acee5bccfa8d821678008dab3b707967ae9bc538321b39e8e7a138eaf8ed6561");
   const metadata: Metadata = JSON.parse(pins.toString());
-  const adapter = sha(sandbox(image, ["sha256sum", "/binding", "/release.py", "/evidence.py", "/presets.py"]));
+  const comparison = variant !== "reference";
+  const files = ["/binding", "/release.py", "/evidence.py", "/presets.py"];
+  if (comparison) files.push("/compare.py", "/factory.json");
+  const adapter = sha(sandbox(image, ["sha256sum", ...files]));
   for (const mode of ["single", "pair", "retarget"] as const) {
     const job = await prepare(mode, target(image, mode, metadata, adapter));
     const reply = sandbox(image, ["/binding"], input(job));
@@ -110,10 +116,14 @@ async function exercise(image: string) {
     assert.ok(archive.length <= job.maxOutputBytes);
     assert.equal(evidence.model, "N10");
     assert.ok(evidence.diagnostics.includes("invalid-T65535"));
+    if (comparison) {
+      assert.equal(evidence.settings.variant, variant);
+      if (mode === "retarget") assert.equal(evidence.sourceSettings.variant, variant);
+    }
     const output = { bytes: archive.length, sha256: sha(archive) };
     // The archive stays in memory. The test emits only evidence and an identity.
     console.log(JSON.stringify({ mode, decision: "blocked", evidence, result: { recipe: job.recipe, output } }));
   }
 }
 
-await exercise(process.argv[2]!);
+await exercise(process.argv[2]!, process.argv[3] ?? "reference");

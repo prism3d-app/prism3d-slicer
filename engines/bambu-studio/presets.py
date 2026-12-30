@@ -18,6 +18,10 @@ def digest(data):
 def validate_leaf(preset, machine_name):
     if preset["instantiation"] != "true" or preset["from"] != "system":
         raise ValueError("Not a system leaf")
+    validate_options(preset, machine_name)
+
+
+def validate_options(preset, machine_name):
     if (
         preset["type"] != "machine"
         and machine_name not in preset["compatible_printers"]

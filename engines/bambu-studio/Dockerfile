@@ -7,7 +7,7 @@ RUN --network=none g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
     -static-libstdc++ -static-libgcc binding.cpp -o /binding
 
 # Same signed Ubuntu snapshot as the Centauri reference. No plugin installation or AppRun.
-FROM ubuntu@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+FROM ubuntu@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a AS reference
 ADD --checksum=sha256:641de77d8f142cfd62a1a6f964ba67b20754d3337c480efb529d086075a06c9a https://snapshot.ubuntu.com/ubuntu/20261220T000000Z/pool/main/c/ca-certificates/ca-certificates_20240203_all.deb /ca.deb
 RUN dpkg-deb -x /ca.deb /certs && \
     cat /certs/usr/share/ca-certificates/mozilla/*.crt > /etc/ssl-certs.crt && \
@@ -33,6 +33,9 @@ RUN --network=none --mount=type=bind,source=source.tgz,target=/input \
     python3 -I /presets.py /source/resources /in && \
     echo '6e3b324def45b6c13e01ab6b914b8e5b36b757873f525b45fee8976d1dd477a4  /in/selected.sha256' | sha256sum -c - && \
     cd /app/resources && sha256sum -c /in/selected.sha256 && \
+    find profiles/BBL profiles/BBL.json flush info -type f \( -name '*.json' -o -name '*.txt' \) -print0 \
+        | LC_ALL=C sort -z | xargs -0 sha256sum > /in/catalog.sha256 && \
+    echo '391a7a5ab368d6cbc67da7e682b9ee128149866240d4511cb275530536cdacd5  /in/catalog.sha256' | sha256sum -c - && \
     mkdir profiles/BBL/machine_full profiles/BBL/process_full && \
     cp 'profiles/BBL/machine/Bambu Lab H3C.json' 'profiles/BBL/machine/Bambu Lab P1S.json' profiles/BBL/machine_full/ && \
     cp /in/P1S/machine.json 'profiles/BBL/machine_full/Bambu Lab P1S 0.4 nozzle.json' && \
@@ -47,3 +50,16 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
 COPY --from=binding /binding /
 COPY release.py evidence.py /
 WORKDIR /tmp
+
+# Reuse the verified release unchanged; compare both input sets independently.
+FROM reference AS comparison
+COPY factory.json core/compare.py /
+RUN --network=none echo '160d3e2ae89c756653c87d3174fea775e68db432419b6b1a68aba9b6873579da  /factory.json' | sha256sum -c -
+
+FROM comparison AS factory
+USER root
+RUN --network=none python3 -B /compare.py && \
+    cp /in/P1S/machine.json '/app/resources/profiles/BBL/machine_full/Bambu Lab P1S 0.4 nozzle.json' && \
+    cp /in/P1S/process.json '/app/resources/profiles/BBL/process_full/0.20mm Standard @BBL X1C.json' && \
+    sha256sum /in/profiles.json
+USER 65534:65534
