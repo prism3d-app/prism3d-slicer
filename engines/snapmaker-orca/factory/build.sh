@@ -2,6 +2,13 @@
 # Inside the offline ARM64 container only. Keep stdout for comparison data.
 set -eu
 target=${1:-factory}
+project=/bin/project
+project_sha=fb00d1b5700ef73807d07ccee5bbe9dfb6606ad6e973370c1b7af13da73321bc
+if test "$target" = walls; then
+    target=project
+    project=/bin/observer
+    project_sha=$(awk '$2 == "observer" {print $1}' /walls.sha256)
+fi
 case "$target" in
     factory)
         elf=9da38bf75acbdb7893fd4fa3093806d797a9990752e41def937f6a3f114e0595
@@ -65,7 +72,7 @@ for kind, data in presets.items():
     (
         cd project
         sed '2,4c\[warning] no filament colors found in projects' ../expected > expected
-        probe /bin/project fb00d1b5700ef73807d07ccee5bbe9dfb6606ad6e973370c1b7af13da73321bc
+        probe "$project" "$project_sha"
         mv /tmp/original.gcode /tmp/moved.gcode .
     )
     mv control/*.gcode .
@@ -85,6 +92,8 @@ if sys.argv[1] == "project":
         name + suffix for name in ("original", "moved")
         for suffix in (".json", ".applied.json", ".gcode", ".contours.json")
     ]
+    if sys.argv[2] == "/bin/observer":
+        outputs.extend(["original.walls.json", "moved.walls.json"])
     bundle["project"] = {k: Path("project", k).read_bytes().decode() for k in outputs}
 print(json.dumps(bundle))
-' "$target"
+' "$target" "$project"
