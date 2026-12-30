@@ -28,6 +28,27 @@ async fn read(output: &ResultDirectory, name: &str, limit: u64) -> String {
     text
 }
 
+// Only fixed test arguments, never a caller-supplied option or file.
+fn support_options(args: &mut Vec<OsString>, fixture: Option<&str>) {
+    if matches!(fixture, Some("tree" | "supported" | "dual")) {
+        args.push("--enable-support".into());
+    }
+    if matches!(fixture, Some("supported" | "dual")) {
+        args.extend(["--support-type", "normal(auto)"].map(OsString::from));
+    }
+    if fixture == Some("dual") {
+        args.extend(
+            [
+                "--support-filament",
+                "2",
+                "--support-interface-filament",
+                "2",
+            ]
+            .map(OsString::from),
+        );
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     // Admission checks the complete read-only installation before any execution.
@@ -86,23 +107,7 @@ async fn main() {
         ]
         .map(OsString::from),
     );
-    if matches!(fixture.as_deref(), Some("tree" | "supported" | "dual")) {
-        args.push("--enable-support".into());
-    }
-    if dual || fixture.as_deref() == Some("supported") {
-        args.extend(["--support-type", "normal(auto)"].map(OsString::from));
-    }
-    if dual {
-        args.extend(
-            [
-                "--support-filament",
-                "2",
-                "--support-interface-filament",
-                "2",
-            ]
-            .map(OsString::from),
-        );
-    }
+    support_options(&mut args, fixture.as_deref());
     if slice {
         args.extend(["--slice", "1"].map(OsString::from));
     }

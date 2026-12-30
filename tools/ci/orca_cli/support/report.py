@@ -38,7 +38,7 @@ CANTILEVER = (
 )
 
 
-def check_receipt(name: str, receipt: dict) -> None:
+def checked_plate(receipt: dict) -> dict:
     (plate,) = receipt["sliced_plates"]
     ids = (
         receipt["return_code"],
@@ -50,6 +50,11 @@ def check_receipt(name: str, receipt: dict) -> None:
         raise ValueError("unexpected CLI slice or fixture")
     if receipt["strict_mode"] is not False or receipt["error_string"] != "Success.":
         raise ValueError("expected successful non-strict slice")
+    return plate
+
+
+def check_receipt(name: str, receipt: dict) -> None:
+    plate = checked_plate(receipt)
     expected = []
     message = ""
     if name == "unsupported":
@@ -75,9 +80,19 @@ def verified_release(name: str, cli: dict) -> list[str]:
     return lines
 
 
+def check_layer(name: str, layer: u1.Layer, index: int, count: int) -> None:
+    # With a tower the layers synchronize and each change adds another E reset.
+    stats = f"SET_PRINT_STATS_INFO TOTAL_LAYER={count} CURRENT_LAYER={index}"
+    resets = 2 if name == "dual" and index <= 10 else 1
+    commands = layer.texts()
+    if commands.count(stats) != 1 or commands.count("G92 E0") != resets:
+        raise ValueError(f"unexpected stats or reset on layer {index}")
+    if not layer.height or not any(move.deposits() for move in layer.moves):
+        raise ValueError(f"missing height or deposition on layer {index}")
+
+
 def plan(name: str, lines: list[str]) -> u1.Plan:
-    # Normal supports add independent Zs. With a tower the layers synchronize
-    # and each change adds another E reset. Neither is the stock box grammar.
+    # Normal supports add independent Zs. Keep the stock box grammar separate.
     parsed = u1.Plan([], [], [], u1.effective_config(lines))
     u1.read_commands(parsed, lines)
     count = 19 if name == "supported" else 15
@@ -85,14 +100,8 @@ def plan(name: str, lines: list[str]) -> u1.Plan:
         raise ValueError("unexpected ledge layer count")
     feed = Decimal(0)
     for index, layer in enumerate(parsed.layers, 1):
-        stats = f"SET_PRINT_STATS_INFO TOTAL_LAYER={count} CURRENT_LAYER={index}"
-        resets = 2 if name == "dual" and index <= 10 else 1
-        commands = layer.texts()
-        if commands.count(stats) != 1 or commands.count("G92 E0") != resets:
-            raise ValueError(f"unexpected stats or reset on layer {index}")
         feed = layer.read_moves(feed)
-        if not layer.height or not any(move.deposits() for move in layer.moves):
-            raise ValueError(f"missing height or deposition on layer {index}")
+        check_layer(name, layer, index, count)
     return parsed
 
 
