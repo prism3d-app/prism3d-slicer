@@ -154,6 +154,18 @@ replay() {
 
 # Independent cgroup peaks. Collect other combinations even on failure.
 status=0
+if [ "$suite" = --paths ]; then
+    browser=chromium
+    for target in $targets; do
+        replay default > "$temp/$target.jsonl" || status=1
+        cat "$temp/$target.jsonl"
+    done
+    # A failed Docker command must never be masked by successful log parsing.
+    [ "$status" = 0 ] || exit "$status"
+    node qualification/resources/paths/compare.mjs "$temp/history.jsonl" "$temp/paths.jsonl"
+    exit 0
+fi
+
 arms=default
 if [ "$suite" = --full ]; then arms="off on"; fi
 for target in $targets; do

@@ -93,6 +93,7 @@ timings as native measurements.
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
 | `orca-paths-build` | Build the [Arachne junction-view diagnostic](../qualification/resources/paths/README.md) from the checked compact history worker; print two proposed digests without executing the candidate |
+| `orca-paths` | Verify both locked workers, then [compare path times](../qualification/resources/paths/README.md#browser-experiment) on complete native-checked nine-knurl jobs with refusal and recovery controls |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
 | `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
