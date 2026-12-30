@@ -43,7 +43,7 @@ ENV LC_ALL=C HOME=/tmp CC=clang-14 CXX=clang++-14
 WORKDIR /tmp
 
 FROM print_deps AS pipeline
-COPY build.sh /probe/
+COPY build.sh diagnostics.py /probe/
 
 FROM print_deps AS compiled
 # Cache the unmodified, serial #89 build separately from the CLI experiment.
@@ -70,10 +70,10 @@ COPY --from=compiled /tmp/control /bin/pipeline
 COPY --from=compiled /tmp/build/pipeline /bin/project
 COPY capture.py factory.py /usr/lib/python3/dist-packages/qualification/snapmaker/
 COPY pins.json /
-COPY build.sh /probe/
+COPY build.sh diagnostics.py /probe/
 
 FROM vendor AS factory
-COPY CMakeLists.txt probe.cpp build.sh /probe/
+COPY CMakeLists.txt probe.cpp build.sh diagnostics.py /probe/
 USER 65534:65534
 ENV LC_ALL=C HOME=/tmp
 WORKDIR /tmp

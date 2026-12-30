@@ -34,6 +34,15 @@ export-only exclusion control all still run. The sixth CLI invocation
 slices the translated STL with the same system presets. No arrangement,
 orientation, repair override or substitution.
 
+The [first hosted ARM64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52672736067)
+stopped on a oneTBB scheduler notice before the first source processor
+result. On four available CPUs the library reported a limit of three
+workers for a request of five. The [source transcript check](../factory/diagnostics.py)
+accepts that exact notice and blank line once at that position on a
+four-CPU host. It stays visible on stderr. Other messages, including both
+`1000C001` records, are still compared in order. This exception does not
+apply to the release CLI, G-code or browser.
+
 ## CLI project replay
 
 `--project` retains `--pipeline` below, including its pinned ELF and

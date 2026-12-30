@@ -37,7 +37,7 @@ cp qualification/snapmaker/capture.py qualification/snapmaker/factory.py \
 docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f "$engine/Dockerfile" "$stage"
 input=/dev/null
 if test "$module" != capture; then
-    cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$stage/"
+    cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$engine/factory/diagnostics.py" "$stage/"
     if test "$module" = factory; then
         cp "$engine/factory/CMakeLists.txt" "$stage/"
     else
