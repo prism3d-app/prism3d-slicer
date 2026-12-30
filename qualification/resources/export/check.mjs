@@ -7,10 +7,14 @@ export const compactLimits = { ...fullLimits, heapLimit: 2560 * 1024 ** 2 };
 const historyLimits = { ...fullLimits, heapLimit: 2047 * 1024 ** 2 };
 const plate = { outputLimit: 149_463_694, scratchLimit: 299_117_005, wallLimit: 12_591, reuse: true };
 
+function smallRecords(target) {
+  return target === "history" || target === "paths";
+}
+
 export function exportLimits(target) {
+  if (smallRecords(target)) return historyLimits;
   switch (target) {
     case "trace": return fullLimits;
-    case "history": return historyLimits;
     case "history-control":
     case "compact": return compactLimits;
     default: throw new Error("Unknown export worker");
@@ -18,9 +22,9 @@ export function exportLimits(target) {
 }
 
 export function checkStorage({ moves, heapBytes }, target) {
-  assert.equal(moves.stride, target === "history" ? 72 : 96);
+  assert.equal(moves.stride, smallRecords(target) ? 72 : 96);
   assert.equal(moves.count, 15_003_316);
-  if (target === "history" || target === "history-control") {
+  if (smallRecords(target) || target === "history-control") {
     assert.equal(moves.heapMax, exportLimits(target).heapLimit);
     assert.equal(moves.timingCrc, 668_586_106, "Move timings differ from the 96-byte control");
   }
@@ -36,7 +40,7 @@ export function checkStorage({ moves, heapBytes }, target) {
 
 export function checkEdge({ outcome, evidence }, target = "compact") {
   const { acceptedBytes, blockBytes, scratchBytes, refusedGrowth } = evidence;
-  if (target === "history") {
+  if (smallRecords(target)) {
     assert.equal(blockBytes, 11_155);
     if (outcome === "scratch-limit") assert.equal(refusedGrowth, blockBytes);
   }
@@ -71,7 +75,7 @@ export async function exportJobs(job, target) {
   } finally {
     await recover(job, plate);
   }
-  if (target === "compact" || target === "history") await checkBoundaries(job, target);
+  if (target === "compact" || smallRecords(target)) await checkBoundaries(job, target);
   return result;
 }
 

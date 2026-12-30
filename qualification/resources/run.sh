@@ -15,8 +15,17 @@ case "$#:${1-}" in
     1:--full) targets=full; pins=full; guard=18m; memory=5g ;;
     1:--export) targets="trace compact"; pins="export"; guard=48m; memory=5g ;;
     1:--history) targets="history-control history"; pins=history; guard=48m; memory=5g ;;
-    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full|--export|--history]" >&2; exit 2 ;;
+    1:--paths-build) targets=paths; pins=history ;;
+    1:--paths)
+        targets="history paths"; pins=history; guard=48m; memory=5g
+        if [ ! -s qualification/resources/paths/paths.sha256 ]; then
+            echo 'Missing reviewed paths.sha256; --paths-build only proposes digests.' >&2
+            exit 1
+        fi
+        ;;
+    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full|--export|--history|--paths-build|--paths]" >&2; exit 2 ;;
 esac
+suite=${1-}
 
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 case "$(docker info --format '{{.Architecture}}')" in
@@ -35,16 +44,22 @@ mkdir "$temp/proof/full"
 cp qualification/resources/full/check.mjs "$temp/proof/full/"
 mkdir "$temp/proof/export"
 cp qualification/resources/export/check.mjs "$temp/proof/export/"
-curl -fsSL https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz -o "$temp/driver.tgz"
-sha=94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102
-(cd "$temp" && echo "$sha  driver.tgz" | shasum -a 512 -c - >&2)
-tar -xzf "$temp/driver.tgz" --strip-components=1 -C "$temp/proof/driver"
+if [ "$suite" != --paths-build ]; then
+    curl -fsSL https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz -o "$temp/driver.tgz"
+    sha=94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102
+    (cd "$temp" && echo "$sha  driver.tgz" | shasum -a 512 -c - >&2)
+    tar -xzf "$temp/driver.tgz" --strip-components=1 -C "$temp/proof/driver"
+fi
 
 build_probe() {
     stage=$1
     shift
     if [ "$pins" = history ] && [ "$stage" != long-oracle ]; then
         set -- "$@" --build-context records=qualification/resources/history
+    fi
+    if [ "$stage" = paths ]; then
+        cat qualification/resources/paths/Dockerfile >> "$temp/Dockerfile"
+        set -- "$@" --build-context junctions=qualification/resources/paths
     fi
     # Preserve failing RUN output (including builder errors) off the JSONL stream.
     docker buildx build --progress=plain --platform linux/arm64 --target "$stage" \
@@ -64,17 +79,19 @@ case "$pins" in
     full|export|history) oracle=long-oracle; meshes=--full ;;
 esac
 if [ -n "$oracle" ]; then
-    mkdir "$temp/meshes"
-    node qualification/resources/reuse/fixtures.mjs "$temp/meshes" "$meshes"
     cat qualification/resources/reuse/Dockerfile >> "$temp/Dockerfile"
     if [ "$oracle" = long-oracle ]; then
         cat qualification/resources/full/Dockerfile >> "$temp/Dockerfile"
     fi
-    build_probe "$oracle" --build-context experiment=qualification/resources/reuse \
-        --build-context long=qualification/resources/full \
-        --build-context meshes="$temp/meshes"
-    if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
-    python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
+    if [ "$suite" != --paths-build ]; then
+        mkdir "$temp/meshes"
+        node qualification/resources/reuse/fixtures.mjs "$temp/meshes" "$meshes"
+        build_probe "$oracle" --build-context experiment=qualification/resources/reuse \
+            --build-context long=qualification/resources/full \
+            --build-context meshes="$temp/meshes"
+        if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
+        python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
+    fi
     if [ "$pins" = export ] || [ "$pins" = history ]; then
         cat qualification/resources/export/Dockerfile >> "$temp/Dockerfile"
     fi
@@ -94,6 +111,19 @@ for target in $targets; do
         else
             build_probe "$target"
         fi
+        if [ "$target" = paths ]; then
+            (cd "$temp/proof/paths" && shasum -a 256 browser.mjs browser.wasm) > "$temp/proposed"
+            if [ "$suite" = --paths-build ]; then
+                cat "$temp/proposed"
+                exit 0
+            fi
+            cmp qualification/resources/paths/paths.sha256 "$temp/proposed"
+            if cmp -s "$temp/proof/history/browser.wasm" "$temp/proof/paths/browser.wasm"; then
+                echo 'Expected distinct history and paths workers.' >&2
+                exit 1
+            fi
+            continue
+        fi
         cp "qualification/resources/$pins/$target.sha256" "$temp/proof/$target/"
     else
         docker buildx build --quiet --platform linux/arm64 --target "$target" \
@@ -103,7 +133,6 @@ for target in $targets; do
     (cd "$temp/proof/$target" && shasum -a 256 -c "$target.sha256" >&2)
 done
 
-suite=${1-}
 replay() {
     arm=${1-}
     docker run --rm --init --network none --read-only --user pwuser \

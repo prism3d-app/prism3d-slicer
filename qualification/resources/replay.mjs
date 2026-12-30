@@ -13,14 +13,17 @@ import { exportJobs, exportLimits } from "./export/check.mjs";
 import { cpuDelta, historyCosts } from "./history-costs.mjs";
 
 const [target, browserName, suite, arm] = process.argv.slice(2);
-const measureExport = suite === "--export" || suite === "--history";
+const measureCosts = suite === "--history" || suite === "--paths";
+const measureExport = suite === "--export" || measureCosts;
 const full = suite === "--full" || measureExport;
 const ceilings = measureExport ? exportLimits(target) : full ? fullLimits : undefined;
 const reuse = suite === "--reuse" || full;
 const timed = suite === "--phases" || reuse;
 const bounded = suite === "--scale" || timed;
 const makeFixtures = reuse ? reuseFixtures : timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
-if (suite === "--history") {
+if (suite === "--paths") {
+  assert.ok(["history", "paths"].includes(target));
+} else if (suite === "--history") {
   assert.ok(["history-control", "history"].includes(target));
 } else if (suite === "--export") {
   assert.ok(["trace", "compact"].includes(target));
@@ -109,7 +112,7 @@ async function replay(page, session, unexpected) {
   async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
     const timeout = deadlineFor(fixture, expected);
-    const measureCpu = suite === "--history" && fixture === "nine" && expected === "returned";
+    const measureCpu = measureCosts && fixture === "nine" && expected === "returned";
     const cpuStart = measureCpu && readCgroup("cpu.stat");
     const start = performance.now();
     const closed = page.waitForEvent("worker").then(async (worker) => {
@@ -148,6 +151,7 @@ async function runJobs(job) {
     case "--phases": return phaseJobs(job);
     case "--reuse": return reuseJobs(job);
     case "--full": return fullJobs(job, arm === "on");
+    case "--paths":
     case "--history": return report("costs", historyCosts(await exportJobs(job, target)));
     case "--export": return exportJobs(job, target);
     default: throw new Error("Unknown replay suite");

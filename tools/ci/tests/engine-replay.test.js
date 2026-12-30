@@ -10,6 +10,7 @@ const commands = {
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
   "orca-history": "qualification/resources/run.sh --history",
+  "orca-paths-build": "qualification/resources/run.sh --paths-build",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
   "bambu-release": "engines/bambu-studio/run.sh",
@@ -75,6 +76,12 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("path digest collection cannot request a replay and propagates build failure", () => {
+  expect(replay(["orca-paths-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["orca-paths"], full).exitCode).toBe(2);
+  expect(replay(["orca-paths-build", "--paths"], full).exitCode).toBe(2);
 });
 
 test("unknown inputs, launcher failures and missing independent evidence fail closed", () => {
