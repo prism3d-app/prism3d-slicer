@@ -26,6 +26,7 @@ const commands = {
   "prusa-compiler": "engines/prusaslicer/verify.sh --compiler",
   "prusa-surface-build": "engines/prusaslicer/verify.sh --surface-build",
   "prusa-surface": "engines/prusaslicer/verify.sh --surface",
+  "prusa-pattern-build": "engines/prusaslicer/verify.sh --pattern-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -206,15 +207,24 @@ function prusaLauncher(docker, check) {
   }
 }
 
-test("Prusa surface observation proposes both digests without executing or accepting a partial build", () => {
-  expect(replay(["prusa-surface-build"], full, 17).exitCode).toBe(17);
+test("Prusa pattern observation has no replay or fallback to the surface controls", () => {
+  expect(replay(["prusa-pattern"], full).exitCode).toBe(2);
   expect(replay(["prusa-surface"], full, 19).exitCode).toBe(19);
   expect(replay(["prusa-surface", "--surface-build"], full).exitCode).toBe(2);
+  prusaLauncher("exit 17", run => {
+    expect(run("--pattern").exitCode).toBe(2);
+    expect(run("--pattern-build", "--surface").exitCode).toBe(2);
+  });
+});
+
+test.each(["surface", "pattern"])("Prusa %s proposes both digests without executing or accepting a partial build", pair => {
+  const flag = `--${pair}-build`;
+  expect(replay([`prusa-${pair}-build`], full, 17).exitCode).toBe(17);
   const build = `
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
 case "$5" in
-    surface-native-digest) path=native ;;
-    surface-wasm-digest)
+    ${pair}-native-digest) path=native ;;
+    ${pair}-wasm-digest)
         test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
         shift 2
         path=wasm-proposal
@@ -227,14 +237,14 @@ mkdir "$8/$path"
 echo "$path" > "$8/$path/proposed.sha256"
 `;
   prusaLauncher(build, run => {
-    const result = run("--surface-build");
+    const result = run(flag);
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe("native\nwasm-proposal\n");
-    expect(run("--surface", "--surface-build").exitCode).toBe(2);
-    expect(run("--surface-build", "--compiler").exitCode).toBe(2);
+    expect(run("--surface", flag).exitCode).toBe(2);
+    expect(run(flag, "--compiler").exitCode).toBe(2);
   });
   prusaLauncher(`${build}if [ "$path" = wasm-proposal ]; then exit 17; fi`, run => {
-    const result = run("--surface-build");
+    const result = run(flag);
     expect(result.exitCode).toBe(17);
     expect(result.stdout.toString()).toBe("");
   });

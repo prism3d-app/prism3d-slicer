@@ -30,6 +30,7 @@ on:
           - prusa-compiler
           - prusa-surface-build
           - prusa-surface
+          - prusa-pattern-build
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

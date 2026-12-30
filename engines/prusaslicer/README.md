@@ -531,6 +531,61 @@ sides agree. A call index is not a path index. Differences on matching
 controls need explanation too; matching inputs do not establish line
 order, winning orientation or equivalence.
 
+The [replacement replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52793609424/job/163412931667)
+verified all eight plan suffixes. The shifts, classification, group
+sizes and all 34 recorded calls per side matched across the 16 records.
+Roof 14 and 15 completed with no calls. Each of the five divergent
+layers included monotonic fill. Hollow 3 and 14 and islands 14 also had
+ensuring calls; islands 15 had two monotonic calls in the same group.
+
+### Pattern outputs and planner choices (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --pattern-build
+```
+
+`prusa-pattern-build` verifies the [surface pair](wasm/surface.sha256)
+before extending those builds. The [insertions](wasm/instrument-pattern.sh)
+require exact hashes for the surface-instrumented `Fill.cpp` and pinned
+`FillRectilinear.cpp`. Build sequentially and export only the proposed
+`pattern-reference` and `plan-pattern.wasm` checksums. Review both lines
+from two fresh ARM64 builds at one commit before proposing a lock. No
+execution mode, replacement sampler, fast math or change to any deadline.
+
+The [observer](wasm/pattern-trace.hpp) prefixes the **whole** previous
+surface stream, including the trailing plan. For layers 1, 3, 14 and 15,
+in that order, write a payload length and completed call count, then up
+to 10 KiB of payload per layer. Require the count to match the surface
+trace. Even with four full 16 KiB surface records and the largest pinned
+plan, the output fits the existing 128 KiB cap. Empty layers keep their
+headers. The synthetic test covers mixed calls, multiple chains, a later
+winner, observation outside the call, overflow and reset.
+
+- Bind each [dispatch](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L551-L565)
+  to its zero-based group and expolygon indices, pattern and Arachne flag.
+  After the call, before extrusion conversion, record caught fill failures,
+  adjusted spacing, both ordered polyline lists (point counts and signed
+  XY), then each thick line's widths and endpoint flags. Preserve empty
+  outputs. A call index is not an extrusion path index.
+- Each monotonic chain inside that call records region order, left sweep
+  and low/high intersection indices, both directional costs and the ordered
+  eligible queue as region indices. For [each trial](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2423-L2442),
+  record ordinal (from 1), queue index, whether sampling advanced the
+  generator, first orientation and scored cost. Compare an engine copy
+  to the state **before** the orientation draw; do not draw another word.
+  Record the last [accepted trial](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2554-L2593)
+  and actual returned cost and ordered region/direction links, including
+  the zero-cost exit. A nonempty monotonic output requires a chain.
+- In the little-endian stream, each chain starts with 1; 0 ends the
+  chain list. A zero trial ordinal ends its trial list. Lists otherwise
+  carry counts. Costs are binary32, widths and spacing binary64, all
+  other fields 32-bit integers.
+
+A later replay must retain all compiler and surface gates, check the
+entire previous stream on each side, and compare outputs in call order
+before attributing any difference to a trial. A different draw can still
+produce the same winning path. Keep the eleven controls and five refusals.
+
 ### Next blockers
 
 The observed plan differences remain unexplained. The comparator shares
