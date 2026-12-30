@@ -26,13 +26,19 @@ bool write_paths(const native::ExtrusionEntityCollection &paths, const native::P
     return true;
 }
 
-std::string record(const native::Print &print)
+const native::PrintObject &single_object(const native::Print &print)
 {
     if (print.objects().size() != 1)
         throw std::runtime_error("unexpected stock object count");
     const auto &object = *print.objects().front();
     if (object.instances().size() != 1 || object.layers().size() != 15)
         throw std::runtime_error("unexpected stock plan shape");
+    return object;
+}
+
+std::string record(const native::Print &print)
+{
+    const auto &object = single_object(print);
     const auto &shift = object.instances().front().shift;
     auto bytes = slic3r::export_bounded(fixture::limit, [] { return std::optional<slic3r::OutputError>{}; },
         [&](auto write) {
@@ -49,6 +55,14 @@ std::string record(const native::Print &print)
     return std::get<std::string>(std::move(bytes));
 }
 
+bool crosses_mini_edge(const native::TriangleMeshStats &bounds, const native::DynamicPrintConfig &config)
+{
+    const auto &corner = config.option<native::ConfigOptionPoints>("bed_shape")->values.at(2);
+    return bounds.manifold() && corner.x() == 180 && bounds.min.x() < corner.x() &&
+           bounds.max.x() > corner.x() && bounds.max.y() <= corner.y() &&
+           bounds.min.z() == 0 && bounds.max.z() <= config.opt_float("max_print_height");
+}
+
 void plan(fixture::Request request, const native::DynamicPrintConfig &config)
 {
     auto solid = native::make_cube(fixture::width, fixture::depth, fixture::height);
@@ -56,8 +70,7 @@ void plan(fixture::Request request, const native::DynamicPrintConfig &config)
     const auto &bounds = solid.stats();
     const bool expect_outside = request.edge() && request.presets().model == "MINIIS";
     if (!fits(bounds, config)) {
-        const auto &corner = config.option<native::ConfigOptionPoints>("bed_shape")->values.at(2);
-        if (expect_outside && bounds.manifold() && bounds.min.x() < corner.x() && bounds.max.x() > corner.x())
+        if (expect_outside && crosses_mini_edge(bounds, config))
             return;
         throw std::runtime_error("unexpected stock bed refusal");
     }
