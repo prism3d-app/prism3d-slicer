@@ -3,14 +3,17 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 
 if __package__:
-    from . import backup, filters, geometry
+    from . import backup, extrusion, filters, geometry
 else:
     import backup
+    import extrusion
     import filters
     import geometry
 
@@ -19,6 +22,7 @@ OBJECT = Path("build/carbon.o")
 ISOLATED = Path("build/isolated.o")
 EXPORT = Path("build/export.o")
 GEOMETRY = Path("build/geometry.o")
+EXTRUSION = Path("build/extrusion.o")
 # #152: reviewed ARM64 runs 52794079405 and 52794100356.
 CONTROL = "4d966b7146870940cab040770f7b673f576f046b361d68ad65338de9f448eaf9"
 INVENTORY = "3f19ca1ff62a7b180a840c04047c29adb8f2a71a795be959bc01430b58488459"
@@ -28,6 +32,9 @@ ISOLATED_INVENTORY = "caeffed189f120b2fb07206c17587e9a5c8e6935f4b5a324726637ef83
 # #156: reviewed ARM64 runs 52804462332 and 52804482959.
 EXPORT_CONTROL = "7a3a15be89628b6243f5b10bdc5c3bb23a974919866f055bcfe6b2aae3359912"
 EXPORT_INVENTORY = "a8d629f7ab23b5a9b22bc3e9e2f4b87fdd453e1225f039ecaf25112aa15f88c2"
+# #160: reviewed ARM64 runs 52815509979 and 52815529494.
+GEOMETRY_CONTROL = "e0f60c90e2348ed8973a2b781d449af21ecb61c71f36f6b76b01b8b8e08873c4"
+GEOMETRY_INVENTORY = "6f3f29b1caba2e281a596a23a435391a72ea7086bd406ca84ef7f2344936016d"
 ENTRIES = (
     "PresetBundle::load_vendor_configs_from_json",
     "PresetBundle::full_config",
@@ -118,7 +125,7 @@ def inspect_object(path, required, calls):
         raise ValueError("expected an ARM64 relocatable object")
     symbols = subprocess.check_output(["nm", "-C", path], text=True)
     inspect_symbols(symbols, required)
-    if path in (EXPORT, GEOMETRY):
+    if path in (EXPORT, GEOMETRY, EXTRUSION):
         filters.require_filters(symbols)
     check_calls(subprocess.check_output(["objdump", "-rC", path], text=True), calls)
     return sorted(re.findall(r"^\s+U (.+)$", symbols, re.MULTILINE))
@@ -172,15 +179,49 @@ def verify_export():
     report(EXPORT, exported, hashes)
 
 
-def main():
+def verify_geometry():
     verify_export()
     subprocess.run(
         ["cmake", "--build", "build", "-j1", "--target", "geometry"], check=True
     )
     unresolved = inspect_object(GEOMETRY, GUARDED_ENTRIES, GUARDED_CALLS)
     geometry.compare(EXPORT, GEOMETRY)
+    hashes = digests(GEOMETRY, unresolved)
+    if hashes != (GEOMETRY_CONTROL, GEOMETRY_INVENTORY):
+        raise ValueError("unreviewed geometry control")
+    print("Verified geometry SHA-256:")
+    report(GEOMETRY, unresolved, hashes)
+
+
+def checkpoint(stage, start):
+    """Cumulative cgroup peak and current tmpfs use, not per-stage peaks."""
+    elapsed = time.monotonic() - start
+    try:
+        peak = Path("/sys/fs/cgroup/memory.peak").read_text().strip()
+    except OSError:
+        peak = "unavailable"
+    print(
+        f"{stage}: {elapsed:.1f}s elapsed, cgroup memory.peak={peak}, "
+        f"tmpfs used={shutil.disk_usage('/tmp').used} bytes",
+        flush=True,
+    )
+    return elapsed
+
+
+def main():
+    start = time.monotonic()
+    verify_geometry()
+    controls = checkpoint("Through geometry", start)
+    subprocess.run(
+        ["cmake", "--build", "build", "-j1", "--target", "extrusion"], check=True
+    )
+    unresolved = inspect_object(EXTRUSION, GUARDED_ENTRIES, GUARDED_CALLS)
+    extrusion.compare(GEOMETRY, EXTRUSION)
+    hashes = digests(EXTRUSION, unresolved)
+    total = checkpoint("Through extrusion", start)
+    print(f"Extrusion increment including inspection: {total - controls:.1f}s")
     print("Proposed SHA-256 (build only, not reviewed):")
-    report(GEOMETRY, unresolved, digests(GEOMETRY, unresolved))
+    report(EXTRUSION, unresolved, hashes)
 
 
 if __name__ == "__main__":

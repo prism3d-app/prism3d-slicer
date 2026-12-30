@@ -124,12 +124,14 @@ timings as native measurements.
 | `snapmaker-singleton-build` | Build the [uninstrumented singleton candidate](../engines/snapmaker-orca/singleton/README.md) against the previous locks; report only a proposed WASM identity, no replay |
 | `snapmaker-singleton` | Reproduce the [original four-surface control](../engines/snapmaker-orca/singleton/README.md#locked-replay) and require the uninstrumented candidate to match native `Print` exactly on all four |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
-| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify three locked controls and synthetic backup guards, then measure the geometry and clipping dependencies; no AppImage or candidate execution |
+| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify four locked controls and synthetic backup guards, then measure extrusion, flow and path ordering; no AppImage or candidate execution |
 
-For `elegoo-print-build`, compare the proposed `geometry.o` and
+For `elegoo-print-build`, compare the proposed `extrusion.o` and
 undefined-symbol digests, resolved and newly introduced references from
 two fresh runners at the same SHA. Compare discarded references separately.
-Do not use the `carbon.o`, `isolated.o` or `export.o` control hashes. A relocatable object
+Record the elapsed and resource checkpoints before and after extrusion;
+they are observations, not identity fields. Do not use the `carbon.o`,
+`isolated.o`, `export.o` or `geometry.o` control hashes. A relocatable object
 cannot serve as an executable lock or a reference slice. `elegoo` remains
 the separate release comparison with its original pins.
 

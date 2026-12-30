@@ -1,9 +1,5 @@
 """Track the Carbon geometry link separately from the reviewed export control."""
 
-import hashlib
-import subprocess
-from collections import Counter
-
 if __package__:
     from . import abi, filters
 else:
@@ -88,12 +84,6 @@ ADDED = {
 }
 
 
-def digest(entries):
-    # Preserve raw overloads and the type of each definition or reference.
-    data = "".join(f"{kind} {name}\n" for name, kind in sorted(entries))
-    return hashlib.sha256(data.encode()).hexdigest()
-
-
 def check_arc(resolved, before, after):
     if (filters.ARC_LENGTH, "T") not in resolved:
         raise ValueError("cooling arc length was not resolved by vendor code")
@@ -103,12 +93,9 @@ def check_arc(resolved, before, after):
 
 
 def check_bindings(control, candidate):
-    for name, (kind, _, _) in WEAK.items():
-        if control.get(name) != "U" or candidate.get(name) != kind:
-            raise ValueError(f"expected U -> {kind}: {name}")
-    # Keep the general delta strict, including for all other templates.
-    others = {name: kind for name, kind in control.items() if name not in WEAK}
-    return abi.delta(others, candidate)
+    return abi.delta_with_bindings(
+        control, candidate, {name: kind for name, (kind, _, _) in WEAK.items()}
+    )
 
 
 def check_weak_relocations(relocations, stage):
@@ -128,12 +115,12 @@ def check_weak_relocations(relocations, stage):
 def check_definitions(resolved, dropped, before, after):
     check_arc(resolved, before, after)
     if (
-        digest(resolved)
+        abi.digest(resolved)
         != "56faec99f8cc19fe85684c2c99aed0f00c3c4d59abd0b968200b8ab0676769f1"
     ):
         raise ValueError("changed geometry text definitions")
     if (
-        digest(dropped)
+        abi.digest(dropped)
         != "d1dceca9adb771884b044cb38c7d116e996d841ddf43403d0e4543e05ff93630"
     ):
         raise ValueError("changed geometry discards")
@@ -150,20 +137,6 @@ def check_imports(introduced, after):
         raise ValueError(f"changed geometry import relocations: {new_refs}")
 
 
-def report_new(entries, relocations):
-    if not entries:
-        return
-    names = sorted(name for name, _ in entries)
-    text = subprocess.check_output(
-        ["c++filt"], input="\n".join(names) + "\n", text=True
-    )
-    counts = Counter()
-    for (_, name), count in relocations.items():
-        counts[name] += count
-    for name, label in zip(names, text.splitlines(), strict=True):
-        print(f"Geometry new: {label}, {counts[name]} retained relocations")
-
-
 def compare(control, candidate):
     resolved, dropped, introduced = check_bindings(
         abi.symbols(control), abi.symbols(candidate)
@@ -177,7 +150,7 @@ def compare(control, candidate):
     for name, (kind, old, new) in WEAK.items():
         unit = "calls" if kind == "W" else "GOT pairs"
         print(f"Geometry weak {kind}: {name}, {old} -> {new} {unit}")
-    report_new(introduced, after)
+    abi.report_new("Geometry", introduced, after)
     for label, entries in (
         ("strong text", resolved),
         ("weak functions", {(n, "W") for n, (k, _, _) in WEAK.items() if k == "W"}),
@@ -185,4 +158,4 @@ def compare(control, candidate):
         ("discarded", dropped),
         ("introduced", introduced),
     ):
-        print(f"Geometry {label}: {len(entries)}, SHA-256 {digest(entries)}")
+        print(f"Geometry {label}: {len(entries)}, SHA-256 {abi.digest(entries)}")

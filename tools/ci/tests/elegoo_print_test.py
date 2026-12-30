@@ -17,6 +17,7 @@ backup = build.backup
 filters = build.filters
 abi = filters.abi
 geometry = build.geometry
+extrusion = build.extrusion
 fixtures = import_module("engines.elegoo-slicer.fixtures")
 
 
@@ -291,15 +292,19 @@ class CarbonLink(unittest.TestCase):
             patch.object(subprocess, "run") as run,
             patch.object(build, "inspect_object", return_value=[]) as inspect,
             patch.object(geometry, "compare") as compare,
-            patch.object(build, "digests", return_value=("new", "symbols")),
+            patch.object(
+                build,
+                "digests",
+                return_value=(build.GEOMETRY_CONTROL, build.GEOMETRY_INVENTORY),
+            ),
             redirect_stdout(io.StringIO()) as output,
         ):
             compare.side_effect = ValueError("changed geometry")
             with self.assertRaisesRegex(ValueError, "changed geometry"):
-                build.main()
+                build.verify_geometry()
             self.assertNotIn("Proposed", output.getvalue())
             compare.side_effect = None
-            build.main()
+            build.verify_geometry()
         self.assertEqual(verify.call_count, 2)
         run.assert_called_with(
             ["cmake", "--build", "build", "-j1", "--target", "geometry"], check=True
@@ -308,7 +313,164 @@ class CarbonLink(unittest.TestCase):
             build.GEOMETRY, build.GUARDED_ENTRIES, build.GUARDED_CALLS
         )
         compare.assert_called_with(build.EXPORT, build.GEOMETRY)
-        self.assertIn("new  geometry.o", output.getvalue())
+        self.assertIn(build.GEOMETRY_CONTROL + "  geometry.o", output.getvalue())
+        self.assertNotIn("Proposed", output.getvalue())
+
+    def test_either_changed_geometry_hash_blocks_the_extrusion_build(self):
+        with (
+            patch.object(build, "verify_export"),
+            patch.object(build, "inspect_object", return_value=[]),
+            patch.object(geometry, "compare"),
+            patch.object(subprocess, "run") as run,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            for hashes in (
+                ("wrong", build.GEOMETRY_INVENTORY),
+                (build.GEOMETRY_CONTROL, "wrong"),
+            ):
+                with (
+                    patch.object(build, "digests", return_value=hashes),
+                    self.assertRaisesRegex(ValueError, "unreviewed geometry"),
+                ):
+                    build.main()
+        self.assertNotIn("extrusion", str(run.call_args_list))
+        self.assertNotIn("Proposed", output.getvalue())
+
+    def test_extrusion_proposal_requires_a_successful_static_check(self):
+        with (
+            patch.object(build, "verify_geometry") as verify,
+            patch.object(subprocess, "run") as run,
+            patch.object(build, "inspect_object", return_value=[]) as inspect,
+            patch.object(extrusion, "compare") as compare,
+            patch.object(build, "digests", return_value=("new", "symbols")),
+            patch.object(build, "checkpoint", side_effect=[10, 20, 35]),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            compare.side_effect = ValueError("changed extrusion")
+            with self.assertRaisesRegex(ValueError, "changed extrusion"):
+                build.main()
+            self.assertNotIn("Proposed", output.getvalue())
+            compare.side_effect = None
+            build.main()
+        self.assertEqual(verify.call_count, 2)
+        run.assert_called_with(
+            ["cmake", "--build", "build", "-j1", "--target", "extrusion"], check=True
+        )
+        inspect.assert_called_with(
+            build.EXTRUSION, build.GUARDED_ENTRIES, build.GUARDED_CALLS
+        )
+        compare.assert_called_with(build.GEOMETRY, build.EXTRUSION)
+        self.assertIn("including inspection: 15.0s", output.getvalue())
+        self.assertIn("new  extrusion.o", output.getvalue())
+
+    def test_resource_checkpoints_distinguish_elapsed_peak_and_current_usage(self):
+        with (
+            patch.object(build.time, "monotonic", return_value=16.2),
+            patch.object(
+                Path, "read_text", side_effect=["1048576\n", FileNotFoundError()]
+            ),
+            patch.object(build.shutil, "disk_usage") as disk,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            disk.return_value.used = 123
+            self.assertAlmostEqual(build.checkpoint("stage", 10), 6.2)
+            build.checkpoint("no cgroup metric", 10)
+        self.assertIn(
+            "6.2s elapsed, cgroup memory.peak=1048576, tmpfs used=123 bytes",
+            output.getvalue(),
+        )
+        self.assertIn("memory.peak=unavailable", output.getvalue())
+
+
+class ExtrusionLink(unittest.TestCase):
+    def test_virtual_only_references_are_not_counted_as_direct_calls(self):
+        entries = {("reverse", "T"), ("split", "T")}
+        refs = {
+            ("R_AARCH64_CALL26", "split"): 2,
+            ("R_AARCH64_ABS64", "reverse"): 1,
+            ("R_AARCH64_CALL26", "other"): 7,
+        }
+        self.assertEqual(
+            extrusion.text_references(entries, refs),
+            {("split", "R_AARCH64_CALL26:2"), ("reverse", "R_AARCH64_ABS64:1")},
+        )
+
+    def test_exact_data_bindings_do_not_allow_arbitrary_weak_or_bss_entries(self):
+        bindings = {"scale": "D", "id": "B", "vtable": "V"}
+        control = dict.fromkeys(bindings, "U")
+        self.assertEqual(
+            abi.delta_with_bindings(control, bindings, bindings), (set(), set(), set())
+        )
+        for name, kind in bindings.items():
+            for wrong in {"V", "W", "B", "T", "D", "U"} - {kind}:
+                with self.subTest(name=name, kind=wrong), self.assertRaises(ValueError):
+                    abi.delta_with_bindings(
+                        control, {**bindings, name: wrong}, bindings
+                    )
+        with self.assertRaises(ValueError):
+            abi.delta_with_bindings(
+                {**control, "extra": "U"}, {**bindings, "extra": "V"}, bindings
+            )
+
+    def test_data_needs_both_got_halves_and_any_absolute_references(self):
+        expected = {"scale": (2, 0, 0), "type": (1, 1, 2)}
+        refs = {
+            ("R_AARCH64_ADR_GOT_PAGE", "scale"): 2,
+            ("R_AARCH64_LD64_GOT_LO12_NC", "scale"): 2,
+            ("R_AARCH64_ADR_GOT_PAGE", "type"): 1,
+            ("R_AARCH64_LD64_GOT_LO12_NC", "type"): 1,
+            ("R_AARCH64_ABS64", "type"): 1,
+            ("R_AARCH64_ADR_PREL_PG_HI21", "type"): 2,
+            ("R_AARCH64_ADD_ABS_LO12_NC", "type"): 2,
+        }
+        extrusion.check_data(refs, expected, "control")
+        for key, count in refs.items():
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                extrusion.check_data({**refs, key: count - 1}, expected, "control")
+        with self.assertRaises(ValueError):
+            extrusion.check_data(
+                {**refs, ("R_AARCH64_CALL26", "scale"): 1}, expected, "control"
+            )
+
+    def test_text_inventory_binds_each_call_and_absolute_target(self):
+        text = {("one", "T"), ("two", "T")}
+        old = {("R_AARCH64_CALL26", "one"): 2, ("R_AARCH64_ABS64", "two"): 1}
+        new = {("R_AARCH64_CALL26", "one"): 3, ("R_AARCH64_ABS64", "two"): 2}
+        with patch.multiple(
+            extrusion,
+            TEXT=abi.digest(text),
+            OLD_REFS=abi.digest(extrusion.text_references(text, old)),
+            NEW_REFS=abi.digest(extrusion.text_references(text, new)),
+        ):
+            extrusion.check_text(text, old, new)
+            with self.assertRaisesRegex(ValueError, "definitions"):
+                extrusion.check_text({("one", "T"), ("two", "W")}, old, new)
+            with self.assertRaisesRegex(ValueError, "geometry references"):
+                extrusion.check_text(text, new, new)
+            moved = {("R_AARCH64_CALL26", "two"): 3, ("R_AARCH64_ABS64", "one"): 2}
+            with self.assertRaisesRegex(ValueError, "function references"):
+                extrusion.check_text(text, old, moved)
+
+    def test_dropped_and_new_entries_must_both_be_unreferenced(self):
+        dropped = {
+            ("_ZN6Slic3r19ObjectWithTimestamp16s_last_timestampE", "U"),
+            (next(name for name in geometry.ADDED if "chain_clipper" in name), "U"),
+        }
+        added = {(name, "U") for name in extrusion.INTRODUCED}
+        extrusion.check_other(dropped, added, {}, {})
+        with self.assertRaisesRegex(ValueError, "discards"):
+            extrusion.check_other(set(), added, {}, {})
+        with self.assertRaisesRegex(ValueError, "imports"):
+            extrusion.check_other(dropped, added | {("extra", "w")}, {}, {})
+        with self.assertRaisesRegex(ValueError, "discarded"):
+            extrusion.check_other(
+                dropped, added, {("R_AARCH64_ABS64", next(iter(dropped))[0]): 1}, {}
+            )
+        for name in extrusion.INTRODUCED:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "SVG"):
+                extrusion.check_other(
+                    dropped, added, {}, {("R_AARCH64_CALL26", name): 1}
+                )
 
 
 class GeometryLink(unittest.TestCase):
@@ -393,9 +555,9 @@ class GeometryLink(unittest.TestCase):
     def test_abi_digest_preserves_type_and_raw_name(self):
         expected = fixtures.digest(b"T C1\nT C2\nU other\n")
         entries = [("other", "U"), ("C2", "T"), ("C1", "T")]
-        self.assertEqual(geometry.digest(entries), expected)
+        self.assertEqual(abi.digest(entries), expected)
         for change in (("other", "w"), ("other2", "U")):
-            self.assertNotEqual(geometry.digest([change, *entries[1:]]), expected)
+            self.assertNotEqual(abi.digest([change, *entries[1:]]), expected)
 
     def test_new_references_report_actual_relocations_not_just_net_change(self):
         added = {("C1", "U"), ("C2", "U"), ("other", "w")}
@@ -413,7 +575,7 @@ class GeometryLink(unittest.TestCase):
             ) as demangle,
             redirect_stdout(io.StringIO()) as output,
         ):
-            geometry.report_new(added, refs)
+            abi.report_new("Geometry", added, refs)
         demangle.assert_called_once_with(
             ["c++filt"], input="C1\nC2\nother\n", text=True
         )

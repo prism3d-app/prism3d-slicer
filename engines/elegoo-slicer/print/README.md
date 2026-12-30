@@ -2,7 +2,7 @@
 
 **Build only, no-go.** This [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 diagnostic asks which parts of the real ELEGOO Slicer 1.5.3.5 print pipeline
-can compile and link together. It produces four relocatable ARM64 objects
+can compile and link together. It produces five relocatable ARM64 objects
 with unresolved references, not a slicer executable or evidence of a completed slice.
 It does not unblock the adapter or qualify either printer.
 
@@ -12,13 +12,13 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed `geometry.o` and
+experiment runs the first command. Compare the proposed `extrusion.o` and
 undefined-symbol SHA-256 values on **two fresh runners at the same SHA**
 before review. Neither is a trusted lock. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
-## What all four objects contain
+## What all five objects contain
 
 - [The fixed entry point](carbon.cpp) selects the ECC04 machine, its
   PECC04020 process and EPLAECC filament through `PresetBundle`, sets
@@ -209,6 +209,51 @@ clipping. No implementation is substituted, and this partial link
 does not exercise them. A retained definition or call site likewise
 does not prove a job executes it.
 
+## Fifth link: extrusion, flow and path ordering
+
+Verify the geometry object and its 745-entry inventory from
+[ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52815509979/job/163487795384)
+and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52815529494/job/163487859711)
+at `f15cdf71` before requesting the `extrusion` target. Add only
+these eight unchanged translation units from the same archive:
+
+- `libslic3r.cpp` and `ObjectID.cpp` supply coordinate scaling and
+  object identity state.
+- `Flow.cpp`, `Surface.cpp` and `SurfaceCollection.cpp` supply the
+  [full flow implementation][flow], surface extents and filtering.
+- `ExtrusionEntity.cpp`, `ExtrusionEntityCollection.cpp` and
+  `ShortestPath.cpp` include loop operations, entity chaining and
+  [print-instance ordering][ordering]. This is not tool ordering.
+
+Use the complete vendor units, not the scheduled-path probe's trimmed
+`Flow` and `ShortestPath`. Linking these inputs does not demonstrate
+extrusion volume, the order a plate would print, or a valid toolpath.
+
+The [comparison](extrusion.py) follows the 47 previously undefined
+names with retained references, not just the change in inventory size:
+
+| Binding in `extrusion.o` | Count | Relocations before → after |
+| --- | ---: | --- |
+| Strong text `T` | 37 | 77 → 85 direct calls, 5 → 12 absolute addresses |
+| Initialized data `D`: `SCALING_FACTOR` | 1 | 168 → 175 GOT pairs |
+| Zero-initialized data `B`: `ObjectBase::s_last_id` | 1 | 3 → 3 GOT pairs |
+| Weak objects `V` | 8 | Four typeinfo records and four vtables; require each exact GOT, absolute and page-relative count |
+
+Four loop methods have only `ABS64` references, not direct calls.
+For text, compare the raw definition inventory and the per-symbol
+relocation inventories on both sides, using `kind:count` in place of
+the symbol type in the geometry digest format. For data, check both
+halves of every address pair. The `B` and `V` cases apply only to
+named symbols here, not to arbitrary weak or zero-initialized definitions.
+
+Separately, `ObjectWithTimestamp::s_last_timestamp` and
+`chain_clipper_polynodes` disappear without retained definitions or
+prior relocations. Five new `SVG` names (`open`, `Close`, `draw`,
+`draw_text`, `draw_legend`) have no retained relocation. See the
+[vendor surface exporter][svg]. This leaves **701 undefined entries**
+plus the unchanged weak reference. It does not prove a final executable
+can omit SVG or that the remaining names are all missing implementations.
+
 ## Isolation and remaining work
 
 The [print-build stage](../factory/Dockerfile) branches from the factory's
@@ -220,7 +265,13 @@ in-tree dependencies, version input and profile JSON are extracted.
 The [runner](run.sh) stages public inputs, then builds offline as a
 non-root user with no host mounts or capabilities, a read-only root,
 one CPU, 4 GiB RAM, 1 GiB temporary storage, 128 PIDs and 900 s timeout.
-Only the static report leaves the container.
+The time limit includes all five links and their checks. The two
+checkpoints show elapsed time from the start of the Python build, the
+cumulative cgroup `memory.peak` in bytes if readable, and current
+`/tmp` usage in bytes. The difference in elapsed time includes the eight
+compiles, partial link and inspection. Neither a change in the cumulative
+peak nor a filesystem snapshot is a per-stage peak. Only the report
+leaves the container.
 
 Before any run, resolve the remaining native dependencies without dummy
 implementations or desktop services, review the final executable and
@@ -242,3 +293,6 @@ still apply. No distribution, qualification or enablement.
 [threshold]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Polygon.cpp#L276-L301
 [medial]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/ExPolygon.cpp#L261-L269
 [chain]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/ClipperUtils.cpp#L971-L1004
+[flow]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Flow.cpp#L219-L272
+[ordering]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/ShortestPath.cpp#L2009-L2042
+[svg]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/SurfaceCollection.cpp#L140-L162
