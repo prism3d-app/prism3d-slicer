@@ -39,6 +39,7 @@ on:
           - snapmaker-scan
           - snapmaker-draw-build
           - snapmaker-draw
+          - snapmaker-singleton-build
           - elegoo
           - elegoo-print-build
 

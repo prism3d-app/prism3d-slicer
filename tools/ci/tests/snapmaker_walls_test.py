@@ -96,6 +96,16 @@ class WallLauncher(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("reviewed Snapmaker wall digests required", result.stderr)
 
+    def test_singleton_sampler_preserves_the_following_draw(self):
+        binary = self.root / "sampler"
+        subprocess.run(
+            ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic",
+             self.engine / "singleton/region_index_test.cpp", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+        self.assertEqual(self.launch("--singleton").returncode, 2)
+
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage or proposed digest file.
         for archive in ("snap.tgz", "profiles.tgz"):
@@ -108,10 +118,11 @@ class WallLauncher(unittest.TestCase):
             tool = self.root / name
             tool.write_text("#!/bin/sh\n" + script + "\n")
             tool.chmod(0o755)
-        for stage in ("draw", "scan", "fill", "walls"):
+        for stage in ("singleton", "draw", "scan", "fill", "walls"):
             with self.subTest(stage=stage):
                 lock = self.engine / stage / f"{stage}.sha256"
-                lock.unlink()
+                if stage != "singleton":
+                    lock.unlink()
                 target = "wall_digests" if stage == "walls" else f"{stage}_digests"
                 result = self.launch(f"--{stage}-build")
                 self.assertEqual(result.returncode, 0, result.stderr)

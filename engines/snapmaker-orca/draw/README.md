@@ -87,3 +87,19 @@ sh engines/snapmaker-orca/run.sh --draw
 No claims about larger queues, internal infill, gap fill, browser
 classification, travel, G-code or other distributions follow. Retain
 the [diagnostic, warning and provenance blockers](../README.md).
+
+## Observed result
+
+The [ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52792477559/job/163409042757)
+on `3f1cd19` reproduced all controls, closed 33 workers and failed the
+original ordered gate on both bottoms. With identical generator previews
+the singleton selection consumed one draw natively and none in WASM.
+
+| Surface at both placements | Relative costs | Native first → selected | Browser first → selected | Intervention first → selected |
+| --- | --- | --- | --- | --- |
+| Layer 0, bottom | `0, 0` | 0 → 0, one trial | 1 → 1, one trial | 0 → 0, one trial |
+| Layer 14, top | `0.15072154998779297, 0` | 0 → 1, two trials | 1 → 1, one trial | 0 → 1, two trials |
+
+Only the isolated intervention matched the complete native pattern
+stream on all four surfaces. That motivates the separate
+[uninstrumented build](../singleton/README.md); it does not test it.
