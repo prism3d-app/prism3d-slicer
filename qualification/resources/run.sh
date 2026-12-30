@@ -13,7 +13,8 @@ case "$#:${1-}" in
     1:--phases) targets=timed; pins=phases ;;
     1:--reuse) targets=reuse; pins=reuse ;;
     1:--full) targets=full; pins=full; guard=18m; memory=5g ;;
-    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full]" >&2; exit 2 ;;
+    1:--export) targets="trace compact"; pins="export"; guard=48m; memory=5g ;;
+    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full|--export]" >&2; exit 2 ;;
 esac
 
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
@@ -31,6 +32,8 @@ cp qualification/resources/phases/*.mjs "$temp/proof/phases/"
 cp qualification/resources/reuse/check.mjs "$temp/proof/reuse/"
 mkdir "$temp/proof/full"
 cp qualification/resources/full/check.mjs "$temp/proof/full/"
+mkdir "$temp/proof/export"
+cp qualification/resources/export/check.mjs "$temp/proof/export/"
 curl -fsSL https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz -o "$temp/driver.tgz"
 sha=94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102
 (cd "$temp" && echo "$sha  driver.tgz" | shasum -a 512 -c - >&2)
@@ -46,26 +49,38 @@ build_probe() {
         -f "$temp/Dockerfile" --output "type=local,dest=$temp/proof/$stage" engines/orca >&2
 }
 
+if [ -n "$pins" ]; then
+    cat engines/orca/Dockerfile qualification/resources/probe/Dockerfile \
+        qualification/resources/phases/Dockerfile > "$temp/Dockerfile"
+fi
+oracle=
+case "$pins" in
+    reuse) oracle=oracle; meshes=--reuse ;;
+    full|export) oracle=long-oracle; meshes=--full ;;
+esac
+if [ -n "$oracle" ]; then
+    mkdir "$temp/meshes"
+    node qualification/resources/reuse/fixtures.mjs "$temp/meshes" "$meshes"
+    cat qualification/resources/reuse/Dockerfile >> "$temp/Dockerfile"
+    if [ "$oracle" = long-oracle ]; then
+        cat qualification/resources/full/Dockerfile >> "$temp/Dockerfile"
+    fi
+    build_probe "$oracle" --build-context experiment=qualification/resources/reuse \
+        --build-context long=qualification/resources/full \
+        --build-context meshes="$temp/meshes"
+    if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
+    python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
+    if [ "$pins" = export ]; then
+        cat qualification/resources/export/Dockerfile >> "$temp/Dockerfile"
+    fi
+fi
+
 for target in $targets; do
     if [ -n "$pins" ]; then
-        cat engines/orca/Dockerfile qualification/resources/probe/Dockerfile \
-            qualification/resources/phases/Dockerfile > "$temp/Dockerfile"
-        if [ "$target" = reuse ] || [ "$target" = full ]; then
-            mkdir "$temp/meshes"
-            node qualification/resources/reuse/fixtures.mjs "$temp/meshes" "$1"
-            cat qualification/resources/reuse/Dockerfile >> "$temp/Dockerfile"
-            oracle=oracle
-            if [ "$target" = full ]; then
-                cat qualification/resources/full/Dockerfile >> "$temp/Dockerfile"
-                oracle=long-oracle
-            fi
-            build_probe "$oracle" --build-context experiment=qualification/resources/reuse \
-                --build-context long=qualification/resources/full \
-                --build-context meshes="$temp/meshes"
-            if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
-            python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
+        if [ -n "$oracle" ]; then
             build_probe "$target" --build-context experiment=qualification/resources/reuse \
                 --build-context long=qualification/resources/full \
+                --build-context memory=qualification/resources/export \
                 --build-context region=tools/ci/compare_orca_u1_candidate \
                 --build-context hatch=tools/ci/compare_orca_u1_crosshatch
         else
