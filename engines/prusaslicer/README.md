@@ -80,7 +80,25 @@ Each value starts with a nil flag; nil has no payload. Words are little-endian
 and unmodified bytes. Reals and point coordinates are exact little-endian
 binary64; float-or-percent values append their percentage flag. Empty
 vectors, empty strings, nil and zero remain distinct. This is a comparison
-format, not a browser input or a choice of preset-resolution strategy.
+format, not a browser input.
+
+### Subsequent browser comparison
+
+The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
+is to resolve and validate these three stock selections with pinned native
+PrusaSlicer at build time. The browser will select, verify and apply
+immutable typed settings, not parse the INI or resolve inheritance. Compare
+the complete applied configuration to the native observer in both output
+modes. No snapshots are produced or trusted by this build proposal.
+
+Follow [recipe identity](../../docs/recipe-identity.md): bind each snapshot
+to the distribution and upstream revision, the verified build and source
+inputs, catalog version and digest, exact preset IDs and each complete
+ordered inheritance-chain digest. Retain the target, nozzle, output mode,
+effective settings bytes and digest, and explicit empty overrides. Reject
+unknown, mixed, incompatible, substituted or mismatched selections without
+fallback. Regenerate and verify new selections rather than rewriting old
+recipes. This does not change the protocol or authorize template execution.
 
 ## Serial wasm32
 
@@ -750,8 +768,8 @@ use defaults with two layer-height overrides, **not** the stock presets.
 
 The singleton result does not establish parity on other queues or jobs.
 The comparator shares upstream code and is not independent qualification.
-Still need an effective-configuration comparison, bounded
-profile resolution, the real G-code generator and postprocessor with
+Still need verified stock snapshots and an effective-configuration
+comparison, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
 and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its
 template RNG from the clock; both require an explicit offline policy.
