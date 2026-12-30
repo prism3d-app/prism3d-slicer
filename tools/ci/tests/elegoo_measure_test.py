@@ -26,6 +26,21 @@ class RawInputs(unittest.TestCase):
         self.names = [f"CMakeFiles/group.dir/{n}.cpp.o" for n in range(56)]
         self.objects = [{"output": name} for name in reversed(self.names)]
 
+    def test_measure_the_configured_header_not_the_vendor_template(self):
+        with (
+            patch.object(
+                measure.subprocess, "check_output", return_value="/gcc/cc1plus\n"
+            ),
+            patch.object(Path, "read_text", return_value="archive-hash  /src.tgz\n"),
+            patch.object(measure, "sha256", return_value="file-hash"),
+        ):
+            inputs = dict(measure.build_inputs())
+        self.assertEqual(inputs["source.tar.gz"], "archive-hash")
+        self.assertIn("/tmp/build/libslic3r_version.h", inputs)
+        self.assertIn("/tmp/build/libslic3r/Model.hpp", inputs)
+        self.assertIn("/tmp/build/backup.inc", inputs)
+        self.assertIn("/gcc/cc1plus", inputs)
+
     def test_link_order_not_directory_database_or_alphabetical_order(self):
         entries = [
             link("geometry", self.names[:48]),

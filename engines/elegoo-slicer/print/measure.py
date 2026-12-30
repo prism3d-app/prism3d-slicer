@@ -81,7 +81,7 @@ def build_inputs():
         Path("/print/refuse.hpp"),
         Path("black.stl"),
         BUILD / "backup.inc",
-        BUILD / "libslic3r/libslic3r_version.h",
+        BUILD / "libslic3r_version.h",
         BUILD / "libslic3r/Model.hpp",
         BUILD / "libslic3r/Model.cpp",
     ]
