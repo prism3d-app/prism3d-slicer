@@ -16,6 +16,7 @@ const commands = {
   "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
+  "prusa-optimized": "engines/prusaslicer/verify.sh --optimized",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -95,37 +96,60 @@ test("Snapmaker wall digest collection propagates failures without a release rep
   expect(result.stderr.toString().trim()).toBe("engines/snapmaker-orca/run.sh --walls-build");
 });
 
-test("Prusa digest collection cannot request a replay and propagates build failure", () => {
-  expect(replay(["prusa-optimized-build"], full, 17).exitCode).toBe(17);
-  expect(replay(["prusa-optimized"], full).exitCode).toBe(2);
-  expect(replay(["prusa-optimized-build", "--wasm"], full).exitCode).toBe(2);
+test("Prusa digest collection and replay are separate and propagate failures", () => {
+  for (const name of ["prusa-optimized-build", "prusa-optimized"]) {
+    expect(replay([name], full, 17).exitCode).toBe(17);
+    expect(replay([name, "--wasm"], full).exitCode).toBe(2);
+  }
 });
 
-test("Prusa build-only launcher exits after the digest target, without running a container", () => {
+function prusaLauncher(docker, check) {
   const temp = mkdtempSync(join(tmpdir(), "prusa-"));
   try {
     for (const tool of ["curl", "python3"])
       writeFileSync(join(temp, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    writeFileSync(join(temp, "docker"), `#!/bin/sh
-set -eu
+    writeFileSync(join(temp, "docker"), `#!/bin/sh\nset -eu\n${docker}`, { mode: 0o755 });
+    const env = { ...process.env, TMPDIR: temp, PATH: `${temp}:${process.env.PATH}` };
+    const script = resolve("engines/prusaslicer/verify.sh");
+    const launch = cwd => (...args) => Bun.spawnSync(["sh", script, ...args], { cwd, env });
+    check(launch(process.cwd()), launch(temp));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+test("Prusa build-only launcher exits after the digest target, without running a container", () => {
+  prusaLauncher(`
 echo "$1" >&2
 test "$1 $2 $3 $4 $5 $6" = "build --platform linux/arm64 --target optimized-digest --output"
 test "$7" = "type=local,dest=$8/proposal"
 mkdir "$8/proposal"
 echo 'proposal' > "$8/proposal/proposed.sha256"
-`, { mode: 0o755 });
-    const run = (...args) => Bun.spawnSync(["sh", "engines/prusaslicer/verify.sh", ...args], {
-      env: { ...process.env, TMPDIR: temp, PATH: `${temp}:${process.env.PATH}` },
-    });
+`, run => {
     const result = run("--optimized-build");
     expect(result.exitCode).toBe(0);
     expect(result.stderr.toString()).toBe("build\n");
     expect(result.stdout.toString()).toBe("proposal\n");
     expect(run("--optimized-build", "--wasm").exitCode).toBe(2);
     expect(run("--wasm", "--optimized-build").exitCode).toBe(2);
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
+    expect(run("--optimized", "--optimized-build").exitCode).toBe(2);
+  });
+});
+
+test("Prusa requires a reviewed lock and never retries a failed optimized build with the original", () => {
+  prusaLauncher(`
+echo "$1 $5" >&2
+exit 17
+`, (run, withoutLock) => {
+    const missing = withoutLock("--optimized");
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr.toString()).toContain("Missing reviewed plan-optimized.sha256");
+    for (const [flag, image] of [["--wasm", "browser"], ["--optimized", "browser-optimized"]]) {
+      const result = run(flag);
+      expect(result.exitCode).toBe(17);
+      expect(result.stderr.toString()).toBe(`build ${image}\n`);
+    }
+  });
 });
 
 test("path digest collection cannot request a replay and propagates build failure", () => {

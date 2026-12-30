@@ -201,16 +201,29 @@ COPY wasm/first-choice.cpp .
 RUN --network=none em++ -std=c++17 -O0 -DNDEBUG -fwasm-exceptions first-choice.cpp -o choice.js && \
     node choice.js > /wasm-choice.txt
 
-FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser
+FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser-base
 WORKDIR /test
 COPY --from=module /cross/probe.wasm .
-COPY --from=process /cross/plan.wasm .
-COPY wasm/module.sha256 wasm/plan.sha256 ./
-RUN --network=none sha256sum -c module.sha256 plan.sha256
+COPY wasm/module.sha256 .
+RUN --network=none sha256sum -c module.sha256
 COPY --from=native-choice /native-choice.txt .
 COPY --from=wasm-choice /wasm-choice.txt .
 COPY node_modules/ node_modules/
 COPY wasm/browser.mjs wasm/worker.mjs wasm/run-worker.mjs wasm/plan-trace.mjs ./
-USER pwuser
 ENV HOME=/tmp
 CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeout 120 node browser.mjs"]
+
+# Each final image contains exactly one planner. Bind the same offline
+# route and worker digest check to the reviewed pair, never the proposal.
+FROM browser-base AS browser-optimized
+COPY --from=optimized /cross/plan-optimized.wasm .
+COPY wasm/plan-optimized.sha256 .
+RUN --network=none sha256sum -c plan-optimized.sha256 && \
+    ln -s plan-optimized.wasm plan.wasm && ln -s plan-optimized.sha256 plan.sha256
+USER pwuser
+
+FROM browser-base AS browser
+COPY --from=process /cross/plan.wasm .
+COPY wasm/plan.sha256 .
+RUN --network=none sha256sum -c plan.sha256
+USER pwuser

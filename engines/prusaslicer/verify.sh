@@ -13,9 +13,17 @@ id="$tmp/image.id"
 trap cleanup EXIT
 case "$#:${1-}" in
     0:) target=native ;;
-    1:--wasm) target=fixtures ;;
+    1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build]" >&2; exit 2 ;;
+    1:--optimized)
+        target=fixtures
+        browser='browser-optimized'
+        if [ ! -s "$dir/wasm/plan-optimized.sha256" ]; then
+            echo 'Missing reviewed plan-optimized.sha256; --optimized-build only proposes a digest.' >&2
+            exit 1
+        fi
+        ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -45,7 +53,7 @@ if [ "$target" != native ]; then
     fi
     mkdir "$tmp/node_modules"
     cp -R node_modules/playwright node_modules/playwright-core "$tmp/node_modules/"
-    docker build --platform linux/arm64 --target browser --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
+    docker build --platform linux/arm64 --target "$browser" --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
 fi
 docker build --platform linux/arm64 --target "$target" --iidfile "$id" -t "$image" "$tmp"
 native() {
