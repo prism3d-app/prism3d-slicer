@@ -64,6 +64,16 @@ test("deadline survives progress and preserves completed phases while WASM is bl
   assert.ok(job.closed());
 });
 
+test("worker phase timestamps must be finite and monotone", async () => {
+  for (const at of [NaN, Infinity, 17]) {
+    const job = start();
+    job.send({ phase: "fetch", at: 18 });
+    job.send({ phase: "digest", at });
+    await assert.rejects(job.result, /invalid worker phase/);
+    assert.ok(job.closed());
+  }
+});
+
 test("fail closed on missing or out-of-order progress, preserve refusals and untimed controls", async () => {
   const early = start();
   early.send(Uint8Array.of(2));

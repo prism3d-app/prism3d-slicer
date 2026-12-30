@@ -12,6 +12,15 @@ export async function runWorker(job) {
     const now = performance.now();
     return { ms, phase, elapsedMs: now - started, sinceMessageMs: now - received };
   }
+  function record(mark) {
+    if (!phases.length || mark?.phase !== phases[0] || !Number.isFinite(mark.at) || mark.at < (at ?? 0))
+      return false;
+    if (at !== undefined) ms[phase] = mark.at - at;
+    phase = phases.shift();
+    at = mark.at;
+    received = performance.now();
+    return true;
+  }
   try {
     return await new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(Error(`${job.op} worker timeout ${JSON.stringify(timing())}`)), 5000);
@@ -22,12 +31,7 @@ export async function runWorker(job) {
           if (phases.length) return reject(Error("missing worker phase"));
           return resolve({ output: data.toBase64(), timing: timing() });
         }
-        if (!phases.length || data?.phase !== phases.shift() || !Number.isFinite(data.at) || data.at < (at ?? 0))
-          return reject(Error("invalid worker phase"));
-        if (at !== undefined) ms[phase] = data.at - at;
-        phase = data.phase;
-        at = data.at;
-        received = performance.now();
+        if (!record(data)) reject(Error("invalid worker phase"));
       };
       worker.postMessage({ op: job.op, bytes, limit: job.limit, pin: job.pin }, [bytes.buffer]);
     });
