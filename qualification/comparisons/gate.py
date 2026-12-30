@@ -111,6 +111,25 @@ class Resources:
         check_digest(self.report_sha256)
 
 
+def check_rows(
+    required: dict[str, Case], reports: dict[str, dict], browser: Build
+) -> list[str]:
+    blocked = []
+    for key, case in required.items():
+        row = reports[key]
+        if case.browser != browser or row["case"] != asdict(case):
+            raise ValueError(f"wrong comparison for {key}")
+        if set(row["runs"]) != {"native", "browser", "repeat"}:
+            raise ValueError(f"incomplete captures for {key}")
+        if (
+            row["status"] != "match"
+            or row["reasons"]
+            or not row["normalizedRepeatable"]
+        ):
+            blocked.append(key)
+    return blocked
+
+
 def assess(
     required: dict[str, Case],
     reports: dict[str, dict],
@@ -120,13 +139,7 @@ def assess(
     if not required or required.keys() != reports.keys():
         raise ValueError("missing or extra comparison")
     browser = next(iter(required.values())).browser
-    blocked = []
-    for key, case in required.items():
-        row = reports[key]
-        if case.browser != browser or row["case"] != asdict(case):
-            raise ValueError(f"wrong comparison for {key}")
-        if row["status"] != "match" or row["reasons"]:
-            blocked.append(key)
+    blocked = check_rows(required, reports, browser)
     subjects = frozenset(case.subject for case in required.values())
     if resources is None:
         blocked.append("missing resource evidence")

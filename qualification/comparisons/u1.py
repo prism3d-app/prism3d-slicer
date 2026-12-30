@@ -162,8 +162,8 @@ def candidate(root, name, workers, required):
     }
 
 
-def frozen_session(session: list[dict], target: str) -> dict:
-    ready, deadline, box, cancel, retry, short, closed = session
+def check_environment(session: list[dict], target: str) -> None:
+    ready, closed = session[0], session[-1]
     if any(
         (r["target"], r["suite"], r["browser"]) != (target, "frozen", "chromium")
         for r in session
@@ -183,6 +183,11 @@ def frozen_session(session: list[dict], target: str) -> dict:
         "closed",
     ):
         raise ValueError("wrong browser or incomplete session")
+
+
+def frozen_session(session: list[dict], target: str) -> dict:
+    check_environment(session, target)
+    ready, deadline, box, cancel, retry, short, _ = session
     if (
         deadline["elapsedMs"] < ready["deadlineMs"]
         or deadline["closedMs"] < ready["deadlineMs"]
