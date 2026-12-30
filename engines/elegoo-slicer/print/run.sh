@@ -23,4 +23,4 @@ docker run --rm --pull never --platform linux/arm64 --network none --read-only \
     --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
     --cpus 1 --memory 4g --memory-swap 4g --pids-limit 128 --ulimit core=0 \
     --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777 \
-    "$(cat "$stage/image")" timeout -k 5 900 python3 -B /print/build.py
+    "$(cat "$stage/image")" timeout -k 5 1200 python3 -B /print/build.py
