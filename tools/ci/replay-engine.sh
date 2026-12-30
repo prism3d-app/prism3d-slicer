@@ -59,5 +59,6 @@ case "$1" in
     snapmaker-scan) exec sh engines/snapmaker-orca/run.sh --scan ;;
     snapmaker-draw-build) exec sh engines/snapmaker-orca/run.sh --draw-build ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;
+    elegoo-print-build) exec sh engines/elegoo-slicer/print/run.sh ;;
     *) echo 'Unknown engine replay' >&2; exit 2 ;;
 esac

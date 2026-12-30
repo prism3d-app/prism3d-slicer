@@ -39,6 +39,7 @@ on:
           - snapmaker-scan
           - snapmaker-draw-build
           - elegoo
+          - elegoo-print-build
 
 permissions:
   contents: read
