@@ -1,12 +1,12 @@
 #!/bin/sh
-# Only in the offline ARM64 container. Reserve stdout for the pinned settings.
+# Only in the offline ARM64 container. Reserve stdout for the pinned evidence.
 set -eu
 cmake -GNinja -S /core -B build >&2
 cmake --build build -j1 >&2
-echo '38c886d454ccc98473c4f544638b41b2e279dbc2c88d8a5b1853d26fe0d051ad  build/factory' | sha256sum -c - >&2
+echo 'c914eb5d67955a4e64ad322aec66f7ef6ecd9c71994b0f58e21e9324c59ec019  build/factory' | sha256sum -c - >&2
 /lib/ld-linux-aarch64.so.1 --list build/factory > loader
 awk '/ => / {print $3} /ld-linux/ {print $1}' loader | sort | xargs sha256sum > libraries
-echo '0fa183cc0f0449d0b737b61d32215f2b5e00a77af8885d482b3464da840810eb  libraries' | sha256sum -c - >&2
+echo '6f015913777c99f2644875ee55ca3d5c060971d4b581ef4fce07297e19a3d8ef  libraries' | sha256sum -c - >&2
 timeout -k 2 45 build/factory > actual 2>&1 || { cat actual >&2; exit 1; }
 cat actual >&2
 diff -u - actual >&2 <<'EOF'
@@ -24,18 +24,18 @@ import json
 from pathlib import Path
 print(json.dumps({f.stem: json.loads(f.read_bytes()) for f in Path.cwd().glob("*.json")}, sort_keys=True))
 ' > settings
-echo '160d3e2ae89c756653c87d3174fea775e68db432419b6b1a68aba9b6873579da  settings' | sha256sum -c - >&2
+echo '9a8fc25c8a37c02519ef50e742b2619f43cda20ad6a6da96f2f2b727cdee8003  settings' | sha256sum -c - >&2
 
-# Reproduce the next boundary with the same definitions and headers.
-for unit in Print.cpp Format/bbs_3mf.cpp; do
-    if g++ -std=c++17 -DBOOST_ALL_DYN_LINK -DNDEBUG -DTBB_USE_CAPTURED_EXCEPTION=0 -DUSE_TBB \
-        -I/tmp/build -I/vendor/src -I/vendor/src/libslic3r -I/vendor/src/clipper2/Clipper2Lib/include \
-        -I/vendor/src/eigen -I/vendor/src/libigl -fsigned-char -ffp-contract=off \
-        -fsyntax-only "/vendor/src/libslic3r/$unit" > diagnostic 2>&1; then
-        echo "$unit now compiles; review the headless boundary" >&2
-        exit 1
-    fi
-    cat diagnostic >&2
-    grep -Fq 'fatal error: XCAFDoc_DocumentTool.hxx: No such file or directory' diagnostic
-done
+# Both upstream entry points compile without STEP. Neither is part of the
+# executable path: section GC removes the scheduler and archive writer.
+objects=build/CMakeFiles/factory.dir/libslic3r
+nm -C --defined-only "$objects/Print.cpp.o" "$objects/Format/bbs_3mf.cpp.o" > units
+grep -Fq ' T Slic3r::Print::process(' units
+grep -Fq ' T Slic3r::store_bbs_3mf(' units
+nm -C --defined-only build/factory > linked
+grep -Fq ' T Slic3r::PerimeterGenerator::process_classic()' linked
+if grep -Eq 'Slic3r::(Print::process|store_bbs_3mf|Model::read_from_step)\(' linked; then
+    echo 'Review the headless link boundary' >&2
+    exit 1
+fi
 cat settings

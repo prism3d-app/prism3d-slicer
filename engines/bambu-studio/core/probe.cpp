@@ -6,7 +6,7 @@
 
 using namespace Slic3r;
 
-void check_mesh(const DynamicPrintConfig &config, int slot);
+void check_model(const DynamicPrintConfig &config, const std::string &name, size_t count);
 
 static const Preset &select_system(PresetCollection &collection, const std::string &name)
 {
@@ -63,8 +63,7 @@ static void check_project(PresetBundle &bundle, const std::string &name)
     if (!config.validate(true).empty())
         throw std::runtime_error("Invalid native settings");
     config.save_to_json(name + ".json", "project_settings", "project", SLIC3R_VERSION);
-    for (size_t i = 0; i < bundle.filament_presets.size(); ++i)
-        check_mesh(config, i);
+    check_model(config, name, bundle.filament_presets.size());
     if (name != "P1S") {
         // Same conversion as the 3MF exporter, not the pre-slice settings file.
         auto output = config;

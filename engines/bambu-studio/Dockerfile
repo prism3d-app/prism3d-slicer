@@ -54,7 +54,7 @@ WORKDIR /tmp
 # Reuse the verified release unchanged; compare both input sets independently.
 FROM reference AS comparison
 COPY factory.json core/compare.py /
-RUN --network=none echo '160d3e2ae89c756653c87d3174fea775e68db432419b6b1a68aba9b6873579da  /factory.json' | sha256sum -c -
+RUN --network=none echo '9a8fc25c8a37c02519ef50e742b2619f43cda20ad6a6da96f2f2b727cdee8003  /factory.json' | sha256sum -c -
 
 FROM comparison AS factory
 USER root
