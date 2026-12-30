@@ -213,7 +213,7 @@ RUN --network=none em++ @schedule-flags "$PLANNER_CXX_OPT" -c src/libslic3r/Fill
 FROM scratch AS surface-wasm-digest
 COPY --from=surface-wasm /cross/proposed.sha256 /
 
-# Build-only pattern diagnostics. Check the already instrumented pair
+# Pattern diagnostics. Check the already instrumented pair
 # before extending it; the original surface drivers remain runnable.
 FROM surface-source AS pattern-source
 COPY wasm/instrument-pattern.sh .
@@ -233,6 +233,12 @@ RUN --network=none rm /build/src/libslic3r/CMakeFiles/libslic3r.dir/Fill/Fill.cp
 
 FROM scratch AS pattern-native-digest
 COPY --from=pattern-native /build/proposed.sha256 /
+
+FROM surface-fixtures AS pattern-fixtures
+COPY --from=pattern-native /build/pattern-reference /
+COPY wasm/pattern.sha256 /
+RUN --network=none grep -Ex '[0-9a-f]{64}  pattern-reference' pattern.sha256 | sha256sum -c -
+CMD ["sh", "/fixtures.sh", "--pattern"]
 
 FROM surface-wasm AS pattern-wasm
 COPY wasm/surface.sha256 .
@@ -325,6 +331,12 @@ COPY --from=surface-wasm /cross/plan-surface.wasm .
 COPY wasm/surface.sha256 wasm/surface-trace.mjs ./
 RUN --network=none grep -Ex '[0-9a-f]{64}  plan-surface\.wasm' surface.sha256 | sha256sum -c -
 ENV PRUSA_SURFACE=1
+
+FROM browser-surface AS browser-pattern
+COPY --from=pattern-wasm /cross/plan-pattern.wasm .
+COPY wasm/pattern.sha256 wasm/pattern-trace.mjs ./
+RUN --network=none grep -Ex '[0-9a-f]{64}  plan-pattern\.wasm' pattern.sha256 | sha256sum -c -
+ENV PRUSA_PATTERN=1
 
 FROM browser-base AS browser-optimized
 COPY --from=optimized /cross/plan-optimized.wasm .

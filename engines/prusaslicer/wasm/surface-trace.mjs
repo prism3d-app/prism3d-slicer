@@ -4,15 +4,15 @@ import assert from "node:assert/strict";
 // pattern is not necessarily the default or the pre-dispatch monotonic flag.
 const types = ["top", "bottom", "bottomBridge", "internal", "internalSolid",
   "internalBridge", "internalVoid", "perimeter", "solidOverBridge"];
-const patterns = ["rectilinear", "monotonic", "monotonicLines", "alignedRectilinear",
+export const patterns = ["rectilinear", "monotonic", "monotonicLines", "alignedRectilinear",
   "grid", "triangles", "stars", "cubic", "line", "concentric", "honeycomb", "3dHoneycomb",
   "gyroid", "hilbertCurve", "archimedeanChords", "octagramSpiral", "adaptiveCubic",
   "supportCubic", "supportBase", "lightning", "ensuring", "zigZag"];
-const layers = [1, 3, 14, 15];
+export const layers = [1, 3, 14, 15];
 
 // A subarray per layer prevents an invalid ring or call count from
 // consuming a subsequent record. Every list item needs at least one word.
-function reader(bytes) {
+export function reader(bytes) {
   let offset = 0;
   const take = length => {
     assert.ok(length <= bytes.length - offset, "truncated surface record");
@@ -91,30 +91,42 @@ function readLayer(input, layer) {
   return { classified, grouped, groupSizes };
 }
 
-function readTrace(bytes, baseline, label) {
+export function prefix(bytes, baseline, label, suffix) {
   assert.ok(bytes.length <= 128 * 1024 && bytes.length > baseline.length, `${label} trace size`);
   const boundary = bytes.length - baseline.length;
-  assert.ok(bytes.subarray(boundary).equals(baseline), `${label} observer changed its plan`);
-  const input = reader(bytes.subarray(0, boundary));
+  assert.ok(bytes.subarray(boundary).equals(baseline), `${label} observer changed its ${suffix}`);
+  return reader(bytes.subarray(0, boundary));
+}
+
+function readTrace(bytes, baseline, label) {
+  const input = prefix(bytes, baseline, label, "plan");
   const shift = input.point();
   const records = layers.map(layer => readLayer(input, layer));
   assert.equal(input.remaining(), 0, `${label} extra trace bytes`);
   return { shift, records };
 }
 
-// Both sides have the same schema. Follow wire order, including counts,
-// and report just the first differing scalar in each stage.
-function first(native, browser, field) {
+// Surface records compare counts first. For paths and trials, compare
+// the common sequence before reporting a length difference instead.
+function firstArray(native, browser, field, ordered) {
+  const length = first(native.length, browser.length, `${field}.length`);
+  if (!ordered && length) return length;
+  for (let i = 0; i < Math.min(native.length, browser.length); ++i) {
+    const change = first(native[i], browser[i], `${field}[${i}]`, ordered);
+    if (change) return change;
+  }
+  return length;
+}
+
+export function first(native, browser, field, ordered = false) {
   if (Object.is(native, browser)) return null;
   if (typeof native !== "object") {
     const value = n => Object.is(n, -0) ? "-0" : n;
     return { field, native: value(native), browser: value(browser) };
   }
-  if (Array.isArray(native) && native.length !== browser.length)
-    return first(native.length, browser.length, `${field}.length`);
+  if (Array.isArray(native)) return firstArray(native, browser, field, ordered);
   for (const key of Object.keys(native)) {
-    const path = Array.isArray(native) ? `${field}[${key}]` : `${field}.${key}`;
-    const change = first(native[key], browser[key], path);
+    const change = first(native[key], browser[key], `${field}.${key}`, ordered);
     if (change) return change;
   }
   return null;

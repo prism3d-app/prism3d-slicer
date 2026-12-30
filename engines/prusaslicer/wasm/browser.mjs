@@ -220,24 +220,42 @@ async function planning(page) {
   return controls;
 }
 
-async function observeSurfaces(page, controls) {
-  const { compareSurfaces } = await import("./surface-trace.mjs");
-  const lock = await readFile("surface.sha256", "utf8");
-  const [, observerPin] = lock.match(/^([0-9a-f]{64})  plan-surface\.wasm$/m);
+async function observe(page, controls, kind) {
+  const file = `plan-${kind}.wasm`;
+  const lock = await readFile(`${kind}.sha256`, "utf8");
+  const matches = lock.trim().split("\n").filter(line => line.endsWith(`  ${file}`));
+  assert.equal(matches.length, 1);
+  const observerPin = matches[0].split(" ")[0];
+  assert.match(observerPin, /^[0-9a-f]{64}$/);
   assert.notEqual(observerPin, planPin);
   // Only after the entire compiler suite. Keep the original disposable
   // worker, zero-import, pin, size and timeout checks for these four calls.
   await page.route(`${origin}/plan.wasm`, route => route.request().method() === "GET"
-    ? route.fulfill({ path: "plan-surface.wasm" }) : route.fallback());
-  const reports = [];
+    ? route.fulfill({ path: file }) : route.fallback());
+  const captures = [];
   for (const control of controls) {
-    const native = await fixture(`${control.name}.surface`);
+    const native = await fixture(`${control.name}.${kind}`);
     const browser = await attempt(page, "plan", control.xyz, capacity, observerPin);
-    if (!Buffer.isBuffer(browser)) assert.fail(`${control.name} surface observer: ${browser}`);
-    reports.push(...compareSurfaces(control, native, browser));
+    if (!Buffer.isBuffer(browser)) assert.fail(`${control.name} ${kind} observer: ${browser}`);
+    captures.push({ native, browser });
   }
-  console.log(`Verified observer plan suffixes, compiler ${planPin}, observer ${observerPin}`);
-  for (const report of reports) console.log(`fill inputs ${JSON.stringify(report)}`);
+  return { observerPin, captures };
+}
+
+async function observeSurfaces(page, controls) {
+  const { compareSurfaces } = await import("./surface-trace.mjs");
+  const surface = await observe(page, controls, "surface");
+  const inputs = surface.captures.map(({ native, browser }, i) => compareSurfaces(controls[i], native, browser));
+  console.log(`Verified observer plan suffixes, compiler ${planPin}, observer ${surface.observerPin}`);
+  for (const report of inputs.flat()) console.log(`fill inputs ${JSON.stringify(report)}`);
+  if (process.env.PRUSA_PATTERN !== "1") return;
+
+  const { comparePatterns } = await import("./pattern-trace.mjs");
+  const pattern = await observe(page, controls, "pattern");
+  assert.notEqual(pattern.observerPin, surface.observerPin);
+  const reports = pattern.captures.flatMap((capture, i) => comparePatterns(inputs[i], surface.captures[i], capture));
+  console.log(`Verified complete surface suffixes, pattern ${pattern.observerPin}`);
+  for (const report of reports) console.log(`fill outputs ${JSON.stringify(report)}`);
 }
 
 function commands(text) {
