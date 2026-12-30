@@ -16,6 +16,13 @@ class Contours {
     indexed_triangle_set mesh;
     Layers layers;
 
+    bool prepare_solid()
+    {
+        Slic3r::its_merge_vertices(mesh);
+        return !Slic3r::its_num_degenerate_faces(mesh) && !Slic3r::its_num_open_edges(mesh) &&
+               Slic3r::its_volume(mesh) > 0;
+    }
+
 public:
     inline static unsigned active = 0;
     Contours() { ++active; }
@@ -51,9 +58,7 @@ public:
     template<class Check>
     bool slice(Check check)
     {
-        Slic3r::its_merge_vertices(mesh);
-        if (Slic3r::its_num_degenerate_faces(mesh) || Slic3r::its_num_open_edges(mesh) ||
-            Slic3r::its_volume(mesh) <= 0 || check())
+        if (!prepare_solid() || check())
             return false;
         Slic3r::MeshSlicingParamsEx params;
         params.closing_radius = 0.049f;

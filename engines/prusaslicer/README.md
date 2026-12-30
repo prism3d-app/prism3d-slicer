@@ -102,7 +102,7 @@ an approved import policy or a measured production budget.
 
 ### Observed results
 
-Chromium 161.0.8219.4, 349,267-byte module. The three complete layer
+Chromium 161.0.8219.4, 349,422-byte module. The three complete layer
 streams matched native exactly, including point order and hole winding:
 
 | Mesh | Triangles | Bytes | Layer stream SHA-256 |

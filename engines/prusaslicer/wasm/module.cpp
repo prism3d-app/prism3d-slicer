@@ -4,6 +4,7 @@
 namespace {
 using namespace prism3d;
 constexpr size_t capacity = 128 * 1024;
+enum class Operation : unsigned { slice, conformance, encode, decode };
 float buffer[capacity / sizeof(float)];
 std::string result;
 
@@ -22,7 +23,8 @@ int contours(size_t size, size_t limit, bool conformance)
 {
     if (size % sizeof(float))
         return -1;
-    const prusa::Mesh input{{prusa::Mesh::Part{{buffer, size / sizeof(float), {1,0,0,33, 0,1,0,27, 0,0,1,0}}}}};
+    const slic3r::Geometry mesh{buffer, size / sizeof(float), {1,0,0,33, 0,1,0,27, 0,0,1,0}};
+    const prusa::Mesh input{{prusa::Mesh::Part{mesh}}};
     slic3r::testing::Host host;
     auto answer = slic3r::run<prusa::Contours>(input, limit, host);
     if (conformance) {
@@ -33,6 +35,15 @@ int contours(size_t size, size_t limit, bool conformance)
     }
     return finish(std::move(answer));
 }
+
+int dispatch(Operation op, size_t size, size_t limit)
+{
+    if (op == Operation::slice || op == Operation::conformance)
+        return contours(size, limit, op == Operation::conformance);
+    if (op == Operation::encode || op == Operation::decode)
+        return finish(prusa::convert(reinterpret_cast<char *>(buffer), size, op == Operation::encode, limit));
+    return -1;
+}
 } // namespace
 
 extern "C" {
@@ -41,19 +52,15 @@ const char *output() { return result.empty() ? nullptr : result.data(); }
 
 // Test entry, one invocation per disposable worker. Failure never
 // exposes a prefix, even after a successful call on the same module.
-int exercise(unsigned op, size_t size, size_t limit)
+int exercise(Operation op, size_t size, size_t limit)
 {
     result.clear();
     if (!size || size > capacity || limit > capacity)
         return -1;
     try {
-        if (op == 0 || op == 1)
-            return contours(size, limit, op == 1);
-        if (op == 2 || op == 3)
-            return finish(prusa::convert(reinterpret_cast<char *>(buffer), size, op == 2, limit));
+        return dispatch(op, size, limit);
     } catch (...) {
         return -1;
     }
-    return -1;
 }
 }

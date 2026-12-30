@@ -30,28 +30,31 @@ struct Sink {
     }
 };
 
+inline bool transcode(FILE &input, FILE &output, bool encode)
+{
+    using namespace bgcode;
+    if (encode)
+        return convert::from_ascii_to_binary(input, output, Slic3r::GCodeProcessor::get_binarizer_config())
+            == core::EResult::Success;
+    core::FileHeader header;
+    if (core::read_header(input, header, nullptr) != core::EResult::Success ||
+        header.version != 1 || header.checksum_type != uint16_t(core::EChecksumType::CRC32))
+        return false;
+    std::rewind(&input);
+    return convert::from_binary_to_ascii(input, output, true) == core::EResult::Success;
+}
+
 inline slic3r::OutputResult convert(char *data, size_t size, bool encode, size_t limit)
 {
     using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
-    using namespace bgcode;
-    binarize::set_max_block_data_size(128 * 1024);
+    bgcode::binarize::set_max_block_data_size(128 * 1024);
     return slic3r::export_bounded(limit, [] { return std::optional<slic3r::OutputError>{}; }, [&](auto write) {
         Sink<decltype(write)> sink{write};
         File input(fmemopen(data, size, "rb"), std::fclose);
         File output(fopencookie(&sink, "wb", {nullptr, sink.append, sink.tell, nullptr}), std::fclose);
         if (!input || !output || std::setvbuf(output.get(), nullptr, _IONBF, 0))
             return false;
-        if (!encode) {
-            core::FileHeader header;
-            if (core::read_header(*input, header, nullptr) != core::EResult::Success ||
-                header.version != 1 || header.checksum_type != uint16_t(core::EChecksumType::CRC32))
-                return false;
-            std::rewind(input.get());
-        }
-        auto status = encode
-            ? bgcode::convert::from_ascii_to_binary(*input, *output, Slic3r::GCodeProcessor::get_binarizer_config())
-            : bgcode::convert::from_binary_to_ascii(*input, *output, true);
-        return status == core::EResult::Success && !std::ferror(input.get()) && !std::ferror(output.get()) &&
+        return transcode(*input, *output, encode) && !std::ferror(input.get()) && !std::ferror(output.get()) &&
                std::fclose(output.release()) == 0;
     });
 }
