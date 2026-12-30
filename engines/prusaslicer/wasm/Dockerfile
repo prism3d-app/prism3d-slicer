@@ -1,8 +1,18 @@
 # Appended to the native recipe by verify.sh. Use its verified sources,
-# generated headers and Debian header dependencies, never ARM64 objects.
-FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS cross
+# generated headers and Debian header dependencies, never native objects.
+# Emscripten 6.0.10: pin both platform manifests, not a mutable tag.
+FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS sdk-arm64
+FROM emscripten/emsdk@sha256:d4d9b9a07e28f8795ebca83b4b3bf98febb65f956e1364ac32483eea3d99bd8f AS sdk-amd64
+FROM sdk-${TARGETARCH} AS cross
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+ARG TARGETARCH
 ENV EMCC_CORES=1 BINARYEN_CORES=1
 WORKDIR /cross
+RUN --network=none test "$BUILDPLATFORM" = "$TARGETPLATFORM" && \
+    test "$(dpkg --print-architecture)" = "$TARGETARCH" && \
+    test "$(em++ -dumpversion)" = 6.0.10 && \
+    test "$(em++ -dumpmachine)" = wasm32-unknown-emscripten && em++ --version
 COPY --from=configured /usr/include/boost include/boost/
 COPY --from=configured /usr/include/cereal include/cereal/
 COPY --from=configured /usr/include/eigen3/Eigen include/Eigen/
@@ -174,7 +184,7 @@ COPY --from=compiler /cross/proposed.sha256 /
 FROM compiler AS config-wasm
 COPY wasm/plan-compiler.sha256 selection.hpp ./
 COPY config/module.cpp config/options.hpp config/reader.hpp config/record.hpp config/
-RUN --network=none sha256sum -c plan-compiler.sha256 && \
+RUN --network=none sha256sum plan-compiler.wasm && sha256sum -c plan-compiler.sha256 && \
     rm module.o && emar rcs config-core.a print/*.o ./*.o && \
     em++ @flags -c config/module.cpp -o config.o && \
     sh link-plan.sh config.wasm config.o deny.o offline.o config-core.a && \
@@ -191,7 +201,7 @@ COPY --from=config-wasm /cross/proposed.sha256 /
 # in the pinned unit, not the orientation draw or subsequent trial logic.
 FROM compiler AS singleton
 COPY wasm/plan-compiler.sha256 wasm/singleton.hpp ./
-RUN --network=none sha256sum -c plan-compiler.sha256 && \
+RUN --network=none sha256sum plan-compiler.wasm && sha256sum -c plan-compiler.sha256 && \
     unit=src/libslic3r/Fill/FillRectilinear.cpp && \
     echo "653ba1750d6edc678fc5ed96a413270de79c295c586ccdfffb20110528c30087  $unit" | sha256sum -c - && \
     sed -i -e '17a#include "singleton.hpp"' \
@@ -216,12 +226,7 @@ FROM config-observer AS stock-plan-native
 COPY config-reference.sha256 /
 RUN --network=none cd /build && sha256sum -c /config-reference.sha256
 COPY stock/fixture.hpp stock/reference.cpp /port/stock/
-RUN --network=none printf '%s\n' \
-        'add_executable(stock-reference /port/stock/reference.cpp)' \
-        'target_include_directories(stock-reference PRIVATE /port)' \
-        'target_link_libraries(stock-reference PRIVATE libslic3r TBB::tbb)' \
-        'target_link_options(stock-reference PRIVATE -Wl,--gc-sections)' >> CMakeLists.txt && \
-    cmake --build /build -j1 --target stock-reference && \
+RUN --network=none sh /port/build-reference.sh stock-reference stock/reference.cpp && \
     cd /build && ! cmp -s stock-reference config-reference && \
     wc -c stock-reference && sha256sum stock-reference > proposed.sha256
 
@@ -239,7 +244,8 @@ COPY --from=config-wasm /cross/config.wasm .
 COPY --from=config-wasm /cross/config/ config/
 COPY wasm/plan-singleton.sha256 config/config.sha256 selection.hpp ./
 COPY stock/fixture.hpp stock/wasm.hpp stock/
-RUN --network=none sha256sum -c plan-singleton.sha256 config.sha256 && \
+RUN --network=none sha256sum plan-singleton.wasm config.wasm && \
+    sha256sum -c plan-singleton.sha256 config.sha256 && \
     em++ @flags -DPRUSA_STOCK_PLAN -c config/module.cpp -o module.o && \
     sh link-plan.sh plan-stock.wasm && \
     node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \

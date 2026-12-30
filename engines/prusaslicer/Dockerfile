@@ -1,6 +1,17 @@
-FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS tools
+FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS platform
+FROM platform AS platform-arm64
+RUN test "$(dpkg --print-architecture)" = arm64
+ENV MULTIARCH=aarch64-linux-gnu LOADER=/lib/ld-linux-aarch64.so.1
+
+FROM platform AS platform-amd64
+RUN test "$(dpkg --print-architecture)" = amd64
+ENV MULTIARCH=x86_64-linux-gnu LOADER=/lib64/ld-linux-x86-64.so.2
+
+FROM platform-${TARGETARCH} AS tools
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
 # Only acquire from a signed, pinned trixie package index.
-RUN test "$(dpkg --print-architecture)" = arm64 && \
+RUN test "$BUILDPLATFORM" = "$TARGETPLATFORM" && test "$(uname -m)" = "${MULTIARCH%%-*}" && \
     rm /etc/apt/sources.list.d/debian.sources && \
     echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list && \
     echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20261228T000000Z trixie-security main' >> /etc/apt/sources.list && \
@@ -15,6 +26,10 @@ RUN test "$(dpkg --print-architecture)" = arm64 && \
     libopenvdb-dev libtbb-dev libz3-dev libexpat1-dev nlohmann-json3-dev zlib1g-dev && \
     dpkg-query -W > /toolchain.tsv
 ENV CC=clang CXX=clang++
+RUN --network=none test "$(gcc -print-multiarch)" = "$MULTIARCH" && \
+    test "$(clang -dumpmachine)" = "$(clang++ -dumpmachine)" && \
+    case "$(clang++ -dumpmachine)" in "${MULTIARCH%%-*}"-*-linux-gnu|"${MULTIARCH}") ;; *) exit 1 ;; esac && \
+    clang++ --version
 
 FROM tools AS configured
 WORKDIR /src
@@ -38,7 +53,7 @@ RUN --network=none unzip -q heatshrink.zip && \
 RUN --network=none cmake -G Ninja -B /build -DSLIC3R_GUI=OFF -DSLIC3R_BUILD_TESTS=OFF \
         -DSLIC3R_ENABLE_FORMAT_STEP=OFF -DSLIC3R_DESKTOP_INTEGRATION=OFF -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_FLAGS_RELEASE="-O0 -g0 -DNDEBUG -ffunction-sections -fdata-sections" \
-        -DOPENVDB_FIND_MODULE_PATH=/usr/lib/aarch64-linux-gnu/cmake/OpenVDB
+        -DOPENVDB_FIND_MODULE_PATH=/usr/lib/$MULTIARCH/cmake/OpenVDB
 
 FROM configured AS core
 RUN --network=none cmake --build /build -j2 --target libslic3r
@@ -53,13 +68,13 @@ RUN --network=none printf '%s\n' \
         'target_link_options(prusa-check PRIVATE -Wl,--gc-sections)' >> CMakeLists.txt && \
     cmake --build /build -j2 --target prusa-check
 # Stage only the test executable, one verified catalog and its runtime.
-RUN --network=none mkdir -p /runtime/usr/lib/aarch64-linux-gnu /runtime/profiles && \
+RUN --network=none mkdir -p /runtime/usr/lib/$MULTIARCH /runtime/profiles && \
     cp resources/profiles/PrusaResearch.ini /runtime/profiles && \
     cp /build/prusa-check /toolchain.tsv /runtime && \
-    /lib/ld-linux-aarch64.so.1 --list /build/prusa-check > /closure && \
+    "$LOADER" --list /build/prusa-check > /closure && \
     ! grep -Ei 'wx_|libgtk|libcurl|libusb|libhidapi|not found' /closure && \
-    awk '$2 == "=>" {print $3}' /closure | xargs cp -L -t /runtime/usr/lib/aarch64-linux-gnu && \
-    cd /runtime && sha256sum prusa-check profiles/PrusaResearch.ini toolchain.tsv usr/lib/aarch64-linux-gnu/* > build.sha256
+    awk '$2 == "=>" {print $3}' /closure | xargs cp -L -t /runtime/usr/lib/$MULTIARCH && \
+    cd /runtime && sha256sum prusa-check profiles/PrusaResearch.ini toolchain.tsv usr/lib/$MULTIARCH/* > build.sha256
 
 FROM adapter AS config-observer
 COPY candidate.sha256 /
@@ -67,12 +82,8 @@ RUN --network=none cd /runtime && sha256sum -c /candidate.sha256 && \
     sha256sum --quiet -c build.sha256 && \
     sha256sum prusa-check build.sha256 toolchain.tsv profiles/PrusaResearch.ini /src/source.tgz
 COPY config/ /port/config/
-RUN --network=none printf '%s\n' \
-        'add_executable(config-reference /port/config/observer.cpp)' \
-        'target_include_directories(config-reference PRIVATE /port)' \
-        'target_link_libraries(config-reference PRIVATE libslic3r TBB::tbb)' \
-        'target_link_options(config-reference PRIVATE -Wl,--gc-sections)' >> CMakeLists.txt && \
-    cmake --build /build -j1 --target config-reference && \
+COPY build-reference.sh /port/
+RUN --network=none sh /port/build-reference.sh config-reference config/observer.cpp && \
     cd /build && wc -c config-reference && sha256sum config-reference > proposed.sha256
 
 FROM scratch AS config-digest

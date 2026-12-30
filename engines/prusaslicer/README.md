@@ -288,6 +288,44 @@ Use actual configured bed bounds; no profile-specific coordinate fixups.
   planner defaults. Only a bed-boundary refusal returns `-3`; ordinary
   refusal (`-1`) and output overflow (`-2`) cannot stand in for it.
 
+## Stock build identities on both CPUs
+
+For [#176](https://github.com/prism3d-app/prism3d-slicer/issues/176), run
+**one** command per fresh native Linux runner with Docker and BuildKit:
+
+```sh
+sh engines/prusaslicer/verify.sh --amd64-stock-build  # Linux x86_64 only
+sh engines/prusaslicer/verify.sh --arm64-stock-build  # Linux aarch64 only
+```
+
+Each command checks the host and Docker daemon before fetching inputs.
+The build checks the builder, Debian architecture and native compiler
+target. The Emscripten 6.0.10 [platform manifests](wasm/Dockerfile) come
+from index `sha256:e077d54e2b8970575ebc4f185ac1de0b95c05f2b266134d4ba27449af7aebf65`.
+Both target wasm32 with the stock `-O2` compile and `-O0` link.
+
+The [build-only targets](stock/Dockerfile) run sequentially without
+layer reuse. Only checksum files leave BuildKit. On success, stdout
+contains nine `sha256sum` records in order:
+
+1. `prusa-check`, `build.sha256` (runtime manifest), `toolchain.tsv`,
+   `config-reference`, `stock-reference`. ARM64 must match its reviewed
+   native locks. AMD64 proposes **separate** native identities.
+2. `plan-compiler.wasm`, `config.wasm`, `plan-singleton.wasm`,
+   `plan-stock.wasm`. Both CPUs must match all four existing locks.
+   A prerequisite mismatch blocks downstream links. Inspect measured
+   hashes on stderr; never substitute a CPU-specific WASM lock.
+
+Require two independent clean runs **per CPU at the same commit**.
+Compare all nine lines within each pair, then the four WASM records
+across pairs. Missing or translated runs and mismatches block review.
+These commands neither update pins nor run a candidate, evaluate a
+template or export printer files. Review native AMD64 pins separately
+before any replay. This is not evidence of plan parity or qualification.
+
+Test the selectors without Docker using
+`python3 -B -m unittest tools.ci.tests.prusa_stock_build_test`.
+
 ## Stock planner replay
 
 ```sh
