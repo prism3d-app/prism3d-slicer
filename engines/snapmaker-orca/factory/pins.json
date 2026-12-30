@@ -1,0 +1,14 @@
+{
+  "source": "27e3c596cd58ae97e36a946bef6a6619b0867af5246e6a494e54db4804e47e34",
+  "machine": "36ca1f1bf6b88275908968f306dada977c3a6701937668266e7a08818e295c27",
+  "process": "1f90bd9df56dc2df8b31008acbf2fd24ac79604698279ea2b2c6cb7c83c0e6d7",
+  "filament": "344f9f04e1aaaacbe69710ed22b3caa200d633561f15fba41b244078761992f4",
+  "release": "8410ba5db6a9eeb875876a2a5019aa51e3a6a3b0e742d93bbed87888bb622313",
+  "gcode": {
+    "bytes": 70692,
+    "normalizedSha256": "26840b28e56c2ccdb72bb5baad84a50abbd0264d2ccee75bca1a8c6146f53b2c",
+    "effectiveSha256": "c72f1166a7d9951d204bd2c687ccf64dd3ace631cd8b484da589f5a189db842c"
+  },
+  "triangleMachine": "51f48bae01fa29a90f2f6a1fa455f6e905f90ce152b51a1ba6b30875ea2fdbfe",
+  "triangle": "c8394e7c087477a80c3905f50e32addac7a031d5c298cbfbfaf5dfbd93b4b243"
+}

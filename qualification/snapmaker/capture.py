@@ -16,7 +16,12 @@ def digest(data: bytes) -> str:
 
 
 def command(out: Path, mode: str) -> list[str]:
+    if mode not in ("leaves", "flat", "slice", "factory", "triangle"):
+        raise ValueError(f"Unknown Snapmaker control: {mode}")
+
     def preset(kind):
+        if mode in ("factory", "triangle"):
+            return str(out / f"{kind}.json")
         path = INPUT / f"{kind}.json"
         if mode == "leaves":
             name = json.loads(path.read_bytes())["name"]
@@ -45,7 +50,7 @@ def command(out: Path, mode: str) -> list[str]:
         "2",
         "--export-settings",
         str(out / "export.json"),
-        *(["--slice", "0"] if mode == "slice" else []),
+        *(["--slice", "0"] if mode in ("slice", "factory") else []),
         str(INPUT / "original.stl"),
     ]
 
@@ -58,12 +63,18 @@ def check_loader(trace: str, inventory: str) -> list[str]:
     return sorted(re.findall(r"file=(\S+) \[0\];\s+dynamically loaded by", trace))
 
 
-def run(mode: str) -> tuple[bytes, dict]:
+def run(mode: str, presets: dict[str, bytes] | None = None) -> tuple[bytes, dict]:
+    if (mode in ("factory", "triangle")) != (presets is not None):
+        raise ValueError("Unexpected or missing factory presets")
     out = Path("/tmp") / mode
+    args = command(out, mode)
     out.mkdir()
+    if presets is not None:
+        for kind in ("machine", "process", "filament"):
+            (out / f"{kind}.json").write_bytes(presets[kind])
     with (out / "log").open("wb") as log:
         subprocess.run(
-            command(out, mode),
+            args,
             cwd="/app",
             env={
                 "HOME": str(out),
@@ -218,6 +229,14 @@ def output(data: bytes) -> dict:
     }
 
 
+def completed_plate(out: Path) -> dict:
+    result = json.loads((out / "result.json").read_bytes())
+    (plate,) = result["sliced_plates"]
+    if result["return_code"] or plate["id"] != 1 or plate["triangle_count"] != 12:
+        raise ValueError("Unexpected Snapmaker plate result")
+    return plate
+
+
 def capture() -> dict:
     selection = json.loads((INPUT / "selection.json").read_bytes())
     leaves, leaf_log = run("leaves")
@@ -226,10 +245,7 @@ def capture() -> dict:
     if flat != sliced or leaf_log != flat_log or flat_log["log"] != slice_log["log"]:
         raise ValueError("Unexpected settings or diagnostic difference between runs")
     out = Path("/tmp/slice")
-    result = json.loads((out / "result.json").read_bytes())
-    (plate,) = result["sliced_plates"]
-    if result["return_code"] or plate["id"] != 1 or plate["triangle_count"] != 12:
-        raise ValueError("Unexpected Snapmaker plate result")
+    plate = completed_plate(out)
     return {
         "distribution": "snapmaker-orca",
         "decision": "no-go",

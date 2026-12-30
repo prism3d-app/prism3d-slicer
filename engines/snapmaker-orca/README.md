@@ -2,8 +2,9 @@
 
 [Issue #26](https://github.com/prism3d-app/prism3d-slicer/issues/26) now has
 [repeatable native output](native.json) from the **Snapmaker Linux x86-64
-release CLI**, not a qualified reference. Raw and flattened settings
-disagree and the CLI logs an error even when it reports success. Keep
+release CLI**, not a qualified reference. [Snapmaker's source loader](factory/README.md)
+confirms **Klipper**, not the raw leaf export's Marlin. Eight factory
+vs CLI differences and an exclusion error remain visible. Keep
 [#28](https://github.com/prism3d-app/prism3d-slicer/issues/28) blocked.
 The stock comparison ran and failed independently. Differences *between*
 distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-adapters.md),
@@ -11,7 +12,7 @@ distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-ada
 
 | Distribution, target and output | Evidence | Decision |
 | --- | --- | --- |
-| `snapmaker-orca` 2.4.3, Linux x86-64 under translation on ARM64, U1 0.4 mm, one PLA, Textured PEI, G-code | Two offline runs of the direct release ELF. Settings, logs, effective config and normalized output reproduced. | **No-go** for qualification: unresolved factory settings, exclusion diagnostic and build provenance. |
+| `snapmaker-orca` 2.4.3, Linux x86-64 under translation on ARM64, U1 0.4 mm, one PLA, Textured PEI, G-code | Two offline runs of the direct release ELF. Factory presets change metadata but not executable bytes vs the flattened control. | **No-go** for qualification: source/CLI project differences, exclusion handling and build provenance. |
 | Same selection, Linux ARM64 Flatpak | Source, packaged inputs and geometry checked. No execution, settings export or toolpath. | **No-go**. Do not launch the desktop bundle. |
 | Same Snapmaker selection, browser | No candidate. | **No-go**; no browser parity, warnings, estimates or resource results. |
 | `orca` 2.5.5, same plate, Linux ARM64 vs serial wasm32 in offline Chromium 161.0.8219.4 | Frozen helper and worker both sliced. Effective config matches; six layers differ. | **No-go** for this worker. The helper is a test control, not an approved engine. |
@@ -196,9 +197,9 @@ from any new headless build.
 | [Bundled sources][bundled] | Inspect actual linked files and headers. Examples: `libnest2d/LICENSE.txt` LGPLv3, `mcut/LICENSE.txt` and `LICENSE.GPL.txt` GPLv3 option, `minilzo/minilzo.c` GPL-2.0-or-later, Expat and miniz permission notices. Eigen's `COPYING.README` mentions MPL2, BSD and LGPL; do not assume all referenced texts are included. Review CGAL per header. |
 | Profiles, templates, bed art and branding | No separate license/notice file found in the pinned profile repository. No redistribution grant inferred from bundling or from the parent project. Keep these out of Git and resolve rights independently of [stock](../../docs/orca-license-review.md). |
 
-Before reconsidering: establish a same-source Snapmaker build with pinned
-toolchain, dependencies and patches, independently verify factory preset
-resolution and explain the diagnostic, then compare the same plate's effective config,
+Before reconsidering: extend the [pinned settings probe](factory/README.md)
+to a full same-source Snapmaker slice, resolve the project differences
+and verify exclusion semantics beyond display geometry. Compare the same plate's effective config,
 paths, temperatures, extrusion, tools, warnings and estimates with a
 matching Snapmaker browser build. Test real transitions and limits
 separately. Require corresponding source including build scripts and
@@ -214,6 +215,7 @@ Linux amd64 Docker with BuildKit (tested under translation on ARM64):
 
 ```sh
 sh engines/snapmaker-orca/run.sh
+sh engines/snapmaker-orca/run.sh --factory  # also needs native ARM64 Docker
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
@@ -223,7 +225,9 @@ image. Each replay uses a fresh non-root container, read-only root,
 no network or host mounts, no capabilities, no new privileges, two CPUs,
 2 GiB memory, 128 PIDs, 64 MiB no-exec `/tmp`, 8 MiB per file, 25 s per
 CLI and 90 s overall per container. No app launcher or stock approval.
-Only the summary leaves each container. Both must match `native.json`.
+Only the summary leaves each release container. Both must match `native.json`.
+The optional [factory run](factory/README.md) repeats these controls
+before checking source-resolved inputs, output and a diagnostic variant.
 Success reproduces a **refusal**, not qualification. No browser, stock
 build, printer, account or service is required.
 

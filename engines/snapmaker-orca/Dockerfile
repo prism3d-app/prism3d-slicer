@@ -21,6 +21,15 @@ RUN --network=none --mount=type=bind,source=vendor.AppImage,target=/image \
     cd /app && test -z "$(find . ! -type f ! -type d)" && \
     find bin resources -type f | sort | xargs -d '\n' sha256sum > /actual && \
     cmp /release.sha256 /actual
+# Check the entire manufacturer catalog against the gitlink, without adding
+# other printers to the CLI's search path. The index is pinned above.
+RUN --network=none --mount=type=bind,source=vendor.AppImage,target=/image \
+    unsquashfs -processors 1 -no-xattrs -o 944632 -d /check /image resources/profiles/Snapmaker && \
+    cd /check/resources/profiles && test -z "$(find . ! -type f ! -type d)" && \
+    find Snapmaker -type f -name '*.json' -print0 > /paths && sort -z /paths > /sorted && \
+    xargs -0 sha256sum < /sorted > /catalog && \
+    echo 'cd536d02083360fd019134ab18bb9c93bd78e1c23633ca8a1c3f47656a1e66bc  /catalog' | sha256sum -c - && \
+    cd / && rm -r /check
 USER 65534:65534
 # The ELF's RUNPATH ends with an empty component. Keep cwd read-only and off scratch.
 WORKDIR /app
@@ -32,5 +41,6 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
 COPY in/ /in/
 RUN --network=none cd / && sha256sum in/* > /tmp/inputs && \
     echo 'fae52b33a377f4098d165b96f60e5fbd2b7de161d69a27aa1d3cd8e2d9c7d3e6  /tmp/inputs' | sha256sum -c -
-COPY capture.py /
-ENTRYPOINT ["timeout", "-k", "5", "90", "python3", "-I", "/capture.py"]
+COPY capture.py factory.py /usr/lib/python3/dist-packages/qualification/snapmaker/
+COPY pins.json /
+ENTRYPOINT ["timeout", "-k", "5", "90", "python3", "-IB", "-m"]
