@@ -1,4 +1,4 @@
-"""Build and inspect ARM64 partial links. Never load or execute either object."""
+"""Build and inspect ARM64 partial links. Never load or execute the objects."""
 
 import hashlib
 import json
@@ -8,21 +8,26 @@ from collections import Counter
 from pathlib import Path
 
 if __package__:
-    from . import backup, filters
+    from . import backup, filters, geometry
 else:
     import backup
     import filters
+    import geometry
 
 ROOT = Path(__file__).parent
 OBJECT = Path("build/carbon.o")
 ISOLATED = Path("build/isolated.o")
 EXPORT = Path("build/export.o")
+GEOMETRY = Path("build/geometry.o")
 # #152: reviewed ARM64 runs 52794079405 and 52794100356.
 CONTROL = "4d966b7146870940cab040770f7b673f576f046b361d68ad65338de9f448eaf9"
 INVENTORY = "3f19ca1ff62a7b180a840c04047c29adb8f2a71a795be959bc01430b58488459"
 # #154: reviewed ARM64 runs 52798538376 and 52798559752.
 ISOLATED_CONTROL = "127a9321c71cd5f9757cc5c1f5264ea0dba17710858b60a5cfc47bd4600b317d"
 ISOLATED_INVENTORY = "caeffed189f120b2fb07206c17587e9a5c8e6935f4b5a324726637ef8347c27e"
+# #156: reviewed ARM64 runs 52804462332 and 52804482959.
+EXPORT_CONTROL = "7a3a15be89628b6243f5b10bdc5c3bb23a974919866f055bcfe6b2aae3359912"
+EXPORT_INVENTORY = "a8d629f7ab23b5a9b22bc3e9e2f4b87fdd453e1225f039ecaf25112aa15f88c2"
 ENTRIES = (
     "PresetBundle::load_vendor_configs_from_json",
     "PresetBundle::full_config",
@@ -113,7 +118,7 @@ def inspect_object(path, required, calls):
         raise ValueError("expected an ARM64 relocatable object")
     symbols = subprocess.check_output(["nm", "-C", path], text=True)
     inspect_symbols(symbols, required)
-    if path == EXPORT:
+    if path in (EXPORT, GEOMETRY):
         filters.require_filters(symbols)
     check_calls(subprocess.check_output(["objdump", "-rC", path], text=True), calls)
     return sorted(re.findall(r"^\s+U (.+)$", symbols, re.MULTILINE))
@@ -153,15 +158,29 @@ def verify_controls():
     report(ISOLATED, isolated, hashes)
 
 
-def main():
+def verify_export():
     verify_controls()
     subprocess.run(
         ["cmake", "--build", "build", "-j1", "--target", "export_filters"], check=True
     )
     exported = inspect_object(EXPORT, GUARDED_ENTRIES, GUARDED_CALLS)
     filters.compare(ISOLATED, EXPORT)
+    hashes = digests(EXPORT, exported)
+    if hashes != (EXPORT_CONTROL, EXPORT_INVENTORY):
+        raise ValueError("unreviewed export control")
+    print("Verified export SHA-256:")
+    report(EXPORT, exported, hashes)
+
+
+def main():
+    verify_export()
+    subprocess.run(
+        ["cmake", "--build", "build", "-j1", "--target", "geometry"], check=True
+    )
+    unresolved = inspect_object(GEOMETRY, GUARDED_ENTRIES, GUARDED_CALLS)
+    geometry.compare(EXPORT, GEOMETRY)
     print("Proposed SHA-256 (build only, not reviewed):")
-    report(EXPORT, exported, digests(EXPORT, exported))
+    report(GEOMETRY, unresolved, digests(GEOMETRY, unresolved))
 
 
 if __name__ == "__main__":

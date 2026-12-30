@@ -2,7 +2,7 @@
 
 **Build only, no-go.** This [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 diagnostic asks which parts of the real ELEGOO Slicer 1.5.3.5 print pipeline
-can compile and link together. It produces three relocatable ARM64 objects
+can compile and link together. It produces four relocatable ARM64 objects
 with unresolved references, not a slicer executable or evidence of a completed slice.
 It does not unblock the adapter or qualify either printer.
 
@@ -12,13 +12,13 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed `export.o` and
+experiment runs the first command. Compare the proposed `geometry.o` and
 undefined-symbol SHA-256 values on **two fresh runners at the same SHA**
 before review. Neither is a trusted lock. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
-## What all three objects contain
+## What all four objects contain
 
 - [The fixed entry point](carbon.cpp) selects the ECC04 machine, its
   PECC04020 process and EPLAECC filament through `PresetBundle`, sets
@@ -116,7 +116,7 @@ units from the verified source:
   when the buffer flushes. Linking conditional filters does not show
   that this particular plate would use them.
 
-The [dependency check](filters.py) compares raw global linker names
+The [dependency check](filters.py) compares [raw global linker names](abi.py)
 and symbol types, not just the net size of the demangled `U` inventory.
 It includes undefined weak functions and objects (`w`, `v`), and
 reports newly required symbols separately from resolved ones. A
@@ -154,6 +154,61 @@ other core definitions and the final external library link are still
 missing. No command, temperature, timing or extrusion equivalence follows
 from this diagnostic.
 
+## Fourth link: planar geometry and clipping
+
+Require the `export.o` and 881-entry undefined inventory from
+[ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52804462332/job/163450045812)
+and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52804482959/job/163450116154)
+at `9159890a`, including the original export dependency checks.
+Only then add the manufacturer's [geometry units](CMakeLists.txt)
+to the same partial link. These use the pinned archive's points, lines,
+polygons, bounding boxes, transforms, hulls, circles, arc fitting,
+Clipper and Clipper2 code. There are no new packages or geometry patches.
+
+The cooling buffer's previously unresolved `ArcSegment::calc_arc_length`
+must become a strong text definition with the same single ARM64 call
+site. The [manufacturer implementation][arcs] uses the XY radius and
+directed angle, treating coincident endpoints as a full circle. This
+checks which code is linked, **not** the resulting arc time or motion.
+
+The [geometry check](geometry.py) records separate SHA-256 inventories
+for the following changes to the 881 undefined entries. Each record is
+the `nm` type, one space, the raw name and LF, sorted by raw name then
+type. These are distinct from the whole object's demangled undefined
+inventory. On ARM64 the new object has **745 undefined entries** plus
+the unchanged weak `__cxa_pure_virtual` reference.
+
+| Change from `export.o` | Count | Static evidence |
+| --- | ---: | --- |
+| Strong text definitions (`T`) | 110 | Exact overload inventory and a retained `CALL26` for each definition in `geometry.o` |
+| Weak functions (`W`) | 12 | Explicit [bounding box template instantiations][bounds]; check each raw name, binding and call count before and after |
+| Weak objects (`V`) | 3 | `Polygon`, `Polyline` and `Polyline3` vtables; check counts of both `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC` per name in each object |
+| Discarded (`U` to absent) | 18 | Exact names, no retained relocation in the control, **not** definitions |
+| Newly undefined (`U`) | 7 | Exact names and separate relocation inventory below |
+
+The 15 weak definitions are **not** strong resolutions. Only these exact
+transitions are measured separately for geometry; the export control
+still rejects weak replacements. The point bounding-box merge goes
+from two to five calls; the `Polyline` vtable goes from six to seven
+GOT pairs. The other weak relocation counts are unchanged.
+
+| New undefined entry | Retained relocations |
+| --- | ---: |
+| `nextafter` ([polygon angle threshold][threshold]) | 1 call |
+| `nearbyint` | 0 |
+| `std::ostream::operator<<(long)` | 0 |
+| `__cxa_throw_bad_array_new_length` | 0 |
+| `Slic3r::chain_clipper_polynodes` | 0 |
+| `Slic3r::Geometry::MedialAxis` constructor | 0 |
+| `Slic3r::Geometry::MedialAxis::build` | 0 |
+
+An undefined name without a retained relocation is **not** evidence
+that a final executable will link. The manufacturer [still calls the
+medial axis][medial] from `ExPolygon` and [chain ordering][chain] from
+clipping. No implementation is substituted, and this partial link
+does not exercise them. A retained definition or call site likewise
+does not prove a job executes it.
+
 ## Isolation and remaining work
 
 The [print-build stage](../factory/Dockerfile) branches from the factory's
@@ -182,3 +237,8 @@ still apply. No distribution, qualification or enablement.
 [cooling]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/CoolingBuffer.cpp#L316-L335
 [arc-use]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/CoolingBuffer.cpp#L439-L468
 [arc-definition]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Circle.cpp#L624-L627
+[arcs]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Circle.cpp#L592-L627
+[bounds]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/BoundingBox.cpp#L69-L218
+[threshold]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Polygon.cpp#L276-L301
+[medial]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/ExPolygon.cpp#L261-L269
+[chain]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/ClipperUtils.cpp#L971-L1004
