@@ -11,7 +11,7 @@ No app Help change: there is no user-facing selection or UI here.
 From the slicer root, with Python 3.11+:
 
 ```sh
-python3 -B -m unittest tools.ci.tests.qualification_test
+python3 -B -m unittest tools.ci.tests.qualification_test tools.ci.tests.qualification_architectures_test
 ```
 
 These reduced fixtures test the policy without a compiler, Docker or
@@ -78,8 +78,53 @@ historical deadline cases alone take at least two minutes.
    the exact browser build and set of subjects, with the digest of the
    underlying report. A failed suite, a missing row, a different variant
    or missing evidence cannot pass. Do not ingest self-reported booleans
-   or serialized comparison reports as attestations. A match is only
-   evidence for [the qualification handoff](../../docs/engine-architecture.md#qualification-handoff).
+   or serialized comparison reports as attestations. A single-run `status`
+   of `match` is diagnostic only; its `qualification` is always `blocked`.
+
+## Combine native evidence
+
+For [#176](https://github.com/prism3d-app/prism3d-slicer/issues/176), apply
+the same check to stock OrcaSlicer, PrusaSlicer, Bambu Studio, Snapmaker
+Orca and ELEGOO Slicer, **one distribution and reviewed build at a time**.
+Use [architectures.py](architectures.py) in the trusted test coordinator:
+
+```python
+from qualification.comparisons import architectures as arch
+
+reviewed = arch.Candidate(checkout_sha, target, locked_wasm_sha256, locked_worker_sha256)
+required = {"arm64": arm_cases, "amd64": amd_cases}
+arm = arch.Report(arm_job, arm_builds, arm_comparisons, arm_resources)
+amd = arch.Report(amd_job, amd_builds, amd_comparisons, amd_resources)
+decision = arch.qualify(reviewed, required, (arm, amd))
+```
+
+- Set the review pins independently of the observations. Keep identical
+  `Case` keys, `Subject`s, settings, normalized exports and limits. Pin
+  the exact `Build`s per CPU: runtime labels and recipe digests can differ
+  for host toolchains. The browser artifact is the common WASM; native
+  executable pins must be disjoint. No automatic repinning.
+- Record `Job` from trusted runner evidence, not a matrix label. Require
+  verified native Linux execution throughout, including the browser and
+  reference; if unknown or translated, `native_linux` is not true. Record
+  canonical `arm64` or `amd64`, runner identity and unique job identity
+  (run, attempt, job and matrix replica). Measure the actual bytes with
+  `Candidate.measure(revision, target, wasm, worker)` and record the
+  measured recipe digest. `builds` holds two clean builds on distinct
+  runners and jobs per CPU. A build job may also run the comparison.
+- Pass the complete flat `gate.compare` rows and `Resources` for that job.
+  Keep distinct resource report digests including run provenance. Require
+  the original time, memory, scratch and write limits, cancellation and
+  recovery. Diagnostic extensions or an expected timeout are **not** passes.
+  The coordinator checks `assess` on both and compares all three captures
+  per case across hosts, not just the `status` fields.
+
+Pass only the reports actually available, even an empty tuple. Anything
+short of both complete reports returns `qualification: blocked` with a
+reason. No existing replay supplies that pair. The
+[executable example](../../tools/ci/tests/qualification_architectures_test.py)
+uses reduced controls, not production evidence. This in-memory check does
+not authenticate a runner, transport reports or authorize packages. Only
+a combined `match` can support [the qualification handoff](../../docs/engine-architecture.md#qualification-handoff).
 
 ## U1 evidence and limits
 

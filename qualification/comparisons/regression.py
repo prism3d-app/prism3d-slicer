@@ -13,6 +13,7 @@ class Regression(unittest.TestCase):
 
     def test_complete_matrix_stays_blocked(self):
         self.assertEqual(self.result["status"], "blocked")
+        self.assertEqual(self.result["qualification"], "blocked")
         self.assertEqual(self.result["blocked"], ["missing resource evidence"])
         self.assertEqual(
             self.result["widthControl"]["blocked"],
