@@ -71,22 +71,15 @@ def check_events(target, paths, lines):
             raise ValueError(f"print schedule: expected {expected}, got {actual}")
 
 
-def motion_kind(command, axes, wiping):
-    xy = axes.keys() & {"X", "Y"}
+def linear_kind(axes, wiping):
     e = Decimal(axes.get("E", "0"))
-    if command in ("G2", "G3"):
-        if xy or "E" in axes or not {"I", "J", "Z"} <= axes.keys():
-            raise ValueError(f"unexpected arc: {axes}")
-        return "arc-lift"
-    if axes.keys() - set("XYZEF") or ("E" in axes and "Z" in axes):
-        raise ValueError(f"unexpected G1 axes: {axes}")
-    if xy:
+    if axes.keys() & {"X", "Y"}:
         return horizontal(e, wiping, "Z" in axes)
     if "Z" in axes:
         return "vertical"
     if "E" in axes:
         return "retract" if e < 0 else "prime"
-    if axes.keys() == {"F"}:
+    if "F" in axes:
         return "feed"
     raise ValueError(f"unclassified motion: {axes}")
 
@@ -103,6 +96,27 @@ def horizontal(e, wiping, has_z):
     return "travel-xyz" if has_z else "travel-xy"
 
 
+def motion_kind(command, axes, wiping):
+    if command == "G1":
+        if axes.keys() - set("XYZEF") or ("E" in axes and "Z" in axes):
+            raise ValueError(f"unexpected G1 axes: {axes}")
+        return linear_kind(axes, wiping)
+    if axes.keys() & {"X", "Y", "E"} or not {"I", "J", "Z"} <= axes.keys():
+        raise ValueError(f"unexpected arc: {axes}")
+    return "arc-lift"
+
+
+def parse_axes(args):
+    axes = {}
+    for word in args:
+        if word[0] in axes or not re.fullmatch(
+            r"[XYZEFIJP]-?(?:\d+\.?\d*|\.\d+)", word
+        ):
+            raise ValueError(f"unexpected motion word: {word}")
+        axes[word[0]] = word[1:]
+    return axes
+
+
 def motion(line):
     words = line.partition(";")[0].split()
     if not words:
@@ -114,26 +128,29 @@ def motion(line):
         raise ValueError(f"unsupported motion or mode: {line}")
     if command not in ("G1", "G2", "G3"):
         return None
-    axes = {}
-    for word in args:
-        if word[0] in axes or not re.fullmatch(
-            r"[XYZEFIJP]-?(?:\d+\.?\d*|\.\d+)", word
-        ):
-            raise ValueError(f"unexpected motion word: {line}")
-        axes[word[0]] = word[1:]
-    return command, axes
+    return command, parse_axes(args)
+
+
+def tag_wipes(lines):
+    wiping = False
+    for line in lines:
+        if line in (";WIPE_START", ";WIPE_END"):
+            if wiping == (line == ";WIPE_START"):
+                raise ValueError(f"unpaired wipe marker: {line}")
+            wiping = not wiping
+        elif wiping and line.startswith((TOWER, RETURN, ";Z:", ";TYPE:")):
+            raise ValueError(f"wipe crosses section: {line}")
+        else:
+            yield line, wiping
+    if wiping:
+        raise ValueError("unfinished wipe")
 
 
 def phases(lines):
     phase = "start"
     layer = None
-    wiping = False
-    for line in lines:
-        if line in (";WIPE_START", ";WIPE_END"):
-            if wiping == (line == ";WIPE_START"):
-                raise ValueError(f"unpaired {phase} wipe")
-            wiping = not wiping
-        elif line.startswith(";Z:"):
+    for line, wiping in tag_wipes(lines):
+        if line.startswith(";Z:"):
             # %g emits 0.2 in the layer tag; GCodeFormatter emits Z.2.
             phase, layer = "model", line[3:].removeprefix("0")
         elif line == TOWER:
@@ -144,8 +161,6 @@ def phases(lines):
             phase = "end"
         elif move := motion(line):
             yield phase, layer, wiping, move, line
-    if wiping:
-        raise ValueError("unfinished wipe")
 
 
 def plate_extrusions(lines, counts):
