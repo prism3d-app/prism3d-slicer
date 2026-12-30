@@ -1,0 +1,52 @@
+// No host services. libc initializes its locale against an empty environment.
+// Only a bounded diagnostic stream may write to stderr.
+const deny = () => { throw Error("unexpected WASI call"); };
+
+self.onmessage = async ({ data: { input, pin } }) => {
+  try {
+    const bytes = await (await fetch("/mesh.wasm")).arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    if (hash.toHex() !== pin) return postMessage("digest");
+    const module = await WebAssembly.compile(bytes);
+    const wasi = {
+      fd_read: deny, fd_close: deny, fd_seek: deny,
+      environ_sizes_get(count, size) {
+        const view = new DataView(api.memory.buffer);
+        view.setUint32(count, 0, true);
+        view.setUint32(size, 0, true);
+        return 0;
+      },
+      environ_get() { return 0; }, // zero entries, no bytes to copy
+      fd_write: write,
+    };
+    for (const { module: namespace, name, kind } of WebAssembly.Module.imports(module)) {
+      if (namespace !== "wasi_snapshot_preview1" || !Object.hasOwn(wasi, name) || kind !== "function")
+        deny();
+    }
+    let diagnostic = "", diagnosticBytes = 0;
+    const { exports: api } = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
+    function write(fd, iov, count, written) {
+      if (fd !== 2 || count > 16) deny();
+      const buffer = api.memory.buffer, view = new DataView(buffer);
+      let total = 0;
+      for (let i = 0; i < count; ++i, iov += 8) {
+        const start = view.getUint32(iov, true), size = view.getUint32(iov + 4, true);
+        diagnosticBytes += size;
+        if (diagnosticBytes > 4096) deny();
+        diagnostic += new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(buffer, start, size));
+        total += size;
+      }
+      view.setUint32(written, total, true);
+      return 0;
+    }
+    api._initialize();
+    if (input.length !== 75) return postMessage("input");
+    new Float32Array(api.memory.buffer, api.input(), input.length).set(input);
+    const n = api.slice(input.length);
+    if (n < 0 || n > 375) throw Error("invalid contour count");
+    const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
+    postMessage({ words, diagnostic });
+  } catch (error) {
+    postMessage({ error: String(error) });
+  }
+};

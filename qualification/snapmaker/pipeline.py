@@ -108,9 +108,17 @@ def moved_plate(presets: dict, control: dict) -> bytes:
     return data
 
 
-if __name__ == "__main__":
-    bundle = json.load(sys.stdin)
+def replay(bundle: dict) -> tuple[dict, dict[str, bytes]]:
     control, presets = factory.replay(bundle)
-    compare("original", bundle, Path("/tmp/factory/plate_1.gcode").read_bytes())
-    compare("moved", bundle, moved_plate(presets, control))
+    plates = {
+        "original": Path("/tmp/factory/plate_1.gcode").read_bytes(),
+        "moved": moved_plate(presets, control),
+    }
+    for name, data in plates.items():
+        compare(name, bundle, data)
+    return control, plates
+
+
+if __name__ == "__main__":
+    control, _ = replay(json.load(sys.stdin))
     print(json.dumps(control, indent=2, sort_keys=True))

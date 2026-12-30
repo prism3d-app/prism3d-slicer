@@ -7,6 +7,9 @@
 #include <nlohmann/json.hpp>
 #include <tbb/task_arena.h>
 #include <fstream>
+#ifdef SNAPMAKER_PROJECT
+#include "TriangleMeshSlicer.hpp"
+#endif
 
 using namespace Slic3r;
 using nlohmann::json;
@@ -93,6 +96,35 @@ void export_plate(Print &print, const std::string &name)
                                          {"warnings", warnings}};
 }
 
+#ifdef SNAPMAKER_PROJECT
+// Feed the same repaired, world-space mesh and actual Print planes to the
+// native multi-plane slicer and the browser. No contour simplification.
+void contours(const PrintObject &object, const std::string &name)
+{
+    TriangleMesh mesh;
+    if (!mesh.ReadSTLFile(("/in/" + name + ".stl").c_str()))
+        throw std::runtime_error("could not read reference mesh");
+    json vertices = json::array(), indices = json::array(), layers = json::array();
+    for (const auto &v : mesh.its.vertices)
+        vertices.push_back({v.x(), v.y(), v.z()});
+    for (const auto &f : mesh.its.indices)
+        indices.push_back({f.x(), f.y(), f.z()});
+    std::vector<float> planes;
+    for (const auto *layer : object.layers())
+        planes.push_back(float(layer->slice_z));
+    for (const auto &rings : slice_mesh(mesh.its, planes, MeshSlicingParams{})) {
+        if (rings.size() != 1)
+            throw std::runtime_error("expected a single contour");
+        json points = json::array();
+        for (const auto &p : rings.front().points)
+            points.push_back({p.x(), p.y()});
+        layers.push_back(points);
+    }
+    std::ofstream(name + ".contours.json") << json{{"vertices", vertices}, {"indices", indices},
+                                                   {"planes", planes}, {"layers", layers}};
+}
+#endif
+
 void slice(const DynamicPrintConfig &config, const std::string &name, int dx)
 {
     Model model;
@@ -113,6 +145,9 @@ void slice(const DynamicPrintConfig &config, const std::string &name, int dx)
     print.process();
     if (!print.get_conflict_string().empty())
         throw std::runtime_error(print.get_conflict_string());
+#ifdef SNAPMAKER_PROJECT
+    contours(*print.get_object(0), name);
+#endif
     export_plate(print, name);
 }
 }
