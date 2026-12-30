@@ -25,6 +25,7 @@ on:
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls
+          - snapmaker-fill-build
           - elegoo
 
 permissions:

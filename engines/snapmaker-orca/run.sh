@@ -6,7 +6,7 @@ engine=engines/snapmaker-orca
 case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
-    --wasm|--walls-build) module=project ;;
+    --wasm|--walls-build|--fill-build) module=project ;;
     --walls)
         module=project
         python3 -I -c '
@@ -17,7 +17,7 @@ if not lock.is_file() or not re.fullmatch(rb"[0-9a-f]{64}  observer\n[0-9a-f]{64
     sys.exit("reviewed Snapmaker wall digests required")
 ' "$engine/walls/walls.sha256"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -56,7 +56,7 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build)
+    --wasm|--walls|--walls-build|--fill-build)
         cp -R "$engine/wasm" "$stage/"
         cat "$recipe" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
@@ -67,8 +67,15 @@ case "${1:-}" in
             browser_target=wall_browser
             probe_mode=walls
         fi
-        if test "$1" = --walls-build; then
-            docker build --progress=plain --target wall_digests --platform linux/arm64 \
+        if test "$1" = --fill-build; then
+            cp -R "$engine/fill" "$stage/"
+            cat "$engine/fill/Dockerfile" >> "$recipe"
+            source_target=fill_digests
+        elif test "$1" = --walls-build; then
+            source_target=wall_digests
+        fi
+        if test "$1" = --walls-build || test "$1" = --fill-build; then
+            docker build --progress=plain --target "$source_target" --platform linux/arm64 \
                 --iidfile "$stage/probe" -t "$probe" "$stage"
             exit 0
         fi

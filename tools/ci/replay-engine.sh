@@ -43,6 +43,7 @@ case "$1" in
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;
+    snapmaker-fill-build) exec sh engines/snapmaker-orca/run.sh --fill-build ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;
     *) echo 'Unknown engine replay' >&2; exit 2 ;;
 esac

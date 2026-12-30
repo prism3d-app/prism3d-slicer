@@ -20,6 +20,10 @@ using namespace Slic3r;
 constexpr int layers = 15, path_size = 14;
 double paths_out[layers * (1 + 2 * path_size)];
 
+#ifdef SNAPMAKER_FILL
+#include "fill.hpp"
+#endif
+
 struct Classic {
     Flow perimeter_flow, ext_perimeter_flow, smaller_ext_perimeter_flow;
     double m_mm3_per_mm, m_ext_mm3_per_mm, m_ext_mm3_per_mm_smaller_width;
@@ -28,6 +32,9 @@ struct Classic {
     const ExPolygon *upper_slices;
     double layer_height;
     Point shift;
+#ifdef SNAPMAKER_FILL
+    fill::Domain domain;
+#endif
 
     bool emit(const PerimeterGeneratorLoop &loop, double *&out) const
     {
@@ -77,6 +84,10 @@ struct Classic {
 #include "nest.inc"
         if (contours.front().size() != 1 || contours.front().front().children.size() != size_t(loop_number))
             return false;
+#ifdef SNAPMAKER_FILL
+        if (!domain.compute(last, loop_number, ext_perimeter_spacing, perimeter_spacing))
+            return false;
+#endif
         *out++ = loop_number + 1;
         return emit(contours.front().front(), out);
     }
@@ -113,6 +124,11 @@ struct Project {
         g.layer_height = i ? step : first;
         g.perimeter_flow = Flow(i ? inner : initial, g.layer_height, 0.4f);
         g.ext_perimeter_flow = Flow(i ? outer : initial, g.layer_height, 0.4f);
+#ifdef SNAPMAKER_FILL
+        const fill::Settings settings;
+        const Flow solid(i ? 0.42 : initial, g.layer_height, 0.4f);
+        g.domain = {i, shift, g.upper_slices, scale_(resolution), solid.scaled_spacing(), &settings};
+#endif
         ExPolygons region{islands[i]};
         if (!i)
             region = union_ex(elephant_foot_compensation(region, g.ext_perimeter_flow, compensation));
