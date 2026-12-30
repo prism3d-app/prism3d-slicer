@@ -124,15 +124,17 @@ def read_row(reader, selection, binary):
     mode = "bgcode" if binary else "gcode"
     print(f"{selection[0]} {mode} keys={len(options)} bytes={len(settings)} "
           f"settingsSha256={hashlib.sha256(settings).hexdigest()}")
-    return options
+    return options, settings
 
 
 def compare_formats(reader, selection):
-    plain = read_row(reader, selection, 0)
-    binary = read_row(reader, selection, 1)
+    plain, plain_bytes = read_row(reader, selection, 0)
+    binary, binary_bytes = read_row(reader, selection, 1)
     changed = sorted(k for k in plain.keys() | binary.keys() if plain.get(k) != binary.get(k))
     print(f"{selection[0]} format differences={len(changed)} keys={','.join(changed[:16])}")
-    return changed == ["binary_gcode"]
+    if changed == ["binary_gcode"]:
+        return {"gcode": plain_bytes, "bgcode": binary_bytes}
+    return None
 
 
 def compare(first, second):
@@ -144,12 +146,13 @@ def compare(first, second):
     if reader.text() != b"prusa-config-v1" or reader.word() != 2 * len(STOCK):
         raise ValueError("unexpected configuration header")
     # Evaluate every pair before rejecting unexpected format changes.
-    results = [compare_formats(reader, selection) for selection in STOCK]
+    results = {selection: compare_formats(reader, selection) for selection in STOCK}
     if reader.offset != len(first):
         raise ValueError("trailing configuration data")
-    if not all(results):
+    if not all(results.values()):
         raise ValueError("unreviewed format differences")
     print("Six stock configurations identical across runs")
+    return results
 
 
 def read(path):

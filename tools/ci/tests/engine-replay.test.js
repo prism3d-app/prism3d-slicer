@@ -32,6 +32,7 @@ const commands = {
   "prusa-singleton": "engines/prusaslicer/verify.sh --singleton",
   "prusa-config-build": "engines/prusaslicer/verify.sh --config-build",
   "prusa-config": "engines/prusaslicer/verify.sh --config",
+  "prusa-snapshot": "engines/prusaslicer/verify.sh --snapshot",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -305,9 +306,12 @@ test("Prusa singleton replay and digest collection are distinct and propagate fa
 test("Prusa config replay requires its own lock and cannot fall back to the proposal", () => {
   expect(replay(["prusa-config-build"], full, 17).exitCode).toBe(17);
   expect(replay(["prusa-config"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-snapshot"], full, 17).exitCode).toBe(17);
   expect(replay(["prusa-config", "--config-build"], full).exitCode).toBe(2);
   prusaLauncher("exit 17", (run, withoutLock) => {
     expect(withoutLock("--config").stderr.toString()).toContain("Missing reviewed config-reference.sha256");
+    expect(withoutLock("--snapshot").stderr.toString()).toContain("Missing reviewed config-reference.sha256");
+    expect(run("--snapshot", "--config").exitCode).toBe(2);
     expect(run("--config").exitCode).toBe(17);
     expect(run("--config-build").exitCode).toBe(17);
     expect(run("--config", "--config-build").exitCode).toBe(2);
@@ -315,7 +319,10 @@ test("Prusa config replay requires its own lock and cannot fall back to the prop
   });
 });
 
-test.each([0, 1, 2])("Prusa config isolates both private streams and stops on failure %i", failure => {
+test.each([
+  ["config", 0], ["config", 1], ["config", 2],
+  ["snapshot", 0], ["snapshot", 1], ["snapshot", 2],
+])("Prusa %s isolates both private streams and stops on failure %i", (mode, failure) => {
   prusaLauncher(`
 case "$1" in
     build)
@@ -341,13 +348,17 @@ case "$1" in
     *) exit 2 ;;
 esac
 `, run => {
-    const result = run("--config");
+    const result = run(`--${mode}`);
     expect(result.exitCode).toBe(failure ? 23 : 19);
     expect(result.stdout.toString()).toBe("");
     expect(result.stderr.toString()).toBe(failure === 1 ? "run 1\n" : "run 1\nrun 2\n");
   }, `
 if [ "$2" = -m ]; then
-    test "$3" = engines.prusaslicer.config.replay
+    test "$3" = engines.prusaslicer.config.${mode === "config" ? "replay" : "snapshot"}
+    if [ "$3" = engines.prusaslicer.config.snapshot ]; then
+        test "$4" = "$(dirname "$5")/source.tgz"
+        shift
+    fi
     test "$(cat "$4")" = "private 1"
     test "$(cat "$5")" = "private 2"
     exit 19

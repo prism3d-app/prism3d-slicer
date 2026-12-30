@@ -81,12 +81,15 @@ def audit(config, row):
         material["bed_temperature"],
     ) != (process_id, model, "0.4", "1", "0.2", temperature, "60"):
         raise ValueError(f"unexpected stock configuration for {model}")
+    identities = {}
     for chain in (machine, process, filament):
         encoded = json.dumps(chain, sort_keys=True, separators=(",", ":")).encode()
-        print(hashlib.sha256(encoded).hexdigest(), chain[-1][0])
+        identities[chain[-1][0]] = hashlib.sha256(encoded).hexdigest()
+    return identities
 
 
 if __name__ == "__main__":
     bundle = catalog(Path(sys.argv[1]))
     for row in STOCK:
-        audit(bundle, row)
+        for name, digest in audit(bundle, row).items():
+            print(digest, name)

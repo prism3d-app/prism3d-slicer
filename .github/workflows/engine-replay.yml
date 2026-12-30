@@ -36,6 +36,7 @@ on:
           - prusa-singleton
           - prusa-config-build
           - prusa-config
+          - prusa-snapshot
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

@@ -114,6 +114,48 @@ the binary streams to a private temporary directory removed on exit.
 Observer diagnostics are suppressed because they can contain preset data.
 Do not publish the records, print template contents or infer export parity.
 
+## Stock snapshot diagnostic
+
+```sh
+sh engines/prusaslicer/verify.sh --snapshot
+```
+
+The [#164 ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52828630441/job/163532373445)
+at `a98e91373fb18dcbe1d14a1b25c62d717c7610d6` produced identical streams
+and refused the incompatible MK4S default in both containers. Each row
+had 374 typed keys. Only `binary_gcode` changed within each pair.
+
+| Model | G-code settings bytes | BGCODE settings bytes |
+| --- | ---: | ---: |
+| COREONEL | 22,998 | 22,998 |
+| MK4S | 21,972 | 21,972 |
+| MINIIS | 19,882 | 19,882 |
+
+`prusa-snapshot` repeats all `prusa-config` checks using the same locked
+native executable. The [build-side diagnostic](config/snapshot.py)
+verifies the distribution, source archive and input lock, native control,
+runtime, toolchain, observer and catalog against the [reference measurements](config/measurements.json).
+It recomputes all nine ordered inheritance-chain digests from the verified
+catalog, checks the exact preset names and requires the measured length
+and SHA-256 of each of the six settings payloads. Never regenerate the
+reference from the candidate run.
+
+The six payloads alone total 129,704 bytes. The private comparison stream
+is **not** a browser input. Instead, generate and select one in-memory
+snapshot at a time, capped at 32 KiB including metadata. Each starts with
+`prusa-stock-v1` and a NUL, a little-endian 32-bit metadata length and
+compact sorted-key JSON, then the exact typed settings from the key count
+through the last value. No observer header or other selections. The
+selector reconstructs the expected metadata from the exact stock request
+and independent pins, including the 400 µm nozzle and explicit empty
+overrides. It checks the payload digest, structure and embedded identity,
+then compares the selected bytes with native.
+
+`snapshotSha256` covers the entire diagnostic snapshot, not just its
+settings. Only sizes and digests are added to the replay report. No
+snapshot files, template expansion, new binary or browser execution.
+This does not establish that the browser can apply the settings.
+
 ### Subsequent browser comparison
 
 The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
