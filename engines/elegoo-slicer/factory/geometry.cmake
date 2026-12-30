@@ -39,12 +39,14 @@ string(REPLACE "apply_fuzzy_skin(loop.polygon, perimeter_generator, loop.depth, 
     "loop.polygon" source "${source}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/PerimeterGenerator.cpp "${source}")
 
-# These boxes need neither thin walls nor gap filling. Do not silently skip
-# paths needing the CGAL-backed Voronoi validation.
+# Only the scheduled build links the manufacturer's medial axis and CGAL
+# validation. Keep the standalone wall probe fail-closed without them.
 file(READ ${core}/ExPolygon.cpp source)
-string(REPLACE "Slic3r::Geometry::MedialAxis ma("
-    "throw std::runtime_error(\"medial axis not supported\");\n    Slic3r::Geometry::MedialAxis ma("
-    source "${source}")
+if(NOT PATHS)
+    string(REPLACE "Slic3r::Geometry::MedialAxis ma("
+        "throw std::runtime_error(\"medial axis not supported\");\n    Slic3r::Geometry::MedialAxis ma("
+        source "${source}")
+endif()
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/ExPolygon.cpp "${source}")
 
 # The writer references the processor's tool-change tags even in automatic mode.

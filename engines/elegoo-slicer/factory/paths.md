@@ -1,8 +1,8 @@
 # Centauri: ordered model and prime tower paths
 
 **No-go for both printers.** [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
-now has a check in plate order rather than only per tool. This is a
-projection of two closed, by-layer fixtures, not a complete export. Run
+checks all five model layers in plate order on the original boxes and
+a narrow-rib variant. This is a projection, not a complete export. Run
 with the [factory prerequisites](README.md) on local ARM64 Docker:
 
 ```sh
@@ -12,47 +12,93 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 
 The runner builds ELEGOO v1.5.3.5 from the same pinned archive, without
 the desktop or cloud link. It verifies the ELF and library hashes before
-execution. The [wall build](walls.md) also has a new ELF pin because it
-now buffers each layer. Its trace, all preset and release pins, and the
-two release reports are unchanged. No release data enters the source
+execution. The [wall build](walls.md) also has a new ELF pin for the
+shared geometry driver. Its trace, all prior preset and release pins,
+and both release reports are unchanged. No release data enters the source
 calculation. The verified x86-64 CLI reruns all leaf, flattened and
 factory-fed controls. Each comparison below is against the **factory-fed**
 executable block; the original whole-plate checks still run independently.
 
-| Per bed (Cool and Textured PEI) | Carbon ECC04 | Carbon 2 ECC204 |
+| Original boxes per bed (Cool and Textured PEI) | Carbon ECC04 | Carbon 2 ECC204 |
 | --- | ---: | ---: |
 | Wall XY/E | 36 | 72 |
 | Bottom / top XY/E | 32 / 25 | 64 / 50 |
+| Internal solid XY/E | 135 | 270 |
+| Travels into fill / between internal paths | 5 / 9 | 10 / 18 |
 | Travels between top lines | 24 | 48 |
 | Tower XY/E / XY travel, including final unload | 0 / 0 | 2,356 / 36 |
 | Filament-change Z lifts | 0 | 5 |
-| Total compared G1 lines | 117 | 2,631 |
-| Ordered trace SHA-256 | `671236b552dceff922a00bf8a2498e6c1540770f2c119babd88acb400e066353` | `ea260385559d5764c5a8c9b9a82e7624610a962ca093ae0a42a3c58140507b60` |
+| Total compared G1 lines | 266 | 2,929 |
+| Ordered trace SHA-256 | `625cba3145a0453419aa1e136ab49835eb79ce0098285074b306ae068a8556ac` | `22ae98dfa5d13eb997b939deda65cf147d1e2d9408369b0b2e907f6c45903a01` |
 
 The [comparison](check.py) keeps tool, Z, role and tower boundaries, the
-listed G1 lines, and each change's complete `M6211` and `T` lines. Compare
-line text including XY, E, inline F and spacing, without numeric tolerance
+listed G1 lines, fill `;WIDTH:` tags and each change's complete `M6211`
+and `T` lines. Skip wipe blocks, not subsequent fill moves. The CLI may
+insert a progress `M73 P… R…` between a lift and `M6211`; keep the lift.
+Compare line text including XY, E, inline F and spacing, without numeric tolerance
 or reordering. Hash the projected lines joined and terminated by LF.
 Bed temperatures differ in the excluded startup sequence, as checked by
 the [release replay](../README.md).
 
+## Gap and scheduling counterexample
+
+Replace only black with a [pinned 1.25 × 8 × 1 mm rib](../fixtures.py)
+at the same lower corner. The release must keep the original settings
+export and warning count. [Separate whole-file hashes](pins.json) cover
+its new G-code and estimates, replacing only the timestamp. The rib has
+one outer wall, one short travel and one `Gap infill` line on each layer:
+width 0.135842 then 0.480842 mm, `E.05026` then `E.24881`. These are
+**not** the variable-width corners of the original solid infill.
+
+| Rib plate per bed | Carbon ECC04 | Carbon 2 ECC204 |
+| --- | ---: | ---: |
+| First layer | T0 | T1 then T0 |
+| Rib / white box / tower and change G1 lines | 30 / 0 / 0 | 30 / 266 / 2,397 |
+| Total compared G1 lines | 30 | 2,693 |
+| Ordered trace SHA-256 | `a2c0ae7cb8316e9189f69b7e5c3b014fee746cfe19f7ccf75cd7889f689b7ee5` | `0024550bbd2e2e37665b49107d18fc6669318ddd776c242da9d4e5601b58ea7a` |
+| Release-only estimates | 1m 32s, 0.61 g | 11m 55s, 3.93 g |
+
+On Carbon 2 the original equal-area tie disappears. The same solver
+now starts with the larger white box, **T1**, and the five changes
+go to T0/T1/T0/T1/T0. The first purge is 187 rather than 900 mm³.
+Reusing the original order or tower trace fails.
+
 ## What is generated, not replayed
 
-- [Model paths](geometry.cpp): use the classic perimeter generator's fill
-  surface on each box's first and last layer. Bind the [solid fill
-  parameters][fill] and run `FillMonotonic` and `FillMonotonicLines`.
-  Rotate in [object coordinates][center], then restore placement and
-  subtract nozzle offset. Rotating in plate space reversed the left
-  Carbon 2 top lines in testing, despite identical E values. Use the
-  adjusted spacing for flow, including Carbon 2's 1.09 top ratio, and
-  `GCodeWriter` for relative extrusion and travel between lines.
+- [Solid fill](geometry.cpp): the configured five-layer top shell covers
+  each vertical prism. Bind bottom, internal solid and top explicitly.
+  Use the [native splitter][split] on layers 2–4 in [object coordinates][center].
+  It finds a monotonic center and narrow corners; those corners require
+  [internal concentric fill][narrow] with Arachne even though **walls**
+  are classic. A single monotonic fill over the square is not equivalent.
+  Bind [fill parameters][fill], including the perimeter generator's
+  no-overlap mask clipped per polygon. Use `fill_surface_extrusion`,
+  including the [gap pass][gap] on the monotonic regions. The skin
+  generators remain `FillMonotonic` and `FillMonotonicLines`.
+- [Gap processing][medial]: the rib leaves no ordinary fill surface.
+  Classic perimeters emit the gap through `ExPolygon::medial_axis`,
+  Voronoi, the configured 1 mm length filter and `variable_width`.
+  Keep the manufacturer's [CGAL angle test][validator] and repair
+  attempts. The probe throws on an invalid diagram after morphological
+  closing rather than continuing after an error log. The smaller
+  `--walls` link still refuses all medial-axis work.
+- Chain the [fill collections][chain] from the clipped outer wall.
+  Require fixed order within each generated collection. Simplify with
+  the printer's resolution and arc setting; refuse fitted arcs. Restore
+  placement and subtract nozzle offset, use each path's volume per mm
+  and role ratio (including Carbon 2's 1.09 top ratio). Compare the
+  `GCodeWriter` extrusion, straight travels and short hop destinations
+  (`GCodeG1Formatter`). On these internal moves Carbon suppresses
+  retractions inside the island; Carbon 2 lifts 0.4 mm on long enough
+  moves. This binds only the [closed travel cases][travel], not the
+  collision or retraction planner.
 - [Order](paths.cpp): one box per assigned filament, one region per box,
   identical layer heights. Bind the [first-layer rule][first] for one
   large contour per filament (area descending, ascending ID on ties).
   Call ELEGOO's [minimum-flush solver][order] with the [Type 2
   costs][costs] and no custom sequence. Carbon stays on T0 and
-  normalization disables the tower. Carbon 2 prints T0 then T1, then
-  T1 then T0, continuing to alternate over five layers. The comparison
+  normalization disables the tower. With equal boxes Carbon 2 prints T0
+  then T1, then T1 then T0, alternating over five layers. The comparison
   checks which box is printed before and after every tower change.
 - [Type 2 tower][tower]: `purge_in_prime_tower` is off. With one
   physical nozzle, use **45 mm³** for tower sizing, not the purge
@@ -70,33 +116,43 @@ the [release replay](../README.md).
 ## Remaining boundary
 
 [CMake](paths.cmake) compiles the pinned solver, tower, arc fitter,
-Clipper2 and rectilinear generators. Restrict the fill factory to the two
-used patterns (others throw); remove its all-pattern bridge cache. Extract
-the shared brim helper and XY transform into the build directory with only
-the state read by that method. Remove these adaptations when a standalone
+Clipper2, Arachne, Voronoi and fill generators. Restrict the fill factory to
+the three used patterns (others throw); remove its all-pattern bridge cache.
+Extract the narrow-region detector and its data structures from `Fill.cpp`
+into the build directory alongside the shared brim helper and XY transform.
+Remove these adaptations when a standalone
 core can link the full units. Keep the [source and license review](../README.md#build-and-distribution-blockers),
-including Clipper2 (Boost Software License), open. Same one-job and
-container limits as the wall probe.
+including Clipper2 (Boost Software License), CuraEngine-derived Arachne
+(AGPLv3+), CGAL and GMP/MPFR, open. [Build](Dockerfile) with the
+manufacturer-pinned CGAL 5.6.3 archive, `-frounding-math` on the validator,
+Debian GMP 6.2.1 and MPFR 4.2.0. Verify all 18 loader/library paths and
+hashes. Same one-job and container limits as the wall probe.
 
-- **Carbon:** seven pre-plate settings differences remain. These boxes
-  allow explicit bottom/top classification. This is `fill_surface`
-  before gap processing, **not** `fill_surface_extrusion`: trying the
-  latter reached the unsupported CGAL-backed medial-axis guard. Keep
-  that guard. Restore Voronoi validation and compare the three interior
-  solid layers, gap handling and actual surface classification next.
+- **Carbon:** seven pre-plate settings differences remain. The closed
+  classification does not test shell propagation, sparse fill, bridges,
+  or a region with simultaneous perimeter gaps and ordinary fill.
 - **Carbon 2:** the same limits plus the eighth settings difference and
   two first-material-only warnings per CLI slice. This is not automatic
   spool mapping, mixed-material validation or physical purge measurement.
-  Initial load and the extra zero-length T0 remain release-only checks.
+  Initial load and the extra zero-length tool selection remain
+  release-only checks.
 - **Both:** fixed seams and assigned logical tools, not the complete
   `ToolOrdering(Print)` or `Print::apply/process/export_gcode` lifecycle.
-  No comparison here of entry/exit travel, retraction and wipes, cooling,
-  general arc fitting, service moves, other macros, standalone speeds,
+  No comparison here of object entry/exit or wall-to-wall travel,
+  retraction and wipes, cooling, general arc fitting, service moves,
+  other macros, standalone speeds,
   time or mass estimates. The release controls still pin these outputs.
   No printable artifact, browser qualification, publication or enablement.
 
 [center]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintObject.cpp#L99-L130
 [fill]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Fill/Fill.cpp#L1222-L1356
+[split]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Fill/Fill.cpp#L597-L827
+[narrow]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Fill/FillConcentricInternal.cpp#L12-L97
+[gap]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Fill/FillBase.cpp#L133-L248
+[medial]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PerimeterGenerator.cpp#L1573-L1627
+[validator]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Geometry/Voronoi.cpp#L166-L178
+[chain]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6221-L6245
+[travel]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L7597-L7717
 [first]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L518-L580
 [costs]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L1235-L1361
 [order]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrderUtils.cpp#L605-L780

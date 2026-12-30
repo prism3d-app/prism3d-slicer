@@ -14,10 +14,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def box(x):
-    """Original 8 x 8 x 1 mm box, lower corner (x, 124, 0); binary STL."""
+def box(x, width=8):
+    """Box or narrow rib, lower corner (x, 124, 0); binary STL."""
     vertices = [
-        (x + a, 124 + b, z) for z in (0, 1) for a, b in ((0, 0), (8, 0), (8, 8), (0, 8))
+        (x + a, 124 + b, z)
+        for z in (0, 1)
+        for a, b in ((0, 0), (width, 0), (width, 8), (0, 8))
     ]
     faces = [
         (3, 2, 1, 0),
@@ -36,6 +38,18 @@ def box(x):
                 )
             )
     return bytes(data)
+
+
+def rib(target):
+    """Replace only black with a 1.25 mm rib. White remains 8 mm wide."""
+    data = box({"ECC": 124, "ECC2": 116}[target], 1.25)
+    expected = {
+        "ECC": "d77007b8fe2840a3eeada66c81baf725d05a1990d80e46b5d9f3833b66ebdb1f",
+        "ECC2": "247bdc1fe66059100cb1ae0749039e64af1d6198c65ed09bac4202428b2bd796",
+    }
+    if digest(data) != expected[target]:
+        raise ValueError("changed rib mesh")
+    return data
 
 
 def resolve(root, catalog, kind, name, pins):
@@ -94,6 +108,7 @@ def prepare(root, out):
         for kind, preset in profiles(root, target, pins).items():
             (dest / f"{kind}.json").write_text(json.dumps(preset, sort_keys=True))
         (dest / "black.stl").write_bytes(box(116 if target == "ECC2" else 124))
+        (out / f"{target}.stl").write_bytes(rib(target))
         if target == "ECC2":
             (dest / "white.stl").write_bytes(box(132))
     return pins
