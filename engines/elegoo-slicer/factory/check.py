@@ -64,6 +64,64 @@ def prepare(target, bundle, pins, folder):
         data = json.dumps(preset, sort_keys=True).encode()
         pinned(data, pins[kind])
         (folder / f"{kind}.json").write_bytes(data)
+        if target == "ECC2" and kind == "process":
+            (folder / "no-slowdown.json").write_bytes(disable_slowdown(data))
+
+
+def disable_slowdown(data):
+    """Flip one serialized boolean in a pinned process preset or CLI export."""
+    enabled = b'"enable_overhang_speed": "1"'
+    if data.count(enabled) != 1:
+        raise ValueError("expected one enabled overhang speed setting")
+    return data.replace(enabled, b'"enable_overhang_speed": "0"')
+
+
+def check_slowdown_delta(baseline, control):
+    """After timestamp normalization only the CONFIG_BLOCK setting may change."""
+    prefix, config = baseline.split(b"; CONFIG_BLOCK_START\n")
+    lines = config.splitlines(keepends=True)
+    enabled = b"; enable_overhang_speed = 1\n"
+    if lines.count(enabled) != 1:
+        raise ValueError("missing or ambiguous overhang speed metadata")
+    lines[lines.index(enabled)] = b"; enable_overhang_speed = 0\n"
+    if control != prefix + b"; CONFIG_BLOCK_START\n" + b"".join(lines):
+        raise ValueError("unexpected overhang speed G-code delta")
+
+
+def check_warning_controls(bed, pins, export, data):
+    import capture
+
+    root = Path("/tmp") / bed
+    # Keep both PLA entries and colours but remove the second object and assignment.
+    pinned(capture.run("ECC2", bed, "one-box"), pins["release"])
+    single = root / "one-box"
+    if capture.completed_plate(single)["triangle_count"] != 12:
+        raise ValueError("expected only the black box")
+    gcode, variant = capture.output((single / "plate_1.gcode").read_bytes())
+    if variant["normalized_sha256"] != pins["one_box"]:
+        raise ValueError("changed single-box G-code")
+    if (
+        gcode["tools"] != ["T0", "T0"]
+        or gcode["effective"]["enable_prime_tower"] != "0"
+    ):
+        raise ValueError("expected only T0 and no tower")
+
+    # Keep both boxes, colour assignments and changes. Do not silence the baseline.
+    if capture.run("ECC2", bed, "no-slowdown") != disable_slowdown(export):
+        raise ValueError("unexpected overhang speed settings delta")
+    pair = root / "no-slowdown"
+    if capture.completed_plate(pair)["triangle_count"] != 24:
+        raise ValueError("expected both boxes")
+    check_slowdown_delta(
+        capture.normalized_gcode(data),
+        capture.normalized_gcode((pair / "plate_1.gcode").read_bytes()),
+    )
+    print(
+        f"ECC2 {bed} NO-GO: first-material warnings with PLA;PLA: "
+        "2 for two boxes, 1 for black only, 0 for both without overhang slowdown; "
+        "only slowdown metadata changed in the two-box G-code",
+        file=sys.stderr,
+    )
 
 
 def repeated_singleton(value, pair):
@@ -389,7 +447,8 @@ def check_plate(target, bed, control, pins, bundle, mode):
     import capture
 
     source = pinned(bundle[f"{target}_{bed}"].encode(), pins["source"])
-    release = pinned(capture.run(target, bed, "factory"), pins["release"])
+    export = capture.run(target, bed, "factory")
+    release = pinned(export, pins["release"])
     compare(target, source, release)
     out = Path("/tmp") / bed / "factory"
     if capture.completed_plate(out)["triangle_count"] != control["triangles"]:
@@ -404,6 +463,10 @@ def check_plate(target, bed, control, pins, bundle, mode):
     check_control(target, flat, release)
     if data.splitlines().count(b"; extruder_clearance_radius = 68") != 1:
         raise ValueError("clearance not in G-code metadata")
+    if target == "ECC2":
+        if source["filament_type"] != ["PLA", "PLA"] or source["enable_support"] != "0":
+            raise ValueError("expected two PLA entries and supports off")
+        check_warning_controls(bed, pins, export, data)
     if mode in ("--walls", "--paths"):
         compare_walls(target, bed, bundle[f"{target}_{bed}.walls"], data)
     if mode == "--paths":

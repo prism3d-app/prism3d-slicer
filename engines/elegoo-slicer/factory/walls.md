@@ -99,8 +99,8 @@ including ADMesh (GPL-2.0-or-later), Clipper (Boost), libigl headers
   service moves remain unresolved for qualification.
 - **Carbon 2:** additionally check actual tool order, prime tower,
   900/187 mm³ flushing and material/time accounting. The eighth
-  configuration difference and two first-material-only warnings per
-  release slice still block this target. Matching separate wall paths
+  configuration difference and two [first-material-only warnings](README.md#carbon-2-warning-controls)
+  per two-box baseline still block this target. Matching separate wall paths
   says nothing about physical purge or mixed materials.
 
 [core]: https://github.com/elegooofficial/ElegooSlicer/tree/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r

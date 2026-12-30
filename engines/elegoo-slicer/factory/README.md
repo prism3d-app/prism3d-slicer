@@ -79,7 +79,7 @@ and vector order without a tolerance. Of 663 source and 666 CLI keys:
   in the CLI export. [Plate setup][mapping] expands the latter to `1,1`
   in G-code. No inferred mapping to physical spools.
 
-## Purge, positioning and unresolved warnings
+## Purge and positioning
 
 The [CLI calculation][calc] checks [per-printer rules][rules] before
 the dataset and HSV paths. The previously unlisted
@@ -101,13 +101,40 @@ Y=-1.2 and `S8`, ending with `S9`. [Coordinate conversion][offset]
 subtracts the 1.5 mm Y offset from model paths. This explains the
 observed shift; it does not establish safe travel outside the bed.
 
-Carbon has no CLI warning. Carbon 2 still logs **two** warnings per
-slice, even with no plate warning and `PLA,PLA`. [Curled-extrusion
-estimation][curl] constructs parameters per object when overhang speed
-is enabled. [The guard][warning] checks vector length, not distinct
-materials, and only takes entry zero. This fits the two boxes; it does
-not prove support or mixed-material correctness. Missing, additional
-or changed warnings fail replay. The expected pair is printed as no-go.
+## Carbon 2 warning controls
+
+The `SupportSpotsGenerator` warning does not require support generation,
+two distinct materials or a tool change. In [print processing][objects],
+[curled-extrusion estimation][curl] constructs parameters for each object
+when any region enables overhang slowdown. [The constructor][warning]
+warns for more than one filament entry and selects the first, even for
+`PLA;PLA`. The [curl calculation][estimate] reads geometric thresholds,
+not the selected material's bed adhesion strength.
+
+`--factory`, `--walls` and `--paths` test this explanation against the
+unmodified release. On **each** bed, keep both PLA presets, the black
+and white palette and `enable_support=0`. Check the CLI log separately
+from the empty plate warning:
+
+| Factory-fed Carbon 2 slice | `enable_overhang_speed` | CLI warnings | Result |
+| --- | --- | --- | --- |
+| Original two boxes | 1 | 2 | Five changes; all existing pins required |
+| Black box only | 1 | 1 | Same export bytes; T0 only, tower disabled |
+| Original two boxes | 0 | 0 | Only this setting changes in the export and G-code metadata |
+
+The single-box control drops the white STL and its assignment, **not**
+the white filament slot. [Separate pins](pins.json) bind its whole
+timestamp-normalized G-code. For the other control, [change one boolean](check.py)
+in a copy of the verified process preset. Require the same one-byte
+change in the full export and in the G-code configuration block after
+the usual timestamp normalization. Commands, estimates and all other
+bytes must match. Missing, additional or changed diagnostics fail replay.
+
+This isolates the warning trigger on these boxes, not the behavior of
+actual overhangs, supports or mixed materials. It is not a recommendation
+to disable slowdown or discard the warning. The original two-object
+plates, including the rib variant, still require both warnings. Carbon
+still requires none. Both printers remain **no-go**.
 
 ## How much runs without the cloud?
 
@@ -171,6 +198,8 @@ redistribution clearance, browser comparison, publication or enablement.
 [ecc]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC/Elegoo%20Centauri%20Carbon%200.4%20nozzle.json#L67-L68
 [ecc2]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC2/Elegoo%20Centauri%20Carbon%202%200.4%20nozzle.json#L91-L92
 [offset]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L8194-L8205
+[objects]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Print.cpp#L2301-L2309
 [curl]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintObject.cpp#L897-L911
+[estimate]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Support/SupportSpotsGenerator.cpp#L100-L208
 [warning]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Support/SupportSpotsGenerator.hpp#L19-L35
 [build]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/CMakeLists.txt#L7-L19

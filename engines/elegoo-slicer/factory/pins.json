@@ -24,12 +24,14 @@
       "source": "7e14b60dac5b65922c2615938e9f99fa2eaf3171086366b7349883bcfeab08c0",
       "release": "b3621322e6a92d4c2007a1e76c96530ee6d48541255b2e2da45c466fea15b71a",
       "normalized": "eb481e9818b066199cb1b9d06da92857242074c07e21f1c2d6bf41f9142f9cc0",
+      "one_box": "605aadd7c4b48cee936ef9acfa668ce8cc2d788b91bbe806003687a56d16b815",
       "rib": "ec1aea0adda67710c3f359d87edd3ab3b514cb7602b654ead8bfa7c01d7c29ff"
     },
     "cool": {
       "source": "78ed93ffc42b5a95d9e63612a6690bacf8dc051b5a1cd12198e31f348e2c624f",
       "release": "e206aed5f852ec40a86cb7a2b1531b0a61f021463b799d1eeef93fea0379bf4d",
       "normalized": "6ab1cb314659434b50d75617bf8a7b3665f70a1f5cba52ff4da5a12d856f9127",
+      "one_box": "f269aef8bb17dd881e97e12e3a9e7563a81f7c96513452d34f7d087dac2f2c3d",
       "rib": "5bee41d22532d7a2eed1677748b12ed0c8bbf5bb5d5c7feaaed7cb9d5ffd7d98"
     }
   }
