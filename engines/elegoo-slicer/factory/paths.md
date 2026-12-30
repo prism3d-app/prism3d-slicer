@@ -56,9 +56,10 @@ The [exporter][entry] travels **before** writing the destination
 [`;TYPE:` tag][role]. In the release, take the last non-wipe XY motion
 before that tag within the current layer or after `SET_CONDITION_END`
 for a tower return. Require a non-extruding G1 with both axes. A
-[sloped approach][slope] can have an earlier waypoint. Between an inner
-and outer wall require exactly four inner extrusion moves followed by
-one travel outside wipes. Match the arrivals in the same order as the
+[sloped approach][slope] can have one earlier non-extruding G1 waypoint
+with the same explicit Z as the destination. Between an inner and outer
+wall require exactly four inner extrusion moves followed by one XY travel
+without a Z word outside wipes. Match the arrivals in the same order as the
 source walls, including on the rib plate with its changed first tool.
 
 Expected XY checks per bed from the fixture geometry (not additional
@@ -75,6 +76,47 @@ The top layer and the rib have no inner loop. Final unload has no
 following object. This does not predict seam placement, intermediate
 waypoints, Z or feedrate on approach, or the safety of the route.
 The release hashes still cover the complete commands.
+
+## Startup, layer events and motion accounting
+
+The [schedule check](schedule.py) runs **in addition to**, not inside,
+the hashed projection. These are expectations to test with `--paths`,
+not new native replay results. No source executable or output pin changes.
+
+- The first model header supplies the first non-support PLA tool. The
+  [Carbon][cc] and [Carbon 2][cc2] start templates load it with `M6211 A1
+  L200`, Q/R/S all 210, then select it with `T`. On Carbon 2, [priming
+  order][prime] puts that same tool last for the [skipped priming
+  towers][initial]. After startup, [`set_extruder`][select] selects it
+  again. The diagonal purge is zero; both colours use identical PLA, so
+  take the feedrates and temperatures from the first **source** change.
+  Expect T0 twice for the two boxes but T1 twice for the mixed plate.
+  Neither selection counts as a directional change.
+- Compare the complete ordered sequence of those commands, subsequent
+  `M6211` and `T` lines, `;Z:` tags, wall tags, tower boundaries and
+  `SET_PRINT_STATS_INFO` lines between the custom start and end tags.
+  Count [distinct model heights][layers], not objects or tower passes:
+  `TOTAL_LAYER=5`, `CURRENT_LAYER=0` in startup, then [1 through 5][stats].
+  Neither the second object nor final unload advances this counter.
+- Walk all release G1/G2/G3 lines, including sections skipped by the
+  projection. Report counts by start, model, tower and end section,
+  separating XY and XYZ travel, extrusion, wipe XY, Z-only moves, arc
+  lifts, E-only moves and feed settings. These are **release** counts:
+  for example, the original [Carbon](../ECC.json) and
+  [Carbon 2](../ECC2.json) reports imply 408 and 3,382 lines per bed,
+  not that many independently generated matches.
+- In the absolute XYZ, relative E fixture, require **every positive-E
+  XY move** between startup and shutdown to appear in the source projection
+  in order, byte for byte. In particular, do not miss extrusion before a
+  tower change or inside a wipe. Require the last commanded Z at each
+  such extrusion to be the scheduled model height, including after
+  [tower restoration][restore] and [unlift][unlift]. The [axis formatter][axis]
+  emits `Z.2` for the `;Z:0.2` layer and `Z1` at the top. Compare that
+  spelling exactly; no coordinate rounding or numeric tolerance.
+
+This checks the return to print height, not the height, clearance or
+speed of each intervening move. A count of wipes or service moves is
+not a comparison of their coordinates. No firmware macros are simulated.
 
 ## Gap and scheduling counterexample
 
@@ -170,12 +212,12 @@ hashes. Same one-job and container limits as the wall probe.
 - **Carbon 2:** the same limits plus the eighth settings difference and
   two first-material-only warnings per CLI slice. This is not automatic
   spool mapping, mixed-material validation or physical purge measurement.
-  Initial load and the extra zero-length tool selection remain
-  release-only checks.
+  The startup comparison tests the tool and purge commands, not the
+  firmware's response or actual load.
 - **Both:** fixed seams and assigned logical tools, not the complete
   `ToolOrdering(Print)` or `Print::apply/process/export_gcode` lifecycle.
-  Apart from arrival XY, no comparison of object entry or wall-to-wall
-  travel. No comparison of object exit,
+  Apart from the approach shape, arrival XY and print-height checks,
+  no comparison of object entry or wall-to-wall travel. No comparison of object exit,
   retraction and wipes, cooling, general arc fitting, service moves,
   other macros, standalone speeds,
   time or mass estimates. The release controls still pin these outputs.
@@ -193,6 +235,16 @@ hashes. Same one-job and container limits as the wall probe.
 [entry]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6432-L6455
 [role]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6856-L6865
 [slope]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L730-L771
+[cc]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC/Elegoo%20Centauri%20Carbon%200.4%20nozzle.json
+[cc2]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC2/Elegoo%20Centauri%20Carbon%202%200.4%20nozzle.json
+[prime]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L921-L952
+[initial]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L2833-L2846
+[select]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L3281-L3287
+[layers]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L2525-L2545
+[stats]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L4722-L4747
+[restore]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L1222-L1229
+[unlift]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L1084-L1092
+[axis]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L1224-L1265
 [first]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L518-L580
 [costs]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L1235-L1361
 [order]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrderUtils.cpp#L605-L780

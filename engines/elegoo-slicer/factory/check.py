@@ -90,13 +90,17 @@ def collect_move(moves, line):
         raise ValueError(f"unexpected wall move: {line}")
 
 
-def release_walls(target, data):
-    """Project the pinned executable block into tool-major order, not print order."""
+def executable(data):
     _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
     body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+    return body
+
+
+def release_walls(target, data):
+    """Project the pinned executable block into tool-major order, not print order."""
     layers = {"ECC": {"T0": {}}, "ECC2": {"T0": {}, "T1": {}}}[target]
     z = tool = moves = None
-    for line in body.splitlines():
+    for line in executable(data).splitlines():
         if line.startswith(";Z:"):
             z, moves = line[3:], None
         elif re.fullmatch(r"T\d+", line):
@@ -247,13 +251,17 @@ def wall_arrival(before, kind):
         # accept an entry embedded in the middle of the preceding loop.
         if len(moves) != 5 or any(" E" not in line for line in moves[:4]):
             raise ValueError("expected one inner-to-outer travel after four edges")
-    if not moves:
-        raise ValueError(f"missing {kind} arrival")
-    travel = re.fullmatch(
-        rf"G1 (X{NUMBER} Y{NUMBER})(?: Z{NUMBER})?(?: F\d+)?", moves[-1]
-    )
-    if not travel:
+        moves = moves[4:]
+    if len(moves) not in (1, 2):
+        raise ValueError(f"expected direct or sloped {kind} arrival: {moves}")
+    pattern = rf"G1 (X{NUMBER} Y{NUMBER})(?: Z({NUMBER}))?(?: F\d+)?"
+    travel = re.fullmatch(pattern, moves[-1])
+    if not travel or (kind == "wall" and travel[2]):
         raise ValueError(f"unexpected {kind} arrival: {moves[-1]}")
+    if len(moves) == 2:
+        slope = re.fullmatch(pattern, moves[0])
+        if not slope or not slope[2] or slope[2] != travel[2]:
+            raise ValueError(f"unexpected {kind} approach: {moves}")
     return kind, travel[1]
 
 
@@ -282,9 +290,7 @@ def release_model(model, tool, z, entry, arrivals):
         yield from model_moves(body, role)
 
 
-def release_paths(data, arrivals):
-    _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
-    body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+def release_paths(body, arrivals):
     start, *layers = body.split(";Z:")
     *_, tool = re.findall(r"(?m)^T\d+$", start)
     for layer in layers:
@@ -313,12 +319,19 @@ def compare_arrivals(paths, arrivals):
 
 
 def compare_paths(target, bed, trace, data):
+    if __package__:
+        from .schedule import audit
+    else:
+        from schedule import audit
+
     actual = source_paths(trace)
     arrivals = []
-    expected = list(release_paths(data, arrivals))
+    body = executable(data)
+    expected = list(release_paths(body, arrivals))
     if not actual or actual != expected:
         raise ValueError(f"{target} {bed}: scheduled paths differ")
     counts = compare_arrivals(actual, arrivals)
+    summary = audit(target, actual, body)
     digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
     print(
         f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
@@ -326,7 +339,7 @@ def compare_paths(target, bed, trace, data):
         f"{actual.count('Internal solid infill')} interior and "
         f"{actual.count('Gap infill')} gap runs; wall arrival XY: "
         f"{counts['layer']} layer, {counts['tower']} tower, {counts['wall']} wall; "
-        "not full travel/export",
+        f"{summary}; not full travel/export",
         file=sys.stderr,
     )
 
