@@ -10,6 +10,10 @@ namespace Slic3r::GUI {
 
 using namespace Slic3r;
 
+#ifdef GEOMETRY
+void slice_walls(DynamicPrintConfig, const std::string &, bool);
+#endif
+
 static const Preset &select_system(PresetCollection &presets, const std::string &name)
 {
     presets.select_preset_by_name(name, true);
@@ -55,6 +59,9 @@ static void export_project(PresetBundle &bundle, const std::string &target)
         project.set_deserialize_strict("curr_bed_type", cool ? "Cool Plate" : "Textured PEI Plate");
         bundle.full_config(false).save_to_json(target + (cool ? "_cool.json" : "_textured.json"),
                                                "project_settings", "project", ORCA_COMPATIBLE_VERSION);
+#ifdef GEOMETRY
+        slice_walls(bundle.full_config(false), target, cool);
+#endif
     }
 }
 

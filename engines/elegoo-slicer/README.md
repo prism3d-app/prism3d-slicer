@@ -7,8 +7,10 @@ release can export settings and G-code offline without a display. A separate
 [ARM64 factory probe](factory/README.md) now resolves both selections from
 manufacturer source. **Use 68 mm, not the flattened control's 65 mm**, when
 comparing the resolved `extruder_clearance_radius`. This is not a physical
-clearance recommendation. The probe is not a rebuilt slicer. Do not use
-either result as an approved reference, package, print file or fallback.
+clearance recommendation. A [source wall replay](factory/walls.md)
+also slices the same STLs and reproduces 36 Carbon and 72 Carbon 2
+wall extrusion commands per bed, not complete plate exports. Do not use
+these results as an approved reference, package, print file or fallback.
 
 | Exact target | What reproduced on both beds | Decision and remaining evidence |
 | --- | --- | --- |
@@ -29,6 +31,8 @@ Linux amd64 execution (tested via x86-64 translation on ARM64, Docker
 sh engines/elegoo-slicer/run.sh
 # Also build the independent source probe and run four factory-fed slices:
 sh engines/elegoo-slicer/run.sh --factory
+# Include those checks and compare source-generated classic walls:
+sh engines/elegoo-slicer/run.sh --walls
 python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
@@ -99,7 +103,9 @@ ordinary offline CI test; it does not fetch or run the release.
    separately. Keep these reports as **flattened controls**, not factory
    profiles. `--factory` runs a fourth invocation per bed using the
    [actual vendor preset loader](factory/README.md), without changing the
-   earlier pins. This is not a GUI session or project round trip.
+   earlier pins. `--walls` compares a separate source-generated trace
+   with this fourth invocation. This is not a GUI session or project
+   round trip.
 
 Both reports pin raw exports, STL and flattened input bytes, the executable
 block including comments, and the entire G-code replacing only the

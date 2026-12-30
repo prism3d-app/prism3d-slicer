@@ -53,3 +53,7 @@ set_source_files_properties(${core}/GCode/Thumbnails.cpp PROPERTIES INCLUDE_DIRE
 target_link_options(factory PRIVATE -Wl,--gc-sections)
 target_link_libraries(factory PRIVATE boost_log boost_log_setup boost_thread boost_filesystem
     boost_regex boost_locale boost_nowide tbb crypto)
+
+if(GEOMETRY)
+    include(geometry.cmake)
+endif()

@@ -111,8 +111,8 @@ or changed warnings fail replay. The expected pair is printed as no-go.
 
 ## How much runs without the cloud?
 
-**Settings and these flush calculations run; a full source slice is
-unproven.** The [ARM64 build](Dockerfile) checks the same [source][tag]
+**Settings, these flush calculations and the [classic wall stage](walls.md)
+run; a full source slice is unproven.** The [ARM64 build](Dockerfile) checks the same [source][tag]
 archive as the release test. Debian Bookworm by digest, signed main and
 security snapshots (2026-12-20; historical security metadata expiry
 disabled, not signatures), CA bootstrap and complete package inventory
@@ -131,18 +131,18 @@ for the factory loader or `full_config`. GCC reports three OpenSSL 3
 deprecations in upstream `utils.cpp`'s `bbl_calc_md5`; the probe does
 not call that file helper. Verification uses SHA-256.
 
-[Build and execution](build.sh) use one compile job, 6 GiB RAM, 1 GiB
-executable tmpfs, two CPUs, 128 PIDs, 480 s total and 30 s for the
-probe. Check the ELF digest before loading it, then the 15-entry loader
+[Build and execution](build.sh) use one compile job, 4 GiB RAM, 1 GiB
+executable tmpfs, one CPU, 128 PIDs, 900 s total and 30 s for the
+probe. For `--factory`, check the ELF digest before loading it, then the 15-entry loader
 and library manifest before running. No wx, Sentry, MQTT, Agora or
 ElegooLink required in this link. Both containers run offline without
 host mounts, non-root with read-only roots and dropped capabilities.
-Only settings cross via temporary JSON and stdin. Release slicing keeps
+Only settings (and wall traces for `--walls`) cross via temporary JSON and stdin. Release slicing keeps
 the [separate limits and dependencies](../README.md#replay).
 
 The [standard build][build] still requires Sentry; the shipped ELF
 still requires proprietary libraries. Isolate model/plate handling,
-geometry, print and export next, then repeat against the exact release
+complete print processing and export next, then repeat against the exact release
 and resolve all differences. Preserve [upstream notices, corresponding
 source and license review](../README.md#build-and-distribution-blockers),
 including source transformations and toolchain dependencies. No
