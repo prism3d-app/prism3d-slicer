@@ -11,6 +11,7 @@ const commands = {
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
+  "orca-paths": "qualification/resources/run.sh --paths",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
   "bambu-release": "engines/bambu-studio/run.sh",
@@ -152,9 +153,13 @@ exit 17
   });
 });
 
-test("path digest collection cannot request a replay and propagates build failure", () => {
+test("path digest collection and replay are separate, limited BuildKit jobs", () => {
+  const builder = workflow.jobs.replay.steps.find(step => step.run?.includes("docker buildx create"));
+  for (const name of ["orca-history", "orca-paths-build", "orca-paths"])
+    expect(builder.if).toContain(`inputs.experiment == '${name}'`);
   expect(replay(["orca-paths-build"], full, 17).exitCode).toBe(17);
-  expect(replay(["orca-paths"], full).exitCode).toBe(2);
+  expect(replay(["orca-paths"], full, 19).exitCode).toBe(19);
+  expect(replay(["orca-paths", "--paths-build"], full).exitCode).toBe(2);
   expect(replay(["orca-paths-build", "--paths"], full).exitCode).toBe(2);
 });
 
