@@ -24,14 +24,20 @@ def reviewed(variant):
     control = read_lock(HERE / "artifacts.sha256")
     if variant == "segmented":
         return control
-    if variant != "compact":
+    if variant not in ("compact", "extent"):
         raise ValueError("unknown plate variant")
     candidate = read_lock(HERE / "compact.sha256")
     if candidate["catalog.json"] != control["catalog.json"]:
         raise ValueError("changed compact catalog")
     if candidate["plate.wasm"] == control["plate.wasm"]:
         raise ValueError("compact lock reuses segmented worker")
-    return candidate
+    if variant == "compact":
+        return candidate
+    extent = read_lock(HERE / "extent.sha256")
+    changed = {name for name in FILES if extent[name] != candidate[name]}
+    if changed != {"test.worker.js"}:
+        raise ValueError("extent must change only the compact worker")
+    return extent
 
 
 if __name__ == "__main__":

@@ -50,6 +50,7 @@ def measurement(row, mesh, layers, settings):
         "capacity": evidence["capacity"],
         "scratch": evidence["scratchBytes"],
         "firstPass": evidence["firstPassBytes"],
+        "releasedBytes": evidence.get("releasedBytes"),
         "elapsedMs": row["elapsedMs"],
         "memory": row.get("memory"),
     }
@@ -126,13 +127,28 @@ def check_boundaries(edges, control):
     return edges
 
 
-def check_compact(capture):
+def check_compact(capture, variant):
     if capture["large"] is None:
         raise ValueError("compact replay requires native capacity comparison")
     for group in (capture["expanded"], capture["large"]):
         for key in ("first", "repeat"):
-            if not 0 < group[key]["evidence"]["capacity"] <= 2047 * 1024**2:
+            evidence = group[key]["evidence"]
+            if not 0 < evidence["capacity"] <= 2047 * 1024**2:
                 raise ValueError("unexpected compact capacity")
+            if variant == "extent":
+                check_released(evidence)
+
+
+def check_released(evidence):
+    # Wide and nine both cross the promotion threshold on both passes.
+    # Retiring their backing stores must not refund any logical growth.
+    first, post = evidence["firstPassBytes"], evidence["postBytes"]
+    if (
+        min(first, post) < 1024**2
+        or evidence.get("releasedBytes") != first + post
+        or evidence["scratchBytes"] < first + post
+    ):
+        raise ValueError("unexpected extent scratch accounting")
 
 
 def check_standard(name, row):
@@ -176,8 +192,8 @@ def check_wide(evidence, control):
 
 
 def evaluate(capture, jobs, root, variant):
-    if variant == "compact":
-        check_compact(capture)
+    if variant in ("compact", "extent"):
+        check_compact(capture, variant)
     settings = jobs["original"]["settings"]
     wide = plate(capture["expanded"], WIDE, 5, settings)
     if wide["normalized"] != WIDE_OUTPUT:
