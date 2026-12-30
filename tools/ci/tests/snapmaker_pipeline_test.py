@@ -2,14 +2,11 @@
 
 import json
 import unittest
-from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
 from engines.orca.native.verify import MESHES
-from qualification.snapmaker import capture, factory, pipeline, prepare
-
-diagnostics = import_module("engines.snapmaker-orca.factory.diagnostics")
+from qualification.snapmaker import capture, diagnostics, factory, pipeline, prepare
 
 
 class PrintControls(unittest.TestCase):

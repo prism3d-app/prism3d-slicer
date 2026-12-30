@@ -68,7 +68,7 @@ RUN --network=none echo 'set_property(TARGET pipeline PROPERTY SOURCES ${units} 
 FROM print_deps AS project
 COPY --from=compiled /tmp/control /bin/pipeline
 COPY --from=compiled /tmp/build/pipeline /bin/project
-COPY capture.py factory.py /usr/lib/python3/dist-packages/qualification/snapmaker/
+COPY capture.py diagnostics.py factory.py /usr/lib/python3/dist-packages/qualification/snapmaker/
 COPY pins.json /
 COPY build.sh diagnostics.py /probe/
 

@@ -1,4 +1,4 @@
-"""Compare the offline source probe log, including the four-core TBB notice."""
+"""Identify the four-core TBB notice separately from engine diagnostics."""
 
 import difflib
 import os
@@ -10,6 +10,19 @@ TBB_LIMIT = (
     "The request for 5 workers is ignored. Further requests for more "
     "workers will be silently ignored until the limit changes.\n\n"
 )
+
+
+def release_log(mode: str, lines: list[str], cpus: int) -> list[str]:
+    # Only slicing emits the scheduler notice. The release writes a blank
+    # line then the notice at the end, not at the source probe's position.
+    if (
+        mode in ("slice", "factory", "moved")
+        and cpus == 4
+        and lines[-2:] == ["", TBB_LIMIT.rstrip("\n")]
+    ):
+        print(f"{mode}: {lines[-1]}", file=sys.stderr)
+        return lines[:-2]
+    return lines
 
 
 def compare(expected: str, observed: str, cpus: int) -> None:
