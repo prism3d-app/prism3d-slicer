@@ -2,6 +2,10 @@
 #include "reader.hpp"
 #include "selection.hpp"
 
+#ifdef PRUSA_STOCK_PLAN
+#include "stock/wasm.hpp"
+#endif
+
 namespace {
 using namespace Slic3r;
 using prism3d::prusa::config_trace::Reader;
@@ -157,8 +161,30 @@ extern "C" {
 char *input() { return buffer; }
 const char *output() { return result.empty() ? nullptr : result.data(); }
 
-// Private configuration-only entry. The caller verifies the entire envelope
-// and payload digest against the requested row before copying any settings.
+// Both entries require independent envelope and settings verification.
+#ifdef PRUSA_STOCK_PLAN
+int exercise(unsigned code, size_t size, size_t limit)
+{
+    namespace fixture = prism3d::prusa::stock_plan;
+    result.clear();
+    const fixture::Request request{code};
+    if (!request.valid() || !size || size > sizeof(buffer) || limit > fixture::limit)
+        return -1;
+    try {
+        const std::string expected(buffer, size);
+        DynamicPrintConfig config;
+        if (!configure(config, request.selection(), size))
+            return -1;
+        Record observed;
+        observe(observed, config);
+        if (observed.data() != expected)
+            return -1;
+        return fixture::plan(request, config, limit, result);
+    } catch (...) {
+        return -1;
+    }
+}
+#else
 int exercise(unsigned selection, size_t size, size_t limit)
 {
     result.clear();
@@ -178,4 +204,5 @@ int exercise(unsigned selection, size_t size, size_t limit)
         return -1;
     }
 }
+#endif
 }

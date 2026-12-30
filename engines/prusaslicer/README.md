@@ -234,6 +234,12 @@ both successful results to agree and compare every byte against the
 separate native control. Check fixed memory and termination of all nine
 workers. This is a configuration check, not a profile-aware plan or export.
 
+The [#169 ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52841357228/job/163575589214)
+at `42499c324cbdd743bbfa7c99758a082e90154e68` matched all 374 typed
+settings byte for byte in all six selections. Both MK4S refusals, all
+envelope and payload checks, output limits and same-instance recovery
+passed. All nine workers closed.
+
 The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
 is to resolve and validate these three stock selections with pinned native
 PrusaSlicer at build time. The browser will select, verify and apply
@@ -249,6 +255,45 @@ effective settings bytes and digest, and explicit empty overrides. Reject
 unknown, mixed, incompatible, substituted or mismatched selections without
 fallback. Regenerate and verify new selections rather than rewriting old
 recipes. This does not change the protocol or authorize template execution.
+
+## Stock planners (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --stock-plan-build
+```
+
+`prusa-stock-plan-build` proposes `stock-reference` and `plan-stock.wasm`.
+It checks the native control, runtime and configuration observer, plus
+the compiler, singleton and configuration WASM locks. Require zero imports
+and the same export names and kinds. Neither candidate is executed.
+Compare both final SHA-256 lines from two fresh ARM64 builds at one commit
+before proposing a separate pair of locks. No stock replay selector yet.
+
+The [fixture](stock/fixture.hpp) is one 10 × 8 × 3 mm box at Y=27, Z=0.
+Codes 0–5 select the six stock rows in configuration replay order at X=33.
+Codes 6–11 repeat those selections at X=175. X=175–185 crosses the MINI
+bed's 180 mm edge but fits the 250 mm MK4S and 300 mm CORE One L beds.
+Use actual configured bed bounds; no profile-specific coordinate fixups.
+
+- [Native](stock/reference.cpp) calls `configure()` on each supported
+  system selection, translates the indexed solid and checks `fits()`.
+  Require exactly the two MINI edge refusals. Process each accepted
+  `Print` and write its bounded `/tmp/stock-<code>.plan` privately.
+- [WASM](stock/wasm.hpp) links the unchanged singleton planner objects
+  with a separate entry. As in `prusa-config-wasm`, the future caller
+  must independently verify module, requested envelope and payload before
+  copying the typed settings. The entry rechecks the normalized readback
+  byte for byte, generates the local box and applies the family placement.
+  `Print::apply` receives the selected configuration, not the synthetic
+  planner defaults. Only a bed-boundary refusal returns `-3`; ordinary
+  refusal (`-1`) and output overflow (`-2`) cannot stand in for it.
+
+The subsequent comparison must require ten exact 15-layer plan records
+(Z, perimeter and fill volumes and ordered paths) and two bed refusals.
+Keep the independent synthetic and configuration checks, 32 KiB settings
+cap, 128 KiB plan cap, 16 MiB fixed linear memory and existing worker and
+harness deadlines. No template execution, G-code/BGCODE export or claim
+that the tested records represent every printer move.
 
 ## Serial wasm32
 

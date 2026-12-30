@@ -118,6 +118,7 @@ timings as native measurements.
 | `prusa-snapshot` | Repeat the native configuration checks and verify [single-selection stock snapshots](../engines/prusaslicer/README.md#stock-snapshot-diagnostic) against the six settings measurements and nine inheritance chains |
 | `prusa-config-wasm-build` | Verify the compiler control, then propose a [configuration-only WASM](../engines/prusaslicer/README.md#configuration-wasm-build-only) checksum without instantiating it |
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
+| `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -186,6 +187,10 @@ The reviewed native observer and planner locks cannot authorize this module.
 `prusa-config-wasm` requires separate reviewed module and envelope locks.
 Keep the private transfer out of logs and artifacts. Require exact settings,
 format refusal, output limits, same-instance recovery and worker closure.
+
+For `prusa-stock-plan-build`, compare both `stock-reference` and
+`plan-stock.wasm` from two fresh ARM64 builds of one commit. These are
+proposed executable identities, not plan measurements or replay locks.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

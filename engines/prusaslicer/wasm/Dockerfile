@@ -210,6 +210,46 @@ RUN --network=none sha256sum -c plan-compiler.sha256 && \
 FROM scratch AS singleton-digest
 COPY --from=singleton /cross/proposed.sha256 /
 
+# Extend only the verified native resolver and singleton planner. The two
+# digest targets export no executable and neither candidate is run here.
+FROM config-observer AS stock-plan-native
+COPY config-reference.sha256 /
+RUN --network=none cd /build && sha256sum -c /config-reference.sha256
+COPY stock/fixture.hpp stock/reference.cpp /port/stock/
+RUN --network=none printf '%s\n' \
+        'add_executable(stock-reference /port/stock/reference.cpp)' \
+        'target_include_directories(stock-reference PRIVATE /port)' \
+        'target_link_libraries(stock-reference PRIVATE libslic3r TBB::tbb)' \
+        'target_link_options(stock-reference PRIVATE -Wl,--gc-sections)' >> CMakeLists.txt && \
+    cmake --build /build -j1 --target stock-reference && \
+    cd /build && ! cmp -s stock-reference config-reference && \
+    wc -c stock-reference && sha256sum stock-reference > proposed.sha256
+
+FROM scratch AS stock-plan-native-digest
+COPY --from=stock-plan-native /build/proposed.sha256 /
+
+FROM singleton AS stock-plan-wasm
+COPY --from=config-wasm /cross/config.wasm .
+COPY --from=config-wasm /cross/config/ config/
+COPY wasm/plan-singleton.sha256 config/config.sha256 selection.hpp ./
+COPY stock/fixture.hpp stock/wasm.hpp stock/
+RUN --network=none sha256sum -c plan-singleton.sha256 config.sha256 && \
+    em++ @flags -DPRUSA_STOCK_PLAN -c config/module.cpp -o module.o && \
+    sh link-plan.sh plan-stock.wasm && \
+    node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \
+        const read = require("node:fs").readFileSync; \
+        const candidate = read("plan-stock.wasm"); \
+        const surface = bytes => Module.exports(new Module(bytes)).map(e => [e.name, e.kind]).sort(); \
+        for (const path of ["plan-singleton.wasm", "config.wasm"]) { \
+            const control = read(path); \
+            assert(!candidate.equals(control)); \
+            assert.deepEqual(surface(candidate), surface(control)); \
+        }' && \
+    wc -c plan-stock.wasm && sha256sum plan-stock.wasm > proposed.sha256
+
+FROM scratch AS stock-plan-wasm-digest
+COPY --from=stock-plan-wasm /cross/proposed.sha256 /
+
 # The source hash guards the classification, dispatch and completion
 # hooks. Count each group's expolygons before thin fills are appended.
 FROM configured AS surface-source

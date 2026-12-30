@@ -40,6 +40,7 @@ on:
           - prusa-snapshot
           - prusa-config-wasm-build
           - prusa-config-wasm
+          - prusa-stock-plan-build
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

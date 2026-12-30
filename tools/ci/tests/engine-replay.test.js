@@ -36,6 +36,7 @@ const commands = {
   "prusa-snapshot": "engines/prusaslicer/verify.sh --snapshot",
   "prusa-config-wasm-build": "engines/prusaslicer/verify.sh --config-wasm-build",
   "prusa-config-wasm": "engines/prusaslicer/verify.sh --config-wasm",
+  "prusa-stock-plan-build": "engines/prusaslicer/verify.sh --stock-plan-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -237,7 +238,7 @@ test("Prusa pattern replay cannot substitute the surface controls or digest coll
   });
 });
 
-test.each(["surface", "pattern"])("Prusa %s proposes both digests without executing or accepting a partial build", pair => {
+test.each(["surface", "pattern", "stock-plan"])("Prusa %s proposes both digests without executing or accepting a partial build", pair => {
   const flag = `--${pair}-build`;
   expect(replay([`prusa-${pair}-build`], full, 17).exitCode).toBe(17);
   const build = `
@@ -253,6 +254,12 @@ case "$5" in
     *) exit 2 ;;
 esac
 test "$6 $7" = "--output type=local,dest=$8/$path"
+if [ "${pair}" = stock-plan ]; then
+    for file in stock/reference.cpp stock/fixture.hpp stock/wasm.hpp config/observer.cpp config/module.cpp config-reference.sha256 config/config.sha256 wasm/plan-singleton.sha256; do
+        test -s "$8/$file"
+    done
+    test ! -d "$8/node_modules"
+fi
 mkdir "$8/$path"
 echo "$path" > "$8/$path/proposed.sha256"
 `;
@@ -267,6 +274,15 @@ echo "$path" > "$8/$path/proposed.sha256"
     const result = run(flag);
     expect(result.exitCode).toBe(17);
     expect(result.stdout.toString()).toBe("");
+  });
+});
+
+test("stock planner proposal cannot request execution", () => {
+  expect(replay(["prusa-stock-plan"], full).exitCode).toBe(2);
+  prusaLauncher("exit 17", run => {
+    expect(run("--stock-plan").exitCode).toBe(2);
+    expect(run("--stock-plan-build", "--config-wasm").exitCode).toBe(2);
+    expect(run("--stock-plan-build").exitCode).toBe(17);
   });
 });
 
