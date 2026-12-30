@@ -15,3 +15,15 @@ RUN --network=none em++ @flags scan.cpp src/libslic3r/Fill/singleton.cpp *.o --n
 FROM checked_draw AS singleton_digests
 COPY --from=singleton_module /mesh/singleton.wasm .
 RUN --network=none sha256sum singleton.wasm && wc -c singleton.wasm
+
+FROM singleton_digests AS checked_singleton
+COPY singleton/singleton.sha256 .
+RUN --network=none sha256sum -c singleton.sha256
+
+# Require the entire build chain before running the original native observer.
+FROM scan_project AS singleton_project
+COPY --from=checked_singleton /candidate/singleton.sha256 /
+
+FROM scan_browser AS singleton_browser
+COPY --from=checked_singleton /candidate/singleton.wasm /candidate/singleton.sha256 ./
+COPY scan/scan-control.json scan/compare-singleton.mjs ./

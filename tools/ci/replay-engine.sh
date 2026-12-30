@@ -61,6 +61,7 @@ case "$1" in
     snapmaker-draw-build) exec sh engines/snapmaker-orca/run.sh --draw-build ;;
     snapmaker-draw) exec sh engines/snapmaker-orca/run.sh --draw ;;
     snapmaker-singleton-build) exec sh engines/snapmaker-orca/run.sh --singleton-build ;;
+    snapmaker-singleton) exec sh engines/snapmaker-orca/run.sh --singleton ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;
     elegoo-print-build) exec sh engines/elegoo-slicer/print/run.sh ;;
     *) echo 'Unknown engine replay' >&2; exit 2 ;;

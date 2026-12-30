@@ -9,6 +9,7 @@ const experiments = {
   "--fill": { modules: ["mesh", "walls", "fill"], workers: 17, limit: "fill boundaries, not infill paths" },
   "--scan": { modules: ["mesh", "walls", "fill", "scan"], workers: 24, limit: "native-classified exterior infill only" },
   "--draw": { modules: ["mesh", "walls", "fill", "scan", "draw"], workers: 33, limit: "singleton draw diagnostic only" },
+  "--singleton": { modules: ["mesh", "walls", "fill", "scan", "singleton"], workers: 31, limit: "native-classified exterior candidate only" },
 };
 const { modules, workers, limit } = experiments[process.argv[2]];
 const pins = new Map();
@@ -26,7 +27,7 @@ const native = {
   moved: "646ede4f626aa2ee2354a1f323d0b55ba888b5e2f5581cb06f77b560a27caf64",
 };
 
-async function run(page, input, digest = pin) {
+async function run(page, input, digest = pin, singleton = false) {
   return page.evaluate(async job => {
     const worker = new Worker("/worker.mjs", { type: "module" });
     let timer;
@@ -41,7 +42,7 @@ async function run(page, input, digest = pin) {
       clearTimeout(timer);
       worker.terminate();
     }
-  }, { input, pin: digest });
+  }, { input, pin: digest, singleton });
 }
 
 async function compare(page, name, { vertices, indices, planes, layers }) {
@@ -111,7 +112,8 @@ async function compareFill(page, input, plate, paths) {
 const { plates, first, step, widths, fill, solid } = JSON.parse(readFileSync(0, "utf8"));
 const scan = pins.has("/scan.wasm") ? await import("./compare-scan.mjs") : null;
 const draw = pins.has("/draw.wasm") ? await import("./compare-draw.mjs") : null;
-const reports = [];
+const singleton = pins.has("/singleton.wasm") ? await import("./compare-singleton.mjs") : null;
+const reports = [], candidates = [];
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -139,6 +141,8 @@ try {
     if (scan) {
       const inspect = draw?.inspectDraw(pins.get("/draw.wasm"), reference.draw, scan.scanReport);
       reports.push(...await scan.compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid, inspect));
+      if (singleton)
+        candidates.push(...await singleton.compareCandidate(run.bind(null, page), pins, name, reference.scan, solid));
     }
   }
   await Promise.all(closed);
@@ -149,7 +153,12 @@ try {
   if (scan) {
     assert.equal(reports.length, 4);
     for (const report of reports) console.log("Solid scan:", JSON.stringify(report));
-    scan.requireOrdered(reports);
+    if (singleton) {
+      for (const report of candidates) console.log("Singleton candidate:", JSON.stringify(report));
+      singleton.requireComparison(reports, candidates);
+    } else {
+      scan.requireOrdered(reports);
+    }
   }
 } finally {
   await browser.close();

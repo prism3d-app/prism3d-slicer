@@ -32,11 +32,29 @@ class WallLauncher(unittest.TestCase):
         )
 
     def test_checked_in_pairs_reach_acquisition(self):
-        for mode in ("--walls", "--fill", "--scan", "--draw"):
+        for mode in ("--walls", "--fill", "--scan", "--draw", "--singleton"):
             with self.subTest(mode=mode):
                 result = self.launch(mode)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("snap.tgz", result.stderr)
+
+    def test_singleton_requires_its_own_identity_and_prior_locks(self):
+        candidate = self.engine / "singleton/singleton.sha256"
+        draw = self.engine / "draw/draw.sha256"
+        draw.unlink()
+        self.assertIn("draw digests required", self.launch("--singleton").stderr)
+        shutil.copy("engines/snapmaker-orca/draw/draw.sha256", draw)
+        pin = candidate.read_bytes()
+        candidate.unlink()
+        for lock in (None, b"", pin + pin, self.scan.read_bytes(), draw.read_bytes()):
+            with self.subTest(lock=lock):
+                if lock is not None:
+                    candidate.write_bytes(lock)
+                result = self.launch("--singleton")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("singleton digests required", result.stderr)
+        self.assertIn("snap.tgz", self.launch("--scan").stderr)
+        self.assertIn("snap.tgz", self.launch("--draw").stderr)
 
     def test_draw_requires_the_scan_and_draw_locks(self):
         draw = self.engine / "draw/draw.sha256"
@@ -104,7 +122,6 @@ class WallLauncher(unittest.TestCase):
             check=True,
         )
         subprocess.run([binary], check=True)
-        self.assertEqual(self.launch("--singleton").returncode, 2)
 
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage or proposed digest file.
@@ -121,8 +138,7 @@ class WallLauncher(unittest.TestCase):
         for stage in ("singleton", "draw", "scan", "fill", "walls"):
             with self.subTest(stage=stage):
                 lock = self.engine / stage / f"{stage}.sha256"
-                if stage != "singleton":
-                    lock.unlink()
+                lock.unlink()
                 target = "wall_digests" if stage == "walls" else f"{stage}_digests"
                 result = self.launch(f"--{stage}-build")
                 self.assertEqual(result.returncode, 0, result.stderr)
