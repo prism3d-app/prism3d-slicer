@@ -169,6 +169,24 @@ RUN --network=none test "$PLANNER_CXX_OPT" = -O2 && \
 FROM scratch AS compiler-digest
 COPY --from=compiler /cross/proposed.sha256 /
 
+# Reuse the verified compiler objects and offline link policy, not the
+# planner entry. An archive lets the linker pull only needed dependencies.
+FROM compiler AS config-wasm
+COPY wasm/plan-compiler.sha256 selection.hpp ./
+COPY config/module.cpp config/options.hpp config/reader.hpp config/record.hpp config/
+RUN --network=none sha256sum -c plan-compiler.sha256 && \
+    rm module.o && emar rcs config-core.a print/*.o ./*.o && \
+    em++ @flags -c config/module.cpp -o config.o && \
+    sh link-plan.sh config.wasm config.o deny.o offline.o config-core.a && \
+    node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \
+        const read = require("node:fs").readFileSync; \
+        const surface = path => Module.exports(new Module(read(path))).map(e => [e.name, e.kind]).sort(); \
+        assert.deepEqual(surface("config.wasm"), surface("plan-compiler.wasm"));' && \
+    wc -c config.wasm && sha256sum config.wasm > proposed.sha256
+
+FROM scratch AS config-wasm-digest
+COPY --from=config-wasm /cross/proposed.sha256 /
+
 # Uninstrumented compiler planner. Replace only the first index expression
 # in the pinned unit, not the orientation draw or subsequent trial logic.
 FROM compiler AS singleton
