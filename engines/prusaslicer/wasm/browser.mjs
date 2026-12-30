@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const fixture = name => readFile(`/tmp/data/${name}`);
+const pin = (await readFile("module.sha256", "utf8")).split(" ")[0];
+const origin = "https://prusa.invalid";
+const capacity = 128 * 1024;
+
+async function attempt(page, op, input, limit = capacity, expectedPin = pin) {
+  const reply = await page.evaluate(async job => {
+    const worker = new Worker("/worker.mjs", { type: "module" });
+    const bytes = Uint8Array.fromBase64(job.base64);
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(Error("worker timeout")), 5000);
+        worker.onerror = event => reject(Error(event.message));
+        worker.onmessage = ({ data }) =>
+          resolve(typeof data === "string" ? { error: data } : { output: data.toBase64() });
+        worker.postMessage({ op: job.op, bytes, limit: job.limit, pin: job.pin }, [bytes.buffer]);
+      });
+    } finally {
+      clearTimeout(timer);
+      worker.terminate();
+    }
+  }, { op, base64: input.toString("base64"), limit, pin: expectedPin });
+  return reply.error ?? Buffer.from(reply.output, "base64");
+}
+
+async function compare(page, op, input, expected) {
+  for (const limit of [0, expected.length - 1]) {
+    assert.equal(await attempt(page, op, input, limit), "limit", `${op} accepted ${limit}`);
+  }
+  const actual = await attempt(page, op, input, expected.length);
+  if (!Buffer.isBuffer(actual)) assert.fail(`${op}: ${actual}`);
+  assert.equal(hash(actual), hash(expected), op);
+  return actual;
+}
+
+// Also check shape and placement without depending on the C++ serializer
+// or merely comparing the same bug twice. One rectangle per plane here.
+function inspect(name, layers) {
+  let offset = 0;
+  const word = () => {
+    const n = layers.readInt32LE(offset);
+    offset += 4;
+    return n;
+  };
+  const rectangle = expected => {
+    assert.equal(word(), 4);
+    const points = Array.from({ length: 4 }, () => [word(), word()]);
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    // Closing on the integer grid can move an edge by a unit relative
+    // to ideal geometry. Native vs browser above still compares every byte.
+    expected.forEach((mm, i) => assert.ok(Math.abs(bounds[i] - Math.round(mm * 1e6)) <= 1));
+  };
+  for (let i = 0; i < 15; ++i) {
+    assert.equal(word(), 1);
+    const inset = (2 * i + 1) / 6;
+    rectangle(name === "roof" ? [28 + inset, 23, 38 - inset, 31] : [33, 27, 43, 35]);
+    const cavity = name === "hollow" && i >= 3 && i <= 12;
+    assert.equal(word(), Number(cavity));
+    if (cavity) rectangle([36, 29, 40, 33]);
+  }
+  assert.equal(offset, layers.length);
+}
+
+async function geometry(page) {
+  const box = await fixture("box.xyz");
+  assert.equal(await attempt(page, "slice", box, capacity, "0".repeat(64)), "digest");
+  assert.equal(await attempt(page, "slice", box, 2 ** 32 + 660), "input");
+  assert.equal(await attempt(page, "slice", Buffer.alloc(capacity + 1, box)), "input");
+  assert.equal(await attempt(page, "slice", box.subarray(4)), "refused");
+  assert.equal(await attempt(page, "slice", box.subarray(36)), "refused"); // open shell
+  const invalid = Buffer.from(box);
+  invalid.writeFloatLE(NaN);
+  assert.equal(await attempt(page, "slice", invalid), "refused");
+  for (const name of ["box", "roof", "hollow"]) {
+    const xyz = await fixture(`${name}.xyz`);
+    const expected = await fixture(`${name}.layers`);
+    const layers = await compare(page, "slice", xyz, expected);
+    inspect(name, layers);
+    const retry = await attempt(page, "conformance", xyz, layers.length);
+    assert.deepEqual(retry, layers);
+    console.log(`${name}: ${xyz.length / 36} triangles, ${layers.length} contour bytes ${hash(layers)}`);
+  }
+}
+
+function commands(text) {
+  return text.split("\n").map(line => line.split(";")[0].trim()).filter(Boolean);
+}
+
+async function outputs(page, model) {
+  const load = ext => fixture(`${model}.${ext}`);
+  const text = await load("gcode");
+  const binary = await load("bgcode");
+  const damaged = Buffer.from(binary);
+  damaged[damaged.length - 1] ^= 1;
+  assert.equal(await attempt(page, "decode", damaged), "refused");
+  const unchecked = Buffer.from(binary);
+  unchecked.writeUInt16LE(0, 8); // CRC32 → None in file header
+  assert.equal(await attempt(page, "decode", unchecked), "refused");
+  assert.equal(await attempt(page, "decode", binary.subarray(0, -1)), "refused");
+  assert.equal(await attempt(page, "decode", text), "refused");
+  assert.equal(await attempt(page, "encode", binary), "refused");
+  const decoded = await compare(page, "decode", binary, await load("decoded"));
+  const encoded = await compare(page, "encode", text, await load("encoded"));
+  const roundtrip = await compare(page, "decode", encoded, await load("roundtrip"));
+  const original = text.toString();
+  const lines = commands(original);
+  assert.ok(lines.length > 500);
+  const metadata = original.split("\n").filter(line =>
+    /^; (printer_settings_id|print_settings_id|filament_settings_id|estimated printing time \(normal mode\)|filament used \[g\]) = /.test(line));
+  assert.equal(metadata.length, 5);
+  for (const data of [decoded, roundtrip]) {
+    const output = data.toString();
+    assert.ok(output.includes(`; printer_model = ${model}\n`));
+    assert.ok(output.includes(`; binary_gcode = ${data === decoded ? 1 : 0}\n`));
+    for (const line of metadata) assert.ok(output.includes(`${line}\n`), line);
+    assert.equal(output.match(/^;LAYER_CHANGE$/gm)?.length, 15);
+    assert.equal(hash(commands(output).join("\n")), hash(lines.join("\n")), `${model} command drift`);
+  }
+  console.log(`${model}: ${binary.length} → ${decoded.length}; ${text.length} → ${encoded.length} → ${roundtrip.length}; ${lines.length} commands`);
+}
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ offline: true });
+  const unexpected = [], closed = [];
+  page.on("pageerror", error => unexpected.push(error.message));
+  page.on("websocket", socket => unexpected.push(socket.url()));
+  page.on("worker", worker => closed.push(worker.waitForEvent("close")));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin && route.request().method() === "GET") {
+      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<title>Prusa test</title>" });
+      if (url.pathname === "/worker.mjs") return route.fulfill({ path: "worker.mjs", contentType: "text/javascript" });
+      if (url.pathname === "/probe.wasm") return route.fulfill({ path: "probe.wasm" });
+    }
+    unexpected.push(url.href);
+    return route.abort();
+  });
+  await page.goto(`${origin}/`);
+  await geometry(page);
+  for (const model of ["COREONEL", "MK4S", "MINIIS"]) await outputs(page, model);
+  await Promise.all(closed);
+  assert.equal(page.workers().length, 0);
+  assert.deepEqual(unexpected, []);
+  console.log(`Chromium ${browser.version()} offline, ${closed.length} workers closed, module ${pin}`);
+} finally {
+  await browser.close();
+}

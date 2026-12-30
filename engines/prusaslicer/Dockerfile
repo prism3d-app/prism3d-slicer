@@ -61,7 +61,7 @@ RUN --network=none mkdir -p /runtime/usr/lib/aarch64-linux-gnu /runtime/profiles
     awk '$2 == "=>" {print $3}' /closure | xargs cp -L -t /runtime/usr/lib/aarch64-linux-gnu && \
     cd /runtime && sha256sum prusa-check profiles/PrusaResearch.ini toolchain.tsv usr/lib/aarch64-linux-gnu/* > build.sha256
 
-FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS native
 COPY --from=adapter /runtime/ /
 COPY candidate.sha256 /
 USER 65534:65534
