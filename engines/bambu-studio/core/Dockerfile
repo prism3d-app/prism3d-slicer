@@ -16,13 +16,20 @@ RUN --network=none dpkg-query -W > /packages && \
 RUN apt-get install -y --no-install-recommends libexpat1-dev libpng-dev libnoise-dev
 RUN --network=none dpkg-query -W > /packages && \
     echo 'c11fb915843e8d42ba1c773dcd3baa976bd5748e960eff85b3413b5f98f6b6f9  /packages' | sha256sum -c -
+RUN apt-get install -y --no-install-recommends clang-14 lld-14 libmpfr-dev libnlopt-cxx-dev libboost-iostreams1.81-dev && \
+    apt-get download libcgal-dev && dpkg-deb -x libcgal-dev*.deb /cgal
+RUN --network=none dpkg-query -W > /inventory && sha256sum -c <<'EOF'
+4eccf76fe6f48775382c6d32fe196ef1bbe4ac77bbd4d5532681897166c9c43a  /inventory
+d1839ff1be793d666b8683d61b7edd9093861bb1d9a3e59ea6ee924fe9e52d2a  /libcgal-dev_5.5.1-2_arm64.deb
+EOF
 RUN --network=none --mount=type=bind,source=source.tgz,target=/input \
     echo '0b867d2ea5efdc0a832274a4c3942d1200368aab7726def09d48b9f1d71f9e8c  /input' | sha256sum -c - && \
     mkdir /vendor && tar -C /vendor -xzf /input --strip-components=1 --wildcards \
         '*/src/libslic3r/*' '*/src/semver/*' '*/src/clipper*' '*/src/miniz/*' \
         '*/src/nlohmann/*' '*/src/fast_float/*' '*/src/ankerl/*' '*/src/eigen/*' \
         '*/src/admesh/*' '*/src/qhull/*' '*/src/boost/nowide/cenv.hpp' '*/src/libigl/igl/Hit.h' '*/src/nanosvg/*.h' \
-        '*/src/libnest2d/tools/benchmark.h' '*/src/Shiny/*.h' \
+        '*/src/libnest2d/tools/*' '*/src/libnest2d/include/*' '*/src/Shiny/*.h' \
+        '*/src/agg/*' '*/src/glu-libtess/*' \
         '*/src/slic3r/GUI/Plater.cpp' '*/src/slic3r/Utils/ColorSpaceConvert.*' \
         '*/resources/profiles/BBL*' '*/resources/info/*' '*/resources/flush/*' '*/version.inc' '*/LICENSE' && \
     echo '57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6  /vendor/LICENSE' | sha256sum -c -
@@ -31,6 +38,7 @@ RUN --network=none cd /vendor/resources && \
         | LC_ALL=C sort -z | xargs -0 sha256sum > /catalog.sha256 && \
     echo '391a7a5ab368d6cbc67da7e682b9ee128149866240d4511cb275530536cdacd5  /catalog.sha256' | sha256sum -c -
 COPY core/*.cpp core/CMakeLists.txt /core/
+COPY core/compare.py core/verify.py evidence.py /core/
 USER 65534:65534
-ENV LC_ALL=C HOME=/tmp
+ENV LC_ALL=C HOME=/tmp CC=clang-14 CXX=clang++-14
 WORKDIR /tmp

@@ -13,6 +13,16 @@ COMMANDS = {
     "pair": "d9df19ef00b61e6a90048767f63ec62bb83669a740abbcf6ef308067cd75e0eb",
     "retarget": "682d6ea43459d5f4fa5a4c90c6db75553c8c6e60a79911fe4a945873de9a4819",
 }
+# The patched ARM64 pair has different travel, heat and progress commands.
+# Keep the release pin independent. Both must reproduce the ordered subset.
+SOURCE_PAIR = "4da749285607bf836fea9011574d9915352dcb66b6a63fb45869e3e18f51449d"
+PAIR_XY_E = "0cd0d3f20fcd6dad8d1038a39acaa3d2b4d23bac1a540e56468d9d9686e6e156"
+ESTIMATES = {
+    "source": ("416", "0.17"),
+    "single": ("463", "0.11"),
+    "pair": ("575", "0.60"),
+    "retarget": ("463", "0.11"),
+}
 GCODE = "Metadata/plate_1.gcode"
 
 
@@ -95,18 +105,56 @@ def check_sequence(sequence, pair):
     require(sequence == expected, "Wrong filament or nozzle sequence")
 
 
-def check_commands(archive, mode):
+def positive_xy(commands):
+    """Ordered G1 lines with X or Y and positive E, not a motion simulator."""
+    for line in commands.splitlines():
+        fields = line.split()
+        if not fields or fields[0] != b"G1":
+            continue
+        xy = any(f.startswith((b"X", b"Y")) for f in fields)
+        if xy and any(f.startswith(b"E") and float(f[1:]) > 0 for f in fields):
+            yield line
+
+
+def check_commands(archive, standalone, expected, pair):
     gcode = archive.read(GCODE)
-    require(gcode == Path("plate_1.gcode").read_bytes(), "Changed embedded G-code")
+    require(gcode == standalone, "Changed embedded G-code")
     require(b"; Legal and Compliance Notice" in gcode, "Missing upstream notice")
     # Match the upstream format's sidecar for interoperability only.
     checksum = hashlib.md5(gcode, usedforsecurity=False).hexdigest().upper()
     require(archive.read(GCODE + ".md5").decode() == checksum, "Wrong 3MF checksum")
     lines = (line.partition(b";")[0].strip() for line in gcode.splitlines())
     commands = b"\n".join(line for line in lines if line)
-    fingerprint = hashlib.sha256(commands).hexdigest()
-    require(fingerprint == COMMANDS[mode], "Unreviewed commands")
-    return re.findall(r"^T\d+\b", commands.decode(), re.MULTILINE)
+    digest = hashlib.sha256(commands).hexdigest()
+    require(digest == expected, f"Unreviewed commands: {digest}")
+    if pair:
+        moves = list(positive_xy(commands))
+        require(len(moves) == 1230, "Wrong number of pair XY extrusions")
+        move_hash = hashlib.sha256(b"\n".join(moves)).hexdigest()
+        require(move_hash == PAIR_XY_E, "Pair XY drift")
+    return commands
+
+
+def check_plate(archive, mode, model, expected, standalone, *, from_core=False):
+    ids = expected["filament_ids"]
+    digest = SOURCE_PAIR if from_core and mode == "pair" else COMMANDS[mode]
+    check_members(archive, len(ids))
+    data = check_identity(
+        archive, model, expected["version"], ids, expected["filament_colour"]
+    )
+    require((data["prediction"], data["weight"]) == ESTIMATES[mode], "Estimate drift")
+    sequence = json.loads(archive.read("Metadata/filament_sequence.json"))["plate_1"]
+    check_sequence(sequence, len(ids) == 2)
+    commands = check_commands(archive, standalone, digest, len(ids) == 2)
+    return {
+        "model": model,
+        "slots": ids,
+        "sequence": sequence,
+        "tools": re.findall(r"^T\d+\b", commands.decode(), re.MULTILINE),
+        "seconds": int(data["prediction"]),
+        "grams": float(data["weight"]),
+        "commands": digest,
+    }
 
 
 def inspect(mode, model, expected):
@@ -119,22 +167,8 @@ def inspect(mode, model, expected):
     require([r["filament_id"] for r in receipt["filaments"]] == ids, "Wrong receipt")
     require(0 < Path("plate.3mf").stat().st_size <= 512 * 1024, "Archive size")
     with ZipFile("plate.3mf") as archive:
-        check_members(archive, len(ids))
-        data = check_identity(
-            archive, model, expected["version"], ids, expected["filament_colour"]
+        report = check_plate(
+            archive, mode, model, expected, Path("plate_1.gcode").read_bytes()
         )
         check_config(archive, expected)
-        tools = check_commands(archive, mode)
-        sequence = json.loads(archive.read("Metadata/filament_sequence.json"))[
-            "plate_1"
-        ]
-        check_sequence(sequence, len(ids) == 2)
-    return {
-        "model": model,
-        "slots": ids,
-        "sequence": sequence,
-        "tools": tools,
-        "seconds": int(data["prediction"]),
-        "grams": float(data["weight"]),
-        "commands": COMMANDS[mode],
-    }
+    return report

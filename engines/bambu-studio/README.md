@@ -5,11 +5,11 @@
 browser build, upload service or authorized printer output. The release
 CLI runs without a display, installed application, account or network
 plugin. It still links GUI libraries. The [ARM64 source core](core/README.md)
-resolves the BBL factory presets, validates settings, calculates purge
-volumes and generates model layers and classic walls without those libraries.
-The comparison checks the wall bounds against the isolated CLI, including
-the P1S nozzle offset. Only the release produces G-code and sliced 3MF.
-A complete source port and a
+resolves the BBL factory presets, validates the synthetic plates and writes
+G-code and sliced 3MF without those libraries. Ordered commands match the
+release for P1S and H3C single, **not** the two-material H3C plate. Both
+paths log the H3C `T65535` error. Only the release imports and retargets
+the P1S archive. A protocol binding for the standalone source path and a
 qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
 are outstanding. Never run this on a user's project.
 
@@ -28,7 +28,10 @@ sh engines/bambu-studio/run.sh --core     # native ARM64, no AppImage
 sh engines/bambu-studio/run.sh --compare  # core, controls and factory-fed release
 ```
 
-Choose one `run.sh` command. Each downloads pinned public inputs. The release
+Choose one `run.sh` command. Each downloads pinned public inputs. To reuse
+those downloads set `BAMBU_INPUTS` to a directory containing `source.tgz`
+and, except for `--core`, `b.AppImage`. Both paths verify the same pinned
+bytes inside the build before extracting them. The release
 requires the pinned artifacts in the [recipe](Dockerfile), including the
 signed Ubuntu snapshot and GCC 14.3.0. Each scenario gets a fresh offline
 container, no host mounts, a read-only root, no capabilities, UID 65534,
@@ -48,7 +51,7 @@ Both slots map to tool 0. There are no caller-supplied settings, AMS
 assignments, scripts or files. The test identity binds the local image,
 fixture, source and profile pins. It is not a signed package manifest.
 
-The [native binding](binding.cpp) uses the default [Slic3r adapter SDK](../../families/slic3r/README.md)
+The [release binding](binding.cpp) uses the default [Slic3r adapter SDK](../../families/slic3r/README.md)
 and millimetre placement. It stages one binary STL per part and preserves
 the ordered material indices separately. The [driver](release.py) verifies
 each placed STL digest before invoking the CLI. It converts zero-based

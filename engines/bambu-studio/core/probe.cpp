@@ -1,4 +1,5 @@
 #include "PresetBundle.hpp"
+#include "Model.hpp"
 #include "FlushVolCalc.hpp"
 #include "Utils.hpp"
 #include "Purge.inc"
@@ -6,7 +7,8 @@
 
 using namespace Slic3r;
 
-void check_model(const DynamicPrintConfig &config, const std::string &name, size_t count);
+void check_model(Model &, const DynamicPrintConfig &, const std::string &name, size_t count);
+void slice_boxes(Model &, DynamicPrintConfig, const std::string &name, const std::string &model_id);
 
 static const Preset &select_system(PresetCollection &collection, const std::string &name)
 {
@@ -52,7 +54,7 @@ static std::vector<double> purge(const DynamicPrintConfig &config)
     return {0, change(0, 1, 0, 255), change(1, 0, 255, 0), 0};
 }
 
-static void check_project(PresetBundle &bundle, const std::string &name)
+static void check_project(PresetBundle &bundle, const std::string &name, const std::string &model_id)
 {
     const bool pair = bundle.filament_presets.size() == 2;
     auto &project = bundle.project_config;
@@ -63,7 +65,9 @@ static void check_project(PresetBundle &bundle, const std::string &name)
     if (!config.validate(true).empty())
         throw std::runtime_error("Invalid native settings");
     config.save_to_json(name + ".json", "project_settings", "project", SLIC3R_VERSION);
-    check_model(config, name, bundle.filament_presets.size());
+    Model model;
+    check_model(model, config, name, bundle.filament_presets.size());
+    slice_boxes(model, config, name, model_id);
     if (name != "P1S") {
         // Same conversion as the 3MF exporter, not the pre-slice settings file.
         auto output = config;
@@ -104,10 +108,10 @@ static void resolve(PresetBundle &bundle, const std::string &target)
     save(target + "_process", process);
     bundle.filament_presets.clear();
     append_material(bundle, names.front(), target + "_basic");
-    check_project(bundle, target);
+    check_project(bundle, target, model->model_id);
     if (target == "H3C") {
         append_material(bundle, "Bambu PLA Matte @BBL H3C", "H3C_matte");
-        check_project(bundle, "pair");
+        check_project(bundle, "pair", model->model_id);
     }
 }
 

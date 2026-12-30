@@ -162,5 +162,19 @@ class FactoryComparison(unittest.TestCase):
             "extruder_nozzle_count": ["1"],
         }
         compare.check_project(p1s, p1s, p1s)
+        compare.check_source_project(p1s, p1s)
         with self.assertRaisesRegex(ValueError, "3MF"):
             compare.check_project(p1s, p1s, p1s | {"ams_nozzle_idx": ["-1"]})
+        with self.assertRaisesRegex(ValueError, "3MF"):
+            compare.check_source_project(p1s, p1s | {"ams_nozzle_idx": ["-1"]})
+
+    def test_source_writer_only_changes_dense_rack_and_legacy_summary(self):
+        native = self.native | {"extruder_nozzle_slot": list(map(str, range(9)))}
+        project = self.project | {"extruder_nozzle_slot": []}
+        compare.check_source_project(native, project)
+        for key in ("extruder_nozzle_slot", "ams_nozzle_idx", "extruder_nozzle_stats"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                compare.check_source_project(native, project | {key: native[key]})
+        for key in ("filament_self_index", "extruder_nozzle_stats_new", "filament_ids"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                compare.check_source_project(native, project | {key: []})
