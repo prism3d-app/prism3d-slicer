@@ -43,6 +43,7 @@ on:
           - prusa-config-wasm
           - prusa-stock-plan-build
           - prusa-stock-plan
+          - prusa-export-link
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

@@ -39,6 +39,7 @@ const commands = {
   "prusa-config-wasm": "engines/prusaslicer/verify.sh --config-wasm",
   "prusa-stock-plan-build": "engines/prusaslicer/verify.sh --stock-plan-build",
   "prusa-stock-plan": "engines/prusaslicer/verify.sh --stock-plan",
+  "prusa-export-link": "engines/prusaslicer/verify.sh --export-link",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -290,6 +291,33 @@ echo "$path" > "$8/$path/proposed.sha256"
     const result = run(flag);
     expect(result.exitCode).toBe(17);
     expect(result.stdout.toString()).toBe("");
+  });
+});
+
+test("Prusa export dependency check only collects the static report", () => {
+  expect(replay(["prusa-export-link"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-export"], full).exitCode).toBe(2);
+  prusaLauncher(`
+test "$1 $2 $3 $4 $5" = "build --platform linux/arm64 --target export-link-report"
+test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+shift 2
+test "$6 $7" = "--output type=local,dest=$8/report"
+for file in wasm/export_link.py stock/plan-stock.sha256 stock/wasm.hpp config/module.cpp config/config.sha256; do
+    test -s "$8/$file"
+done
+test ! -e "$8/node_modules"
+test ! -e "$8/stock/run.sh"
+mkdir "$8/report"
+echo inventory > "$8/report/export-link.txt"
+`, run => {
+    const answer = run("--export-link");
+    expect(answer.exitCode).toBe(0);
+    expect(answer.stdout.toString()).toBe("inventory\n");
+    expect(run("--export-link", "--stock-plan").exitCode).toBe(2);
+    expect(run("--export").exitCode).toBe(2);
+  });
+  prusaLauncher("exit 17", run => {
+    expect(run("--export-link").exitCode).toBe(17);
   });
 });
 
