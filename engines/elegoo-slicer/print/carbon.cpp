@@ -15,14 +15,8 @@ static const Preset &select(PresetCollection &collection, const std::string &nam
     return preset;
 }
 
-static DynamicPrintConfig settings()
+static void select_carbon(PresetBundle &bundle)
 {
-    PresetBundle bundle;
-    auto [substitutions, count] = bundle.load_vendor_configs_from_json(
-        "/vendor/resources/profiles", "Elegoo", PresetBundle::LoadSystem,
-        ForwardCompatibilitySubstitutionRule::Disable);
-    if (count != 556 || !substitutions.empty() || bundle.has_errors())
-        throw std::runtime_error("Unexpected catalog");
     const auto &machine = select(bundle.printers, "Elegoo Centauri Carbon 0.4 nozzle");
     const auto &process = select(bundle.prints, machine.config.opt_string("default_print_profile"));
     const auto &pla = select(bundle.filaments, machine.config.opt_string("default_filament_profile", 0u));
@@ -32,6 +26,17 @@ static DynamicPrintConfig settings()
         if (!is_compatible_with_printer({*preset, preset->vendor}, {machine, machine.vendor}))
             throw std::runtime_error("Incompatible Carbon profile");
     bundle.filament_presets = {pla.name};
+}
+
+static DynamicPrintConfig settings()
+{
+    PresetBundle bundle;
+    auto [substitutions, count] = bundle.load_vendor_configs_from_json(
+        "/vendor/resources/profiles", "Elegoo", PresetBundle::LoadSystem,
+        ForwardCompatibilitySubstitutionRule::Disable);
+    if (count != 556 || !substitutions.empty() || bundle.has_errors())
+        throw std::runtime_error("Unexpected catalog");
+    select_carbon(bundle);
     auto &project = bundle.project_config;
     project.set_deserialize_strict("curr_bed_type", "Textured PEI Plate");
     project.set_deserialize_strict("wipe_tower_x", "30");
@@ -41,17 +46,13 @@ static DynamicPrintConfig settings()
     return bundle.full_config(false);
 }
 
-int main()
+static void load_box(Model &model, const DynamicPrintConfig &config)
 {
-    set_resources_dir("/vendor/resources");
-    set_data_dir("/tmp");
-    const auto config = settings();
     FullPrintConfig full;
     full.apply(config, true);
     if (full.nozzle_diameter.values != std::vector<double>{0.4} ||
         full.filament_map.values != std::vector<int>{1})
         throw std::runtime_error("Unexpected nozzle or tool mapping");
-    Model model;
     if (!load_stl("black.stl", &model) || model.objects.size() != 1)
         throw std::runtime_error("Expected one box");
     model.add_default_instances();
@@ -59,7 +60,15 @@ int main()
                        full.extruder_printable_area.values, full.extruder_printable_height.values);
     if (!volume.valid() || model.update_print_volume_state(volume) != 1)
         throw std::runtime_error("Box outside build volume");
+}
 
+int main()
+{
+    set_resources_dir("/vendor/resources");
+    set_data_dir("/tmp");
+    const auto config = settings();
+    Model model;
+    load_box(model, config);
     Print print{};
     print.set_plate_index(0);
     print.set_plate_origin(Vec3d::Zero());
