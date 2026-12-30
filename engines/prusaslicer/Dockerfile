@@ -78,8 +78,15 @@ RUN --network=none printf '%s\n' \
 FROM scratch AS config-digest
 COPY --from=config-observer /build/proposed.sha256 /
 
-FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS native
+FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS native-runtime
 COPY --from=adapter /runtime/ /
 COPY candidate.sha256 /
 USER 65534:65534
+
+FROM native-runtime AS config-replay
+COPY --from=config-observer /build/config-reference /
+COPY config-reference.sha256 run.sh /
+CMD ["sh", "/run.sh"]
+
+FROM native-runtime AS native
 CMD ["sh", "-ec", "sha256sum prusa-check build.sha256 toolchain.tsv && sha256sum -c candidate.sha256 && sha256sum --quiet -c build.sha256 && timeout 360 /prusa-check && sha256sum /tmp/*.gcode /tmp/*.bgcode"]

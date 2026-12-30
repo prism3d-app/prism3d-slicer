@@ -31,6 +31,7 @@ const commands = {
   "prusa-singleton-build": "engines/prusaslicer/verify.sh --singleton-build",
   "prusa-singleton": "engines/prusaslicer/verify.sh --singleton",
   "prusa-config-build": "engines/prusaslicer/verify.sh --config-build",
+  "prusa-config": "engines/prusaslicer/verify.sh --config",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -199,11 +200,11 @@ test("Prusa digest collection and replay are separate and propagate failures", (
   }
 });
 
-function prusaLauncher(docker, check) {
+function prusaLauncher(docker, check, python = "exit 0") {
   const temp = mkdtempSync(join(tmpdir(), "prusa-"));
   try {
-    for (const tool of ["curl", "python3"])
-      writeFileSync(join(temp, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(temp, "curl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(temp, "python3"), `#!/bin/sh\nset -eu\n${python}`, { mode: 0o755 });
     writeFileSync(join(temp, "docker"), `#!/bin/sh\nset -eu\n${docker}`, { mode: 0o755 });
     const env = { ...process.env, TMPDIR: temp, PATH: `${temp}:${process.env.PATH}` };
     const script = resolve("engines/prusaslicer/verify.sh");
@@ -301,13 +302,57 @@ test("Prusa singleton replay and digest collection are distinct and propagate fa
   });
 });
 
-test("Prusa config proposal has no execution mode or fallback on build failure", () => {
+test("Prusa config replay requires its own lock and cannot fall back to the proposal", () => {
   expect(replay(["prusa-config-build"], full, 17).exitCode).toBe(17);
-  expect(replay(["prusa-config"], full).exitCode).toBe(2);
-  prusaLauncher("exit 17", run => {
-    expect(run("--config").exitCode).toBe(2);
+  expect(replay(["prusa-config"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-config", "--config-build"], full).exitCode).toBe(2);
+  prusaLauncher("exit 17", (run, withoutLock) => {
+    expect(withoutLock("--config").stderr.toString()).toContain("Missing reviewed config-reference.sha256");
+    expect(run("--config").exitCode).toBe(17);
     expect(run("--config-build").exitCode).toBe(17);
+    expect(run("--config", "--config-build").exitCode).toBe(2);
+    expect(run("--config-build", "--config").exitCode).toBe(2);
   });
+});
+
+test.each([0, 1, 2])("Prusa config isolates both private streams and stops on failure %i", failure => {
+  prusaLauncher(`
+case "$1" in
+    build)
+        test "$5 $6" = "config-replay --iidfile"
+        for context do :; done
+        test -s "$context/config-reference.sha256"
+        test -s "$context/run.sh"
+        echo config-image > "$7"
+        ;;
+    run)
+        case "$*" in
+            *"--network none --read-only --tmpfs "*"--log-driver none config-image") ;;
+            *) exit 2 ;;
+        esac
+        n=1
+        if [ -e "$TMPDIR/ran" ]; then n=2; fi
+        touch "$TMPDIR/ran"
+        echo "run $n" >&2
+        echo "private $n"
+        if [ "$n" = ${failure} ]; then exit 23; fi
+        ;;
+    image) test "$2" = rm ;;
+    *) exit 2 ;;
+esac
+`, run => {
+    const result = run("--config");
+    expect(result.exitCode).toBe(failure ? 23 : 19);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toBe(failure === 1 ? "run 1\n" : "run 1\nrun 2\n");
+  }, `
+if [ "$2" = -m ]; then
+    test "$3" = engines.prusaslicer.config.replay
+    test "$(cat "$4")" = "private 1"
+    test "$(cat "$5")" = "private 2"
+    exit 19
+fi
+`);
 });
 
 test("single-binary proposals use the selected compiler flags without running a container", () => {

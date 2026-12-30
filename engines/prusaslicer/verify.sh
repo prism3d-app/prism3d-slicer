@@ -14,6 +14,13 @@ trap cleanup EXIT
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
+    1:--config)
+        target=config-replay
+        if [ ! -s "$dir/config/config-reference.sha256" ]; then
+            echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
+            exit 1
+        fi
+        ;;
     1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
     1:--compiler-build) target=compiler-digest ;;
@@ -50,7 +57,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -66,15 +73,17 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
-if [ "$target" = config-digest ]; then
+if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
     mkdir "$tmp/config"
     cp "$dir/config/observer.cpp" "$dir/config/record.hpp" "$tmp/config/"
-    docker build --platform linux/arm64 --target "$target" \
-        --output "type=local,dest=$tmp/proposal" "$tmp"
-    cat "$tmp/proposal/proposed.sha256"
-    exit 0
-fi
-if [ "$target" != native ]; then
+    if [ "$target" = config-digest ]; then
+        docker build --platform linux/arm64 --target "$target" \
+            --output "type=local,dest=$tmp/proposal" "$tmp"
+        cat "$tmp/proposal/proposed.sha256"
+        exit 0
+    fi
+    cp "$dir/config/config-reference.sha256" "$dir/config/run.sh" "$tmp/"
+elif [ "$target" != native ]; then
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
@@ -111,10 +120,15 @@ docker build --platform linux/arm64 --target "$target" --iidfile "$id" -t "$imag
 native() {
     docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
         --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-        --memory 1g --cpus 1 --pids-limit 32 "$(cat "$id")"
+        --memory 1g --cpus 1 --pids-limit 32 "$@" "$(cat "$id")"
 }
 if [ "$target" = native ]; then
     native
+elif [ "$target" = config-replay ]; then
+    # Independent processes and tmpfs mounts. No daemon logs of the streams.
+    native --log-driver none > "$tmp/first.configs"
+    native --log-driver none > "$tmp/second.configs"
+    python3 -B -m engines.prusaslicer.config.replay "$tmp/first.configs" "$tmp/second.configs"
 else
     # Don't let a consumer's exit code mask a failed native run.
     native > "$tmp/fixtures.tar"
