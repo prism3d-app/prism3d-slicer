@@ -135,7 +135,7 @@ def assess(
     reports: dict[str, dict],
     resources: Resources | None,
 ) -> dict:
-    """Require the complete reviewed matrix, never just the passing rows."""
+    """Assess one diagnostic run. Only architectures.qualify combines hosts."""
     if not required or required.keys() != reports.keys():
         raise ValueError("missing or extra comparison")
     browser = next(iter(required.values())).browser
@@ -152,6 +152,7 @@ def assess(
         "status": "blocked" if blocked else "match",
         "blocked": blocked,
         "resources": resources.report_sha256 if resources else None,
+        "qualification": "blocked",  # A single run cannot establish both CPUs.
     }
 
 
@@ -164,18 +165,7 @@ def inspect(
         raise ValueError("oversized export")
     raw = sha(capture.output)
     parsed = decode(capture.output)
-    check_digest(parsed.effective_sha256)
-    for category in (
-        "dimensions",
-        "deposition",
-        "travel",
-        "tools",
-        "temperatures",
-        "estimates",
-        "speeds",
-    ):
-        if parsed.measurements.get(category) in (None, "", [], {}):
-            raise ValueError(f"missing output measurements: {category}")
+    check_measurements(parsed.effective_sha256, parsed.measurements)
     return {
         "bytes": len(capture.output),
         "raw": raw,
@@ -186,6 +176,21 @@ def inspect(
         "features": parsed.features,
         "measurements": parsed.measurements,
     }
+
+
+def check_measurements(effective: str, measurements: dict) -> None:
+    check_digest(effective)
+    for category in (
+        "dimensions",
+        "deposition",
+        "travel",
+        "tools",
+        "temperatures",
+        "estimates",
+        "speeds",
+    ):
+        if measurements.get(category) in (None, "", [], {}):
+            raise ValueError(f"missing output measurements: {category}")
 
 
 def reasons(case: Case, name: str, result: dict, reference: dict) -> list[str]:
