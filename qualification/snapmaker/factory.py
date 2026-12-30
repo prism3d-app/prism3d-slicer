@@ -110,16 +110,21 @@ def diagnose(presets: dict, release: dict, control: dict, pins: dict) -> None:
     check_triangle(release, pinned(data, pins["triangle"]), log, control)
 
 
-def check_plate(log: dict, control: dict, pins: dict) -> None:
-    out = Path("/tmp/factory")
+def read_plate(out: Path, log: dict, control: dict) -> bytes:
     plate = capture.completed_plate(out)
     if plate["warning_message"] != control["plateWarning"] or log != {
         "log": control["diagnostics"],
         "dynamicRequests": control["sliceDynamicRequests"],
     }:
-        raise ValueError("unexpected factory diagnostics")
+        raise ValueError(
+            f"unexpected {out.name} diagnostics: {plate['warning_message']} {log}"
+        )
+    return (out / "plate_1.gcode").read_bytes()
+
+
+def check_plate(log: dict, control: dict, pins: dict) -> None:
     # Only byte count and hashes covering the changed metadata may differ.
-    actual = capture.output((out / "plate_1.gcode").read_bytes())
+    actual = capture.output(read_plate(Path("/tmp/factory"), log, control))
     metadata = pins["gcode"]
     if metadata.keys() != {"bytes", "normalizedSha256", "effectiveSha256"}:
         raise ValueError("unexpected G-code pin set")
@@ -127,9 +132,9 @@ def check_plate(log: dict, control: dict, pins: dict) -> None:
         raise ValueError("unexpected factory G-code")
 
 
-def main() -> None:
+def replay(bundle: dict) -> tuple[dict, dict[str, bytes]]:
     pins = json.loads(Path("/pins.json").read_bytes())
-    source, presets = prepare(json.load(sys.stdin), pins)
+    source, presets = prepare(bundle, pins)
     selection = json.loads((capture.INPUT / "selection.json").read_bytes())
     capture.check_export(source, selection)
     control = capture.capture()
@@ -148,8 +153,9 @@ def main() -> None:
         "same executable block; exclusion error absent only on triangle control",
         file=sys.stderr,
     )
-    print(json.dumps(control, indent=2, sort_keys=True))
+    return control, presets
 
 
 if __name__ == "__main__":
-    main()
+    report, _ = replay(json.load(sys.stdin))
+    print(json.dumps(report, indent=2, sort_keys=True))

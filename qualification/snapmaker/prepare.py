@@ -21,10 +21,12 @@ PRESETS = {
 }
 
 
-def box() -> bytes:
+def box(dx: int = 0) -> bytes:
     """Same binary STL as original.stl, without running a stock engine."""
     vertices = [
-        (x, y, z) for z in (0, 3) for x, y in ((33, 27), (43, 27), (43, 35), (33, 35))
+        (x + dx, y, z)
+        for z in (0, 3)
+        for x, y in ((33, 27), (43, 27), (43, 35), (33, 35))
     ]
     faces = [
         (0, 3, 2, 1),
@@ -63,6 +65,7 @@ def prepare(root: Path) -> None:
     dest = root / "in"
     dest.mkdir()
     (dest / "original.stl").write_bytes(mesh)
+    (root / "moved.stl").write_bytes(box(30))
     (dest / "selection.json").write_text(json.dumps(selection, sort_keys=True))
     for kind, name in PRESETS.items():
         preset = baseline.overlay(records, kind, name)

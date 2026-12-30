@@ -5,8 +5,8 @@ cd "$(dirname "$0")/../.."
 engine=engines/snapmaker-orca
 case "$*" in
     "") module=capture ;;
-    --factory) module=factory ;;
-    *) echo "usage: $0 [--factory]" >&2; exit 2 ;;
+    --factory|--pipeline) module=${1#--} ;;
+    *) echo "usage: $0 [--factory|--pipeline]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -29,18 +29,23 @@ acquire snap.tgz https://codeload.github.com/Snapmaker/OrcaSlicer/tar.gz/4e2cec3
 acquire profiles.tgz https://codeload.github.com/Snapmaker/snapmaker-profiles/tar.gz/655b5b7f1711d1aa64d5fd00e061ba76514b0e4c
 acquire vendor.AppImage https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.3/Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage
 python3 -B -m qualification.snapmaker.prepare "$stage"
-cp qualification/snapmaker/capture.py qualification/snapmaker/factory.py "$engine/factory/pins.json" "$stage/"
+cp qualification/snapmaker/capture.py qualification/snapmaker/factory.py \
+    qualification/snapmaker/pipeline.py "$engine/factory/pins.json" "$stage/"
 docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f "$engine/Dockerfile" "$stage"
 input=/dev/null
-if test "$module" = factory; then
-    cp "$engine/factory/"*.cpp "$engine/factory/CMakeLists.txt" "$engine/factory/build.sh" "$stage/"
-    docker build --platform linux/arm64 --iidfile "$stage/probe" -t "$probe" -f "$engine/factory/Dockerfile" "$stage"
+if test "$module" != capture; then
+    cp "$engine/factory/probe.cpp" "$engine/$module/CMakeLists.txt" "$engine/factory/build.sh" "$stage/"
+    if test "$module" = pipeline; then
+        cp "$engine/pipeline/slice.cpp" "$stage/"
+    fi
+    docker build --target "$module" --platform linux/arm64 --iidfile "$stage/probe" \
+        -t "$probe" -f "$engine/factory/Dockerfile" "$stage"
     input="$stage/settings.json"
     docker run --rm --pull never --platform linux/arm64 --network none --read-only \
         --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
         --cpus 2 --memory 5g --memory-swap 5g --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777 \
-        "$(cat "$stage/probe")" timeout -k 5 900 sh /probe/build.sh > "$input"
+        "$(cat "$stage/probe")" timeout -k 5 900 sh /probe/build.sh "$module" > "$input"
 fi
 for run in 1 2; do
     docker run -i --rm --pull never --platform linux/amd64 --network none --read-only \

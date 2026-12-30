@@ -1,8 +1,9 @@
 # Snapmaker Orca 2.4.3: U1 system presets
 
-**No-go.** This tests the manufacturer’s configuration code against its
-Linux CLI. It does not build a source slicer, verify printer firmware or
-qualify a browser engine. Keep the [existing refusal and frozen release
+**No-go.** `--factory` tests the manufacturer’s configuration code against its
+Linux CLI. The separate [print pipeline](../pipeline/README.md) also slices
+from source. Neither verifies printer firmware or qualifies a browser
+engine. Keep the [existing refusal and frozen release
 report](../README.md), including the startup macros targeting four tools.
 
 From the root, with Python 3.11+, curl and native ARM64 Docker with
