@@ -8,6 +8,20 @@ from qualification.snapmaker import capture, prepare
 
 
 class ReleaseControls(unittest.TestCase):
+    def test_release_control_failures_identify_the_channel(self):
+        log = {"log": ["control"], "dynamicRequests": []}
+        sliced = log | {"dynamicRequests": ["additional.so"]}
+        capture.check_controls(b"x", b"x", log, log, sliced)
+        with self.assertRaisesRegex(ValueError, "settings export drift") as result:
+            capture.check_controls(b"private settings", b"x", log, log, sliced)
+        self.assertNotIn("private settings", str(result.exception))
+        with self.assertRaisesRegex(ValueError, "additional.so"):
+            capture.check_controls(b"x", b"x", sliced, log, log)
+        changed = sliced | {"log": ["extra notice", "x" * 4096]}
+        with self.assertRaisesRegex(ValueError, "extra notice") as result:
+            capture.check_controls(b"x", b"x", log, log, changed)
+        self.assertLess(len(str(result.exception)), 2100)
+
     def test_same_plate_without_stock_execution(self):
         mesh = prepare.box()
         self.assertEqual(len(mesh), 684)

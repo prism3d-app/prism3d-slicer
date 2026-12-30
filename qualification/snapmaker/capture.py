@@ -238,13 +238,26 @@ def completed_plate(out: Path) -> dict:
     return plate
 
 
+def check_controls(
+    flat: bytes, sliced: bytes, leaf_log: dict, flat_log: dict, slice_log: dict
+) -> None:
+    if flat != sliced:
+        raise ValueError(
+            f"settings export drift: flat={digest(flat)}, slice={digest(sliced)}"
+        )
+    if leaf_log != flat_log or flat_log["log"] != slice_log["log"]:
+        # Keep the private files and full settings inside the release container.
+        # Include the loader probes too: only a slice can legitimately add requests.
+        logs = {"leaves": leaf_log, "flat": flat_log, "slice": slice_log}
+        raise ValueError(f"release diagnostic drift: {json.dumps(logs)[:2048]}")
+
+
 def capture() -> dict:
     selection = json.loads((INPUT / "selection.json").read_bytes())
     leaves, leaf_log = run("leaves")
     flat, flat_log = run("flat")
     sliced, slice_log = run("slice")
-    if flat != sliced or leaf_log != flat_log or flat_log["log"] != slice_log["log"]:
-        raise ValueError("Unexpected settings or diagnostic difference between runs")
+    check_controls(flat, sliced, leaf_log, flat_log, slice_log)
     out = Path("/tmp/slice")
     plate = completed_plate(out)
     return {
