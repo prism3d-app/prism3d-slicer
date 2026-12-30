@@ -1,4 +1,4 @@
-import { createClient, SliceError, type EngineSource, type SliceEvent } from "@prism3d/slicer";
+import { createClient, SliceError, type EngineSource, type JobOptions, type SliceEvent } from "@prism3d/slicer";
 import {
   matchesResult, PlateError, RecipeError, type EngineDescription, type SliceRecipe, type SliceResult,
 } from "@prism3d/slicer/protocol";
@@ -96,10 +96,23 @@ async function host(pins: Pins, example: Example) {
   };
 }
 
+async function prepare(client: ReturnType<typeof createClient>, example: Example, options: JobOptions) {
+  const listed = await client.request(JSON.stringify({ protocol: 1, id: "list", op: "describe" }));
+  if (listed.op !== "describe") throw Error("Expected description");
+  const common = input(example, listed.description);
+  const selection = listed.description.selection;
+  const validate = JSON.stringify({ ...common, id: "check", op: "validate", selection });
+  const checked = await client.request(validate, options);
+  if (checked.op !== "validate") throw Error("Expected validation");
+  if (example.mode === "stale") example.transforms[0]![3]! += 1;
+  const control = JSON.stringify({ ...common, id: "slice", op: "slice", recipe: checked.recipe });
+  return { control, recipe: checked.recipe };
+}
+
 const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
 
 async function attempt(pins: Pins, example: Example) {
-  const { transforms, points, mode } = example;
+  const { points, mode } = example;
   const { client, description, report, failed, close, scratchLimit } = await host(pins, example);
   const mesh = new Uint8Array(new Float32Array(points).buffer);
   const before = await sha256(mesh);
@@ -116,15 +129,7 @@ async function attempt(pins: Pins, example: Example) {
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
   try {
-    const listed = await client.request(JSON.stringify({ protocol: 1, id: "list", op: "describe" }));
-    if (listed.op !== "describe") throw Error("Expected description");
-    const common = input(example, listed.description);
-    const selection = listed.description.selection;
-    const validate = JSON.stringify({ ...common, id: "check", op: "validate", selection });
-    const checked = await client.request(validate, options);
-    if (checked.op !== "validate") throw Error("Expected validation");
-    if (mode === "stale") transforms[0]![3]! += 1;
-    const control = JSON.stringify({ ...common, id: "slice", op: "slice", recipe: checked.recipe });
+    const { control, recipe } = await prepare(client, example, options);
     const done = await client.request(control, { ...options, signal: controller.signal, onEvent });
     if (done.op !== "slice") throw Error("Expected slice");
     if (example.bulk) console.debug("orca-memory:download");
@@ -134,7 +139,7 @@ async function attempt(pins: Pins, example: Example) {
     } finally {
       done.file.dispose();
     }
-    const artifact = await download(blob, checked.recipe, done.result, example.bulk);
+    const artifact = await download(blob, recipe, done.result, example.bulk);
     return { events, budget, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
   } catch (err) {
     return { events, budget, ...await failed(err) };
