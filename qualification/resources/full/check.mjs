@@ -46,7 +46,7 @@ export function checkCapacity(result) {
   if (result.heapBytes !== undefined) assert.ok(result.heapBytes >= previous.bytes);
 }
 
-async function reference() {
+export async function reference() {
   assert.deepEqual(binaryStl(fixtures().nine), readFileSync("oracle/nine.stl"));
   assert.deepEqual(readFileSync("oracle/nine.json"), readFileSync("oracle/original.json"));
   const output = readFileSync("oracle/nine.gcode");
@@ -68,8 +68,12 @@ export function checkRefusal(failed, pair) {
   else assert.ok(blockBytes > 0 && acceptedBytes + blockBytes < pair.outputLimit);
 }
 
-async function recover(job, plate) {
-  const pair = { outputLimit: 327_329, scratchLimit: 712_667, wallLimit: 18, reuse: plate.reuse };
+export function pairLimits(reuse) {
+  return { outputLimit: 327_329, scratchLimit: 712_667, wallLimit: 18, reuse };
+}
+
+export async function recover(job, plate) {
+  const pair = pairLimits(plate.reuse);
   checkCapacity(await control(job, "pair", pair));
   for (const [fixture, expected, limits] of [
     ["nine", "cancelled", plate],

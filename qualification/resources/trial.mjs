@@ -39,6 +39,10 @@ export async function trial({ session, fixture, cancelAt, deadlineMs, limits, fu
         (stats.memory ??= []).push({ ms: data.at - ready, progress: data.percent, bytes: data.capacity });
         return;
       }
+      if (full && "moves" in data) {
+        stats.moves = data.moves;
+        return;
+      }
       stats.sliceMs = data.sliceMs;
       stats.heapBytes = data.heapBytes;
       if (data.evidence) stats.evidence = data.evidence;

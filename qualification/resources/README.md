@@ -18,13 +18,16 @@ compares diagram builds and complete native exports with reuse off and on.
 For the entire 700-layer workload, use the [long diagnostic](full/README.md)
 (`--full`). Its larger ceilings apply only to a separate worker, not to
 the stock proof or the 50-layer experiment.
+The [export memory experiment](export/README.md) (`--export`) traces
+the largest move-vector growth and tests a segmented worker against the
+same native file, including one-byte refusals on the full plate.
 
 ## Run
 
 From the repository root, use Bun 1.4.4 for the fast fixture and evidence
 checks. For the actual replay use native ARM64 Docker with BuildKit and
 cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`.
-Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full`)
+Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full` and `--export`)
 with no extra swap.
 The appended diagnostic builds use Buildx with `--resource` support:
 
@@ -47,7 +50,7 @@ are removed.
 Read stdout as JSON lines and check the **exit status**. The two runs
 take at least two minutes together when the failures reproduce. A worker
 error, early return or missing progress is not a timeout. The six-minute
-outer guard per container (18 minutes for `--full`) is for a hung test,
+outer guard per container (18 minutes for `--full`, 48 for `--export`) is for a hung test,
 not an engine observation.
 
 ## What runs
