@@ -38,17 +38,22 @@ def changed(left: dict, right: dict) -> set[str]:
     }
 
 
-def check_drift(leaves: dict, flat: dict, source: dict, release: dict) -> None:
-    """Account for every key in the original raw vs flattened discrepancy."""
+def inherited_values(leaves: dict, flat: dict) -> set[str]:
+    """55 changed values; the 56th key is an added, empty CLI condition."""
     drift = changed(leaves, flat)
     condition = "compatible_printers_condition"
-    if len(drift) != 56 or flat.keys() - leaves.keys() != {condition}:
+    if len(drift) != 56 or flat.keys() != leaves.keys() | {condition}:
         raise ValueError("unexpected leaf drift")
-    if leaves["gcode_flavor"] != "marlin" or flat["gcode_flavor"] != "klipper":
+    if (leaves["gcode_flavor"], flat["gcode_flavor"]) != ("marlin", "klipper"):
         raise ValueError("unexpected firmware dialect")
-    if condition in source or flat[condition] != "" or release[condition] != "":
+    if condition in leaves or flat[condition] != "":
         raise ValueError("unexpected printer condition")
-    values = drift - {condition}
+    return drift - {condition}
+
+
+def check_drift(leaves: dict, flat: dict, source: dict, release: dict) -> None:
+    """Account for the inherited values. compare() checks CLI-only metadata."""
+    values = inherited_values(leaves, flat)
     expanded = changed(flat, source) & values
     if len(expanded) != 15 or changed(source, release) & values:
         raise ValueError("unexpected factory drift")
