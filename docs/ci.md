@@ -67,9 +67,9 @@ inputs. `verify-slic3r.sh` uses the frozen Bun install and its own pinned
 Playwright container. `verify-orca.sh` needs `shasum`, not Bun or Chromium;
 it checks the offline Node slice and both browser builds, not qualification.
 
-## On-demand ARM64 replays
+## On-demand engine replays
 
-Use [ARM64 engine replay](../.github/workflows/engine-replay.yml) for one
+Use [Engine replay](../.github/workflows/engine-replay.yml) for one
 diagnostic at a time. Choose a reviewed repository branch in **Run workflow**
 or use the CLI, for example:
 
@@ -78,8 +78,8 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 ```
 
 Check the run's commit SHA, not just the branch name. Each dispatch gets
-a fresh native `ubuntu-24.04-arm` runner with cgroup v2 and a four-hour
-outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
+a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `bambu-release`)
+with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
 individual timeouts or memory budgets. Only the vendor release controls
 for Bambu, Snapmaker and ELEGOO use amd64 translation. Do not treat their
@@ -94,9 +94,16 @@ timings as native measurements.
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
 | `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
+| `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
+
+For a Bambu release command mismatch, compare `bambu-release` with `bambu`
+at the same revision. The native amd64 job runs the vendor CLI without
+translation, not the ARM64 source core or factory-fed comparison. Both
+check the original command pins. A pass on one cannot excuse a mismatch
+on the other or establish why it happened.
 
 Compare the four `orca-compact-build` digests from two separate dispatches
 at the same revision. Review the inputs and identities before proposing a
