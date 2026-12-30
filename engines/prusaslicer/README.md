@@ -5,7 +5,8 @@ not a qualified package, a desktop launcher, a server executor or an independent
 reference. Linux ARM64 runs the print pipeline and exporter. The
 [browser experiment](#serial-wasm32) runs `Print::process` on synthetic
 plates, plus separate mesh, infill and output codec controls. **No-go:
-five fill layers differ from native and the browser cannot generate
+the [singleton candidate](#singleton-candidate-replay) matches four
+synthetic plans, not stock-profile jobs. The browser cannot generate
 printer instructions.** Do not offer these
 results to a printer. Keep both shells disabled pending [#7](https://github.com/prism3d-app/prism3d-slicer/issues/7)
 and [#13](https://github.com/prism3d-app/prism3d-slicer/issues/13).
@@ -37,6 +38,67 @@ also covers the staged libraries and profile. Reject drift, don't regenerate
 the pins without a new build review.
 In native-only mode just hashes, estimates and test diagnostics leave the container. The
 temporary tag is removed, not the shared BuildKit cache.
+
+## Native effective configuration (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --config-build
+```
+
+`prusa-config-build` checks the [native candidate](candidate.sha256)
+and its runtime manifest, then links a separate `config-reference`
+against the same `libslic3r`. Only `proposed.sha256` leaves the build.
+Compare its executable digest across two fresh ARM64 runners on the
+same repository commit before proposing a separate lock. No execution
+mode, configuration output, lock update or WASM build in this command.
+
+Keep the identities separate: the [upstream revision and source archives](#inputs-and-review)
+identify PrusaSlicer and its inputs; the repository commit identifies the
+adapter and patches. `prusa-check`, `build.sha256` and `toolchain.tsv`
+identify the native control and build environment. The official INI
+has its own digest. Neither the raw inheritance-chain hashes nor the
+observer executable digest identify the effective configurations.
+
+The [observer](config/observer.cpp) takes no user inputs. It requires the
+incompatible MK4S default to fail both selection and native configuration.
+For each [stock row](selection.hpp), in order, it calls the existing
+[`configure()`](binding.hpp) for G-code then BGCODE. This checks exact
+system selections, no substitutions, compatibility, one extruder,
+`full_config_secure()`, normalization, identity, no postprocessors and
+validation. Check the resolved `binary_gcode` flag against each request.
+Stock template strings are data only: no slicing, template expansion,
+external scripts or export.
+
+For a future locked replay, the private [record](config/record.hpp)
+is bounded to 1 MiB **total** before writing `/tmp/stock.configs`. It
+starts with the string `prusa-config-v1` and row count. Each row records
+the model, printer, print and filament strings, binary flag and key count.
+Each sorted key carries the pinned native `ConfigOptionType`, nullable
+flag, and either one scalar or a count and ordered vector elements.
+Each value starts with a nil flag; nil has no payload. Words are little-endian
+32-bit counts, tags, flags or integer/enum bits. Strings have a byte count
+and unmodified bytes. Reals and point coordinates are exact little-endian
+binary64; float-or-percent values append their percentage flag. Empty
+vectors, empty strings, nil and zero remain distinct. This is a comparison
+format, not a browser input.
+
+### Subsequent browser comparison
+
+The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
+is to resolve and validate these three stock selections with pinned native
+PrusaSlicer at build time. The browser will select, verify and apply
+immutable typed settings, not parse the INI or resolve inheritance. Compare
+the complete applied configuration to the native observer in both output
+modes. No snapshots are produced or trusted by this build proposal.
+
+Follow [recipe identity](../../docs/recipe-identity.md): bind each snapshot
+to the distribution and upstream revision, the verified build and source
+inputs, catalog version and digest, exact preset IDs and each complete
+ordered inheritance-chain digest. Retain the target, nozzle, output mode,
+effective settings bytes and digest, and explicit empty overrides. Reject
+unknown, mixed, incompatible, substituted or mismatched selections without
+fallback. Regenerate and verify new selections rather than rewriting old
+recipes. This does not change the protocol or authorize template execution.
 
 ## Serial wasm32
 
@@ -692,11 +754,22 @@ offsets are zero-based. Report all four meshes before rejecting drift.
 Timeouts, traps and refusals still fail immediately. No grid tolerance
 or claim about other queues, presets, exported moves or qualification.
 
+[PR #161](https://github.com/prism3d-app/prism3d-slicer/pull/161)
+[replayed on ARM64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52818802696/job/163499002091)
+at `6e2d9af2`. The compiler control reproduced the five differences
+(roof 1, hollow 3/14 and islands 14/15) and both observer suffix checks
+passed. All 12 candidate plans matched native: box 9,924 bytes, roof
+5,320, hollow 11,420 and islands 20,500. All eight repeat and conformance
+results matched their initial run; all 122 workers closed. Keep the five
+original differences as controls. Both sides of this plan comparison
+use defaults with two layer-height overrides, **not** the stock presets.
+
 ### Next blockers
 
-The singleton intervention has not established plan parity. The comparator shares
-upstream code and is not independent qualification. Still need bounded
-profile resolution, the real G-code generator and postprocessor with
+The singleton result does not establish parity on other queues or jobs.
+The comparator shares upstream code and is not independent qualification.
+Still need verified stock snapshots and an effective-configuration
+comparison, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
 and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its
 template RNG from the clock; both require an explicit offline policy.

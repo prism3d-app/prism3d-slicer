@@ -54,6 +54,7 @@ case "$1" in
     prusa-pattern) exec sh engines/prusaslicer/verify.sh --pattern ;;
     prusa-singleton-build) exec sh engines/prusaslicer/verify.sh --singleton-build ;;
     prusa-singleton) exec sh engines/prusaslicer/verify.sh --singleton ;;
+    prusa-config-build) exec sh engines/prusaslicer/verify.sh --config-build ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;

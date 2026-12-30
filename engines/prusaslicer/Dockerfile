@@ -61,6 +61,23 @@ RUN --network=none mkdir -p /runtime/usr/lib/aarch64-linux-gnu /runtime/profiles
     awk '$2 == "=>" {print $3}' /closure | xargs cp -L -t /runtime/usr/lib/aarch64-linux-gnu && \
     cd /runtime && sha256sum prusa-check profiles/PrusaResearch.ini toolchain.tsv usr/lib/aarch64-linux-gnu/* > build.sha256
 
+FROM adapter AS config-observer
+COPY candidate.sha256 /
+RUN --network=none cd /runtime && sha256sum -c /candidate.sha256 && \
+    sha256sum --quiet -c build.sha256 && \
+    sha256sum prusa-check build.sha256 toolchain.tsv profiles/PrusaResearch.ini /src/source.tgz
+COPY config/ /port/config/
+RUN --network=none printf '%s\n' \
+        'add_executable(config-reference /port/config/observer.cpp)' \
+        'target_include_directories(config-reference PRIVATE /port)' \
+        'target_link_libraries(config-reference PRIVATE libslic3r TBB::tbb)' \
+        'target_link_options(config-reference PRIVATE -Wl,--gc-sections)' >> CMakeLists.txt && \
+    cmake --build /build -j1 --target config-reference && \
+    cd /build && wc -c config-reference && sha256sum config-reference > proposed.sha256
+
+FROM scratch AS config-digest
+COPY --from=config-observer /build/proposed.sha256 /
+
 FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS native
 COPY --from=adapter /runtime/ /
 COPY candidate.sha256 /

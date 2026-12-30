@@ -13,6 +13,7 @@ id="$tmp/image.id"
 trap cleanup EXIT
 case "$#:${1-}" in
     0:) target=native ;;
+    1:--config-build) target=config-digest ;;
     1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
     1:--compiler-build) target=compiler-digest ;;
@@ -49,7 +50,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -65,6 +66,14 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
+if [ "$target" = config-digest ]; then
+    mkdir "$tmp/config"
+    cp "$dir/config/observer.cpp" "$dir/config/record.hpp" "$tmp/config/"
+    docker build --platform linux/arm64 --target "$target" \
+        --output "type=local,dest=$tmp/proposal" "$tmp"
+    cat "$tmp/proposal/proposed.sha256"
+    exit 0
+fi
 if [ "$target" != native ]; then
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
