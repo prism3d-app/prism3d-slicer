@@ -1,9 +1,14 @@
 #!/bin/sh
 # Only in the offline ARM64 container. Reserve stdout for the pinned evidence.
 set -eu
+case "${1:-}" in
+    --core|--compare) ;;
+    *) exit 2 ;;
+esac
 cmake -GNinja -S /core -B build >&2
 cmake --build build -j1 >&2
-echo 'c0411affd6f9196c5f9ed977a465857ccdef2ccbe6eab38c0bc846eb420a4dfd  build/factory' | sha256sum -c - >&2
+factory_pin='c0411affd6f9196c5f9ed977a465857ccdef2ccbe6eab38c0bc846eb420a4dfd  build/factory'
+echo "$factory_pin" | sha256sum -c - >&2
 /lib/ld-linux-aarch64.so.1 --list build/factory > loader
 awk '/ => / {print $3} /ld-linux/ {print $1}' loader | sort | xargs sha256sum > libraries
 echo '52542cdc54c3fd64b2a874289be8056e0561479fa5c2714046c7fb6a79a43ab1  libraries' | sha256sum -c - >&2
@@ -19,7 +24,6 @@ fi
 
 # Run on one permitted CPU like the controls. The file cap and tmpfs are
 # outer limits, not a replacement for a bounded production ZIP writer.
-ulimit -f 16384
 cat > expected <<'EOF'
 2576 loaded, 0 substitutions
 P1S_machine GM014
@@ -46,5 +50,18 @@ exclusion: box is too close to exclusion area, there may be collisions when prin
 pair moves: 1676 warnings: []
 EOF
 
-python3 -I /core/transition.py >&2
-python3 -B /core/verify.py
+(
+    ulimit -f 16384
+    python3 -I /core/transition.py >&2
+    python3 -B /core/verify.py
+)
+
+# Reuse the verified build tree only after the three original launches.
+# The proposal is never executed and cannot become a factory handoff.
+if [ "$1" = --core ]; then
+    cmake -S /core -B build -DBAMBU_OBSERVER=ON >&2
+    cmake --build build -j1 --target observer >&2
+    echo "$factory_pin" | sha256sum -c - >&2
+    echo 'Proposed Bambu source observer SHA-256 (build only, not reviewed):' >&2
+    sha256sum build/observer >&2
+fi
