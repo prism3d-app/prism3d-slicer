@@ -17,13 +17,13 @@ function checkInterruption(result) {
   }
 }
 
-export function check(result, expected, layers) {
+export function check(result, expected, layers, ceiling = 512 * 1024) {
   assert.equal(result.outcome, expected);
   assert.equal(result.retained, true);
   assert.ok(result.initialHeapBytes > 0 && result.startupMs > 0 && result.loadMs > 0);
   assert.ok(Number.isInteger(result.progress) && result.progress > 0, "No progress inside _slice");
   if (expected !== "returned") return checkInterruption(result);
-  assert.ok(result.outputBytes > 0 && result.outputBytes <= 512 * 1024);
+  assert.ok(result.outputBytes > 0 && result.outputBytes <= ceiling);
   assert.ok(result.heapBytes >= result.initialHeapBytes && result.sliceMs > 0);
   assert.equal(result.layers, layers);
   assert.equal(result.printEnd, true);

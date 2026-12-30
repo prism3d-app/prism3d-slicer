@@ -1,5 +1,5 @@
 // Executed in the offline page, not the Playwright driver.
-export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) {
+export async function trial({ session, fixture, cancelAt, deadlineMs, limits, full }) {
   const mesh = session.meshes[fixture];
   const before = mesh.slice();
   const start = performance.now();
@@ -35,11 +35,19 @@ export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) 
         (stats.walls ??= []).push({ ms: at - ready, progress: stats.progress, ...sample });
         return;
       }
+      if (full && "capacity" in data) {
+        (stats.memory ??= []).push({ ms: data.at - ready, progress: data.percent, bytes: data.capacity });
+        return;
+      }
       stats.sliceMs = data.sliceMs;
       stats.heapBytes = data.heapBytes;
       if (data.evidence) stats.evidence = data.evidence;
       if (data.output instanceof ArrayBuffer) {
         stats.outputBytes = data.output.byteLength;
+        if (full) {
+          session.output = new Uint8Array(data.output);
+          return finish(data.outcome);
+        }
         const compare = limits?.reuse !== undefined;
         const text = new TextDecoder("utf-8", { fatal: compare, ignoreBOM: compare }).decode(data.output);
         if (compare) stats.gcode = text;

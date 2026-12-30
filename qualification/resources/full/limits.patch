@@ -1,0 +1,22 @@
+--- a/engine/browser.cpp
++++ b/engine/browser.cpp
+@@ -16 +16 @@
+-std::string read(const std::string &path)
++std::string read(const std::string &path, size_t limit = max_output)
+@@ -20 +20 @@
+-    if (size <= 0 || size > max_output)
++    if (size <= 0 || size > limit)
+@@ -30 +30,4 @@
+-EM_JS(void, report, (int percent), { postMessage(percent); });
++EM_JS(void, report, (int percent), {
++    postMessage({ percent, capacity: HEAPU8.byteLength, at: performance.now() });
++    postMessage(percent);
++});
+@@ -69 +72 @@
+-        output = read(result.gcode_path);
++        output = read(result.gcode_path, 192 * 1024 * 1024);
+--- a/engine/probe.cpp
++++ b/engine/probe.cpp
+@@ -32 +32 @@
+-    void *volatile second = std::malloc(count);
++    void *volatile second = std::malloc(emscripten_get_heap_max());

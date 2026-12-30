@@ -4,13 +4,16 @@ set -eu
 
 browsers=chromium
 pins=
+guard=6m
+memory=4g
 case "$#:${1-}" in
     0:) targets="browser browser-fine" ;;
     1:--probe) targets=diagnostic; pins=probe ;;
     1:--scale) targets=diagnostic; pins=probe; browsers="chromium firefox webkit" ;;
     1:--phases) targets=timed; pins=phases ;;
     1:--reuse) targets=reuse; pins=reuse ;;
-    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse]" >&2; exit 2 ;;
+    1:--full) targets=full; pins=full; guard=18m; memory=5g ;;
+    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full]" >&2; exit 2 ;;
 esac
 
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
@@ -26,6 +29,8 @@ cp qualification/resources/*.mjs "$temp/proof/"
 cp qualification/resources/probe/*.mjs "$temp/proof/probe/"
 cp qualification/resources/phases/*.mjs "$temp/proof/phases/"
 cp qualification/resources/reuse/check.mjs "$temp/proof/reuse/"
+mkdir "$temp/proof/full"
+cp qualification/resources/full/check.mjs "$temp/proof/full/"
 curl -fsSL https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz -o "$temp/driver.tgz"
 sha=94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102
 (cd "$temp" && echo "$sha  driver.tgz" | shasum -a 512 -c - >&2)
@@ -35,6 +40,7 @@ build_probe() {
     stage=$1
     shift
     docker buildx build --quiet --platform linux/arm64 --target "$stage" \
+        --resource memory=4g --resource cpu-quota=200000 \
         --build-context probe=qualification/resources/probe --build-context family=families/slic3r \
         --build-context phases=qualification/resources/phases "$@" \
         -f "$temp/Dockerfile" --output "type=local,dest=$temp/proof/$stage" engines/orca >&2
@@ -44,14 +50,22 @@ for target in $targets; do
     if [ -n "$pins" ]; then
         cat engines/orca/Dockerfile qualification/resources/probe/Dockerfile \
             qualification/resources/phases/Dockerfile > "$temp/Dockerfile"
-        if [ "$target" = reuse ]; then
+        if [ "$target" = reuse ] || [ "$target" = full ]; then
             mkdir "$temp/meshes"
-            node qualification/resources/reuse/fixtures.mjs "$temp/meshes"
+            node qualification/resources/reuse/fixtures.mjs "$temp/meshes" "$1"
             cat qualification/resources/reuse/Dockerfile >> "$temp/Dockerfile"
-            build_probe oracle --build-context experiment=qualification/resources/reuse \
+            oracle=oracle
+            if [ "$target" = full ]; then
+                cat qualification/resources/full/Dockerfile >> "$temp/Dockerfile"
+                oracle=long-oracle
+            fi
+            build_probe "$oracle" --build-context experiment=qualification/resources/reuse \
+                --build-context long=qualification/resources/full \
                 --build-context meshes="$temp/meshes"
+            if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
             python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
-            build_probe reuse --build-context experiment=qualification/resources/reuse \
+            build_probe "$target" --build-context experiment=qualification/resources/reuse \
+                --build-context long=qualification/resources/full \
                 --build-context region=tools/ci/compare_orca_u1_candidate \
                 --build-context hatch=tools/ci/compare_orca_u1_crosshatch
         else
@@ -68,24 +82,26 @@ done
 
 suite=${1-}
 replay() {
-    if [ "$suite" = --scale ] || [ "$suite" = --phases ] || [ "$suite" = --reuse ]; then
-        set -- --cpus=2 --memory=4g --memory-swap=4g --pids-limit=512
-    fi
+    arm=${1-}
     docker run --rm --init --network none --read-only --user pwuser \
-        "$@" \
+        --cpus=2 --memory="$memory" --memory-swap="$memory" --pids-limit=512 \
         --cap-drop ALL --security-opt=no-new-privileges --tmpfs /tmp -e HOME=/tmp \
         -v "$temp/proof:/proof:ro" -w /proof "$image" \
-        timeout -k 5s 6m node replay.mjs "$target" "$browser" "$suite"
+        timeout -k 5s "$guard" node replay.mjs "$target" "$browser" "$suite" "$arm"
 }
 
 # Independent cgroup peaks. Collect other combinations even on failure.
 status=0
+arms=default
+if [ "$suite" = --full ]; then arms="off on"; fi
 for target in $targets; do
     for browser in $browsers; do
-        replay || {
-            echo "$target/$browser: replay failed (container exit $?)" >&2
-            status=1
-        }
+        for mode in $arms; do
+            replay "$mode" || {
+                echo "$target/$browser/$mode: replay failed (container exit $?)" >&2
+                status=1
+            }
+        done
     done
 done
 exit "$status"

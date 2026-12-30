@@ -8,17 +8,23 @@ import { checkProbe, probeJobs } from "./probe/check.mjs";
 import { scaleJobs } from "./probe/scale.mjs";
 import { phaseJobs } from "./phases/check.mjs";
 import { digest, reuseJobs } from "./reuse/check.mjs";
+import { fullJobs, fullLimits, inspectOutput } from "./full/check.mjs";
 
-const [target, browserName, suite] = process.argv.slice(2);
-const reuse = suite === "--reuse";
+const [target, browserName, suite, arm] = process.argv.slice(2);
+const full = suite === "--full";
+const reuse = suite === "--reuse" || full;
 const timed = suite === "--phases" || reuse;
 const bounded = suite === "--scale" || timed;
 const makeFixtures = reuse ? reuseFixtures : timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
-if (timed) assert.equal(target, reuse ? "reuse" : "timed");
+if (full) {
+  assert.equal(target, "full");
+  assert.ok(["off", "on"].includes(arm));
+} else if (timed) assert.equal(target, reuse ? "reuse" : "timed");
 else assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
 const browserType = { chromium, firefox, webkit }[browserName];
 const identity = { target, browser: browserName, suite: suite || "frozen" };
+if (full) identity.arm = arm;
 const readCgroup = (name) => readFileSync(`/sys/fs/cgroup/${name}`, "utf8").trim();
 
 function report(event, fields) {
@@ -37,7 +43,7 @@ function record(event, fields = {}) {
 function environment() {
   const memoryMax = Number(readCgroup("memory.max"));
   const cpuMax = readCgroup("cpu.max");
-  assert.equal(memoryMax, 4 * 1024 ** 3, "Unsupported environment: expected a 4 GiB cgroup");
+  assert.equal(memoryMax, (full ? 5 : 4) * 1024 ** 3, "Unsupported cgroup memory limit");
   const [quota, period] = cpuMax.split(" ").map(Number);
   assert.equal(quota, 2 * period, "Unsupported environment: expected a two-CPU quota");
   return { memoryMax, cpuMax };
@@ -58,6 +64,7 @@ async function setup(page) {
   const source = [
     readFileSync(`${target}/browser.mjs`, "utf8"),
     `const encoded = "${readFileSync(`${target}/browser.wasm`, "base64")}";`,
+    `const outputCeiling = ${full ? fullLimits.outputLimit : 512 * 1024};`,
     target === "diagnostic" || timed ? readFileSync("probe/worker.mjs", "utf8") : "",
     readFileSync("worker.mjs", "utf8"),
   ].join("\n");
@@ -70,6 +77,20 @@ async function setup(page) {
   }, { source, meshes: makeFixtures() });
 }
 
+async function compareOutput(result, session) {
+  if (!result.outputBytes) return;
+  if (full) {
+    Object.assign(result, await session.evaluate(inspectOutput));
+  } else if (reuse) {
+    result.digest = digest(result.gcode);
+    delete result.gcode;
+  }
+}
+
+function deadlineFor(fixture, expected) {
+  return full && fixture === "nine" && expected === "returned" ? fullLimits.deadlineMs : deadlineMs;
+}
+
 async function replay(page, session, unexpected) {
   page.on("request", (request) => {
     if (!request.url().startsWith("blob:")) unexpected.push(request.url());
@@ -77,24 +98,25 @@ async function replay(page, session, unexpected) {
 
   async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
+    const timeout = deadlineFor(fixture, expected);
     const start = performance.now();
     const closed = page.waitForEvent("worker").then(async (worker) => {
-      await worker.waitForEvent("close", { timeout: deadlineMs + 10_000 });
+      await worker.waitForEvent("close", { timeout: timeout + 10_000 });
       return performance.now() - start;
     });
     const [result, closedMs] = await Promise.all([
-      page.evaluate(trial, { session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs, limits }),
+      page.evaluate(trial, {
+        session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs: timeout, limits, full,
+      }),
       closed,
     ]);
     result.closedMs = closedMs;
-    if (reuse && result.outputBytes) {
-      result.digest = digest(result.gcode);
-      delete result.gcode;
-    }
+    if (full) result.deadlineMs = timeout;
+    await compareOutput(result, session);
     record(fixture, { ...result, expected, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
-    if (limits) checkProbe(result, expected, layers, limits);
+    if (limits) checkProbe(result, expected, layers, limits, full ? fullLimits : undefined);
     else check(result, expected, layers);
     return result;
   }
@@ -105,22 +127,24 @@ async function replay(page, session, unexpected) {
   record("closed");
 }
 
-async function runJobs(job) {
-  if (reuse) {
-    await reuseJobs(job);
-  } else if (timed) {
-    await phaseJobs(job);
-  } else if (bounded) {
-    await scaleJobs(job);
-  } else if (target === "diagnostic") {
-    await probeJobs(job);
-  } else {
-    await job("nine", "deadline");
-    await job("box", "returned", fine ? 28 : 15);
-    await job("nine", "cancelled");
-    await job("box", "returned", fine ? 28 : 15);
-    await job("short", "returned", fine ? 9 : 5);
+function runJobs(job) {
+  switch (suite) {
+    case "": return frozenJobs(job);
+    case "--probe": return probeJobs(job);
+    case "--scale": return scaleJobs(job);
+    case "--phases": return phaseJobs(job);
+    case "--reuse": return reuseJobs(job);
+    case "--full": return fullJobs(job, arm === "on");
+    default: throw new Error("Unknown replay suite");
   }
+}
+
+async function frozenJobs(job) {
+  await job("nine", "deadline");
+  await job("box", "returned", fine ? 28 : 15);
+  await job("nine", "cancelled");
+  await job("box", "returned", fine ? 28 : 15);
+  await job("short", "returned", fine ? 9 : 5);
 }
 
 let browser;

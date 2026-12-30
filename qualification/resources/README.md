@@ -15,12 +15,18 @@ mode with its own artifact lock. It measures work behind the 15% milestone
 and tests a refusal before export, without replacing the deadline test.
 The separate [Voronoi reuse experiment](reuse/README.md) (`--reuse`)
 compares diagram builds and complete native exports with reuse off and on.
+For the entire 700-layer workload, use the [long diagnostic](full/README.md)
+(`--full`). Its larger ceilings apply only to a separate worker, not to
+the stock proof or the 50-layer experiment.
 
 ## Run
 
 From the repository root, use Bun 1.4.4 for the fast fixture and evidence
 checks. For the actual replay use native ARM64 Docker with BuildKit and
-cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`:
+cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`.
+Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full`)
+with no extra swap.
+The appended diagnostic builds use Buildx with `--resource` support:
 
 ```sh
 bun test qualification/resources
@@ -41,7 +47,8 @@ are removed.
 Read stdout as JSON lines and check the **exit status**. The two runs
 take at least two minutes together when the failures reproduce. A worker
 error, early return or missing progress is not a timeout. The six-minute
-outer guard per container is for a hung test, not an engine observation.
+outer guard per container (18 minutes for `--full`) is for a hung test,
+not an engine observation.
 
 ## What runs
 

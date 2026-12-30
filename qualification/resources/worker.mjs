@@ -21,7 +21,7 @@ async function run({ points, limits }) {
   const sliceStart = performance.now();
   const triangles = points.length / 9;
   const result = limits
-    ? probe(engine, triangles, limits)
+    ? probe(engine, triangles, limits, outputCeiling)
     : { length: engine._slice(triangles) };
   deliver(engine, result, performance.now() - sliceStart);
 }
@@ -29,8 +29,9 @@ async function run({ points, limits }) {
 function deliver(engine, { length, evidence, outcome }, sliceMs) {
   const stats = { sliceMs, heapBytes: engine.HEAPU8.byteLength, evidence };
   if (outcome && outcome !== "returned") return postMessage({ ...stats, outcome });
-  if (length <= 0 || length > 512 * 1024) return postMessage({ ...stats, outcome: "failed" });
-  const offset = engine._gcode();
+  if (length <= 0 || length > outputCeiling) return postMessage({ ...stats, outcome: "failed" });
+  // A wasm32 pointer above 2 GiB comes back as a signed i32.
+  const offset = engine._gcode() >>> 0;
   const bytes = engine.HEAPU8.slice(offset, offset + length);
   if (bytes.length !== length) throw new Error("Short output");
   postMessage({ ...stats, outcome: "returned", output: bytes.buffer }, [bytes.buffer]);

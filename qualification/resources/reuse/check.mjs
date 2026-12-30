@@ -37,7 +37,7 @@ export function checkDiagrams(result, reuse) {
   assert.equal(result.evidence.builds, single + multiple - hits);
 }
 
-async function control(job, fixture, budget) {
+export async function control(job, fixture, budget) {
   const layers = fixture === "box" || fixture === "moved" ? 15 : 5;
   const result = await job(fixture, "returned", layers, budget);
   checkWalls(result, fixture === "pair" ? 2 : 1, layers, fixture === "taper");
