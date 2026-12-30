@@ -1,5 +1,5 @@
 import { createClient, SliceError, type EngineSource, type SliceEvent } from "@prism3d/slicer";
-import { PlateError, RecipeError } from "@prism3d/slicer/protocol";
+import { PlateError, RecipeError, type EngineDescription } from "@prism3d/slicer/protocol";
 import { sha256 } from "../../packages/protocol/wire";
 import { maxOutput, select, type Pins } from "./selection";
 
@@ -26,8 +26,33 @@ async function load(pin: string) {
   return moduleBytes.bytes.slice(0);
 }
 
+function input(example: Example, { selection }: EngineDescription) {
+  const { name, transforms, mode } = example;
+  const materials = selection.profiles.filaments.map((_, slot) => slot);
+  const objects = transforms.map((transform, i) => ({
+    id: i ? `box${i}.stl` : "box.stl",
+    parts: [{
+      id: `part${i}`, kind: "solid", material: i % materials.length, transform, mesh: "input",
+      paint: mode === "paint" ? [{ face: 0, material: 0 }] : [],
+    }],
+  }));
+  if (mode === "wrong-tool") materials[0] = 1;
+  const plate = { id: name, units: "mm", materials, layerHeights: [], objects };
+  const overrides = {
+    distributionId: selection.distribution.id, machine: {}, filaments: materials.map(() => ({})), local: {},
+    process: mode === "unsupported" ? { post_process: "refuse" } : example.layer !== undefined ? { layer_height: example.layer } : {},
+  };
+  return { protocol: 1, id: name, plate, overrides };
+}
+
+function failure(err: unknown) {
+  if (err instanceof SliceError) return err.diagnostic?.code ?? err.reason;
+  if (err instanceof PlateError || err instanceof RecipeError) return err.reason;
+  throw err;
+}
+
 async function attempt(pins: Pins, example: Example) {
-  const { name, index, transforms, points, limit = maxOutput, mode } = example;
+  const { index, transforms, points, limit = maxOutput, mode } = example;
   const catalogBytes = await verified("/catalog.json", pins.catalog);
   const selected = await select(pins, catalogBytes, index, limit);
   const { selection } = selected.description;
@@ -49,20 +74,6 @@ async function attempt(pins: Pins, example: Example) {
     },
   };
   const client = createClient(selected.description, source);
-  const materials = selection.profiles.filaments.map((_, slot) => slot);
-  const objects = transforms.map((transform, i) => ({
-    id: i ? `box${i}.stl` : "box.stl",
-    parts: [{
-      id: `part${i}`, kind: "solid", material: i % materials.length, transform, mesh: "input",
-      paint: mode === "paint" ? [{ face: 0, material: 0 }] : [],
-    }],
-  }));
-  if (mode === "wrong-tool") materials[0] = 1;
-  const plate = { id: name, units: "mm", materials, layerHeights: [], objects };
-  const overrides = {
-    distributionId: selection.distribution.id, machine: {}, filaments: materials.map(() => ({})), local: {},
-    process: mode === "unsupported" ? { post_process: "refuse" } : example.layer ? { layer_height: example.layer } : {},
-  };
   const mesh = new Uint8Array(new Float32Array(points).buffer);
   const before = await sha256(mesh);
   const options = { meshes: new Map([["input", mesh]]), timeoutMs: 60_000 };
@@ -73,7 +84,7 @@ async function attempt(pins: Pins, example: Example) {
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
   try {
-    const common = { protocol: 1, id: name, plate, overrides };
+    const common = input(example, selected.description);
     const checked = await client.request(JSON.stringify({ ...common, op: "validate", selection }), options);
     if (checked.op !== "validate") throw Error("Expected validation");
     if (mode === "stale") transforms[0]![3]! += 1;
@@ -84,9 +95,7 @@ async function attempt(pins: Pins, example: Example) {
     done.file.dispose();
     return { events, gcode, result: done.result, estimates: done.estimates, evidence: await report };
   } catch (err) {
-    if (err instanceof SliceError) return { events, loaded, failure: err.diagnostic?.code ?? err.reason };
-    if (err instanceof PlateError || err instanceof RecipeError) return { events, loaded, failure: err.reason };
-    throw err;
+    return { events, loaded, failure: failure(err) };
   } finally {
     evidence.port1.close();
     evidence.port2.close();

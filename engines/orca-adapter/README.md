@@ -29,6 +29,7 @@ both references via the [#7 gate](../../qualification/comparisons/README.md),
 not a second invocation of the SDK as the native oracle.
 
 ```sh
+mkdir -p target
 sh engines/orca-adapter/verify.sh /path/to/prism3d > target/orca-plate-report.json
 ```
 
@@ -141,8 +142,8 @@ No warning appeared for A250. Evaluate message applicability separately
 before offering a user-facing warning or claiming equivalence.
 
 The runner checks 15 refusals/interruption cases, including a partial
-plate, stale recipe, unsupported hooks, wrong worker, bad tool, deadline
-independent cancellation during processing, an output one byte too small
+plate, stale recipe, unsupported hooks, wrong worker, bad tool,
+cancellation during processing, an output one byte too small
 and subsequent exact-size recovery. The [nine-knurl mesh](../../qualification/resources/README.md)
 exceeds the 73,728-byte triangle input budget at **both** heights; both
 refuse before a worker is loaded. This does not claim a 700-layer slice.

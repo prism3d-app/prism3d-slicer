@@ -23,14 +23,19 @@ export interface Native {
 type Job = Parameters<Port["run"]>[0];
 type Failure = "limit" | "unsupported";
 
+function solid({ parts }: Job["plate"]["objects"][number]) {
+  const part = parts[0];
+  return parts.length === 1 && part?.kind === "solid" ? part : undefined;
+}
+
 function stage(engine: Native, job: Job): Failure | undefined {
   const { objects, materials } = job.plate;
   if (materials.some((tool, slot) => slot !== tool)) return "unsupported";
   if (objects.length > 16) return "limit";
   let remaining = 2048 * 36;
   for (const object of objects) {
-    const part = object.parts[0];
-    if (!part || object.parts.length !== 1 || part.kind !== "solid" || part.material === null) return "unsupported";
+    const part = solid(object);
+    if (!part || part.material === null) return "unsupported";
     const mesh = job.readMesh(part.mesh);
     if (mesh.length > remaining) return "limit";
     remaining -= mesh.length;
@@ -41,6 +46,19 @@ function stage(engine: Native, job: Job): Failure | undefined {
     if (!engine._add(mesh.byteLength / 4, part.material)) return "limit";
   }
   return undefined;
+}
+
+function result(engine: Native, size: number, limit: number): ReturnType<Port["run"]> {
+  if (size === -1) return { failure: "unsupported" };
+  const start = engine._gcode();
+  if (size <= 0 || size > limit || !start || start + size > engine.HEAPU8.byteLength) {
+    return { failure: "native" };
+  }
+  const estimate = (n: number) => n < 0 ? null : n;
+  return {
+    bytes: engine.HEAPU8.subarray(start, start + size),
+    estimates: { grams: estimate(engine._grams()), seconds: estimate(engine._seconds()) },
+  };
 }
 
 function events(emit: (event: SliceEvent) => void) {
@@ -62,16 +80,7 @@ export function bind(engine: Native, index: number) {
     engine.report = events(emit);
     const size = engine._execute(index, height, job.maxOutputBytes);
     if (scratch.refusedGrowth || size === -2) return { failure: "limit" };
-    if (size === -1) return { failure: "unsupported" };
-    const start = engine._gcode();
-    if (size <= 0 || size > job.maxOutputBytes || !start || start + size > engine.HEAPU8.byteLength) {
-      return { failure: "native" };
-    }
-    const estimate = (n: number) => n < 0 ? null : n;
-    return {
-      bytes: engine.HEAPU8.subarray(start, start + size),
-      estimates: { grams: estimate(engine._grams()), seconds: estimate(engine._seconds()) },
-    };
+    return result(engine, size, job.maxOutputBytes);
   };
   return { run, scratch };
 }

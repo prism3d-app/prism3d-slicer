@@ -42,6 +42,18 @@ bool clean()
 {
     return !Capture::current && boost::filesystem::is_empty("/tmp/orca-engine");
 }
+
+int complete(Result result)
+{
+    if (auto error = std::get_if<BindingError>(&result))
+        return *error == BindingError::unsupported ? -1 : 0;
+    if (auto error = std::get_if<OutputError>(&result))
+        return *error == OutputError::limit_exceeded ? -2 : 0;
+    if (!clean())
+        return 0;
+    output = std::get<std::string>(std::move(result));
+    return int(output.size());
+}
 }
 
 extern "C" {
@@ -74,15 +86,7 @@ EMSCRIPTEN_KEEPALIVE int execute(size_t target, double layer, size_t limit)
         Slic3r::set_logging_level(0);
         plate.selection = target;
         plate.layer = layer;
-        auto result = run<Binding>(plate, limit, host);
-        if (auto error = std::get_if<BindingError>(&result))
-            return *error == BindingError::unsupported ? -1 : 0;
-        if (auto error = std::get_if<OutputError>(&result))
-            return *error == OutputError::limit_exceeded ? -2 : 0;
-        if (!clean())
-            return 0;
-        output = std::get<std::string>(std::move(result));
-        return int(output.size());
+        return complete(run<Binding>(plate, limit, host));
     } catch (const std::bad_alloc &) {
         return -2;
     } catch (const std::exception &) {
