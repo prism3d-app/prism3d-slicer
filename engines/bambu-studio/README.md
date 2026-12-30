@@ -1,0 +1,117 @@
+# Bambu Studio: isolated H3C sliced-3MF experiment
+
+**Blocked for production.** This is a native comparison port for
+[#23](https://github.com/prism3d-app/prism3d-slicer/issues/23), not a
+browser build, upload service or authorized printer output. The release
+CLI runs without a display, installed application, account or network
+plugin. It still links GUI libraries. A corresponding source-only core
+build and a qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
+are outstanding. Never run this on a user's project.
+
+## Reproduce
+
+From the repository root, with Bun 1.4.4, Python 3.11+, curl, and local
+Docker BuildKit with Linux amd64 execution (tested via translation on
+ARM64):
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bunx tsc --noEmit -p engines/bambu-studio
+python3 -B -m unittest tools.ci.tests.bambu_test
+sh engines/bambu-studio/run.sh
+```
+
+Only the last command downloads public inputs and runs the release. It
+requires the pinned artifacts in the [recipe](Dockerfile), including the
+signed Ubuntu snapshot and GCC 14.3.0. Each scenario gets a fresh offline
+container, no host mounts, a read-only root, no capabilities, UID 65534,
+2 GiB memory, 128 tasks, a 64 MiB private no-exec scratch filesystem and
+a 60 s deadline (25 s per CLI call). The local driver returns only reports
+and recipe/output identities to the terminal. ZIP bytes stay in memory
+on the test host. An exit of zero reproduces **blocked** evidence, not
+permission to print. A changed command stream, unknown log line, partial
+export or timeout fails the replay.
+
+## What the adapter binds
+
+The [test consumer](consumer.ts) uses the actual public protocol-1
+`validate` and `slice` operations with one fixed resolved selection per
+case. The only supported parts are the generated 8 × 8 × 1 mm boxes.
+Both slots map to tool 0. There are no caller-supplied settings, AMS
+assignments, scripts or files. The test identity binds the local image,
+fixture, source and profile pins. It is not a signed package manifest.
+
+The [native binding](binding.cpp) uses the default [Slic3r adapter SDK](../../families/slic3r/README.md)
+and millimetre placement. It stages one binary STL per part and preserves
+the ordered material indices separately. The [driver](release.py) verifies
+each placed STL digest before invoking the CLI. It converts zero-based
+slots to `--load-filament-ids 1,2`; dark Basic PLA and white Matte PLA use
+separate BBL filament IDs. No arrangement or orientation. The retarget
+test first generates and checks a P1S project, then feeds that exact
+archive to the H3C invocation. No stock Orca code or profile is used.
+
+The CLI writes privately to the bounded scratch filesystem. Only after
+[inspection](evidence.py) does the adapter stream the exact 3MF through
+the 512 KiB bounded writer. Replay the inspected archive in the common
+native conformance suite for deterministic exact-limit, refusal,
+cancellation, cleanup and retry checks. The suite does not interrupt a
+live vendor process or enforce the final byte limit inside the CLI's
+ZIP writer. A production port must implement both, not expose this driver.
+
+## Observations
+
+| Case | Model ID | Material order | Predicted time | Weight |
+| --- | --- | --- | ---: | ---: |
+| Source P1S project | C12 | GFA00 | 416 s | 0.17 g |
+| H3C single | N10 | GFA00 | 463 s | 0.11 g |
+| H3C two materials | N10 | GFA00, GFA01 | 575 s | 0.60 g |
+| P1S project retargeted to H3C | N10 | GFA00 | 463 s | 0.11 g |
+
+- The CLI looks up model IDs under `machine_full`, missing from the
+  AppImage. Without the matching model descriptors the 3MF carries an
+  empty ID. Stage the verified factory descriptors there, plus the
+  resolved source P1S printer and process at their expected paths.
+- Retargeting without explicit rack state failed with “No valid nozzle
+  found.” Supply the H3C preset's nine positions, including its TPU285
+  position. Do not use `--estimate-mode`: it fills every position with
+  Standard. The two-material archive reports `filament_maps="1 1"` and
+  sequence `1,2,1,2,1,2` with nozzle indices `1,0,1,0,1,0`. This does
+  **not** verify physical AMS trays or hardware availability.
+- The release reports success and an empty plate warning, but logs
+  `Invalid T command (T65535)` for H3C. Its end template contains
+  `M620 S65535`, `T65535`, `M621 S65535`. Preserve these bytes and the
+  diagnostic; do not reinterpret it as a spool assignment. The release
+  also logs the support default and missing display. The archive has no
+  rendered preview. `first_layer_time` varied implausibly in probes; do
+  not use it for estimates.
+- The archive contains variable UUIDs and metadata. Record each raw
+  digest separately. Pin ordered executable lines after stripping comments,
+  outer whitespace and blank lines. With unrestricted CPU affinity one
+  pair run produced 2,772 rather than 2,769 commands, including different
+  travel near the tower. Restrict the comparison to one permitted CPU;
+  ten exploratory repeats then agreed. That does not explain the difference
+  or establish general repeatability. Direct and retargeted H3C commands
+  also have different digests; neither result qualifies the other.
+
+## Provenance and outstanding review
+
+- Official [v02.09.02.65](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65),
+  Ubuntu 24.04 asset `849596308`, [source commit](https://github.com/bambulab/BambuStudio/tree/7aff212e8ab491fb29065973e65de5e5fe0918b8).
+  Verify both archives, the direct ELF, installed packages, and the
+  inventory of 131 loader/library entries. Do not execute AppRun or
+  install the non-free networking plugin.
+- [Profile preparation](presets.py) binds 40 source inputs against the
+  release, including BBL catalog `02.09.00.89`, flush data, printer
+  metadata and template fragments. Apply parents, ordered includes and
+  leaf options. This is an experiment with the pinned explicit values:
+  [factory resolution](https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L7211-L7255)
+  also compares includes to internal defaults. Obtain an independent
+  factory export before claiming equivalent native inheritance.
+- Retain the [AGPLv3 license and ancestry](https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/README.md#license),
+  Bambu Studio, PrusaSlicer and Slic3r credits, upstream G-code notices
+  and dependency notices. The pinned distribution is a comparison input,
+  not proof of its compiler, source correspondence, third-party licenses
+  or redistribution rights for the presets and templates. Audit the
+  actual headless link, provide corresponding sources and required
+  relinking materials, and pass the independent qualification suite before
+  considering distribution. No upstream binaries or presets are vendored.
