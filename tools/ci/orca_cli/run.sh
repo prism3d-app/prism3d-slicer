@@ -3,8 +3,8 @@
 set -eu
 app=${1:?Supply the path to a local Prism3D Git checkout}
 case "$#:${2-}" in
-    1:|2:--candidate|2:--wipe) ;;
-    *) echo "Usage: $0 APP [--candidate|--wipe]" >&2; exit 2 ;;
+    1:|2:--candidate|2:--wipe|2:--channel) ;;
+    *) echo "Usage: $0 APP [--candidate|--wipe|--channel]" >&2; exit 2 ;;
 esac
 revision=e3ac339c77614f7a19626884f79b6149a4c77f83
 case "$(uname -m)" in
@@ -79,6 +79,9 @@ if [ "$#" = 2 ]; then
     capture pair > "$out/pair.cli.json"
     ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.candidate.evidence
 fi
-if [ "${2-}" = --wipe ]; then
+if [ "${2-}" = --wipe ] || [ "${2-}" = --channel ]; then
     ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.wipe.evidence
+fi
+if [ "${2-}" = --channel ]; then
+    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.channel.evidence
 fi
