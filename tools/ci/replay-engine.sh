@@ -32,6 +32,7 @@ case "$1" in
         ;;
     orca-history) exec sh qualification/resources/run.sh --history ;;
     bambu) exec sh engines/bambu-studio/run.sh --compare ;;
+    bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;

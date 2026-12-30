@@ -12,6 +12,7 @@ const commands = {
   "orca-history": "qualification/resources/run.sh --history",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
+  "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
