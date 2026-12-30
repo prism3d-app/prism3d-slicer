@@ -1,9 +1,11 @@
 # What happens after the first 50 layers?
 
-This [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21)
-diagnostic keeps [exact diagram reuse](../reuse/README.md) fixed and
-changes the observation window. The [stock no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14)
-stands. This is a serial wasm32 experiment, not a browser budget.
+**Both 700-layer exports matched native.** [Exact diagram reuse](../reuse/README.md)
+avoided 6,291 constructions but still needed about 3.64 GB of linear
+capacity during export. This [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21)
+diagnostic uses a separate serial wasm32 build, not a proposed browser
+budget. The [stock no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14)
+stands.
 
 ## Reproduce
 
@@ -66,8 +68,9 @@ verification in the driver, caches and hashing, but no retries.
 Neither measure is a count of live allocations or proof of reclamation.
 
 On each arm, run an exact-limit pair after the long job, even if it
-failed (that still fails the replay). Cancel a second long job at the original progress threshold
-and test a two-knurl control at five boundaries: wall call 18, one byte
+failed (that still fails the replay). Cancel a second long job at the
+original progress threshold and test a two-knurl control at five
+boundaries: wall call 18, one byte
 below complete output and scratch, allocation refusal and simulated
 access loss. For pressure, reserve the current heap size then request
 the full heap maximum, which cannot fit alongside existing allocations.
@@ -77,6 +80,71 @@ directories on the failures that unwind. Retry after each with a fresh
 worker on the same page at exactly 18 calls, 327,329 output bytes and
 712,667 scratch bytes. Each pair must match the prior native pin. None
 of these small controls gets the longer deadline.
+
+## Where the smaller worker stopped
+
+On a shared Apple Silicon host (Linux ARM64, Chromium 161.0.8219.4),
+native produced 149,463,694 bytes, 700 layers. The pinned native
+digest after timestamp replacement is
+`8ae02a0933dbe865159c458f1a1992c4db97e123a0d5b0b5577fdbf13c059076`.
+Both frozen builds still timed out at 15% (60.004 / 60.009 s) and
+cancelled at 5%, with no returned bytes and successful box retries.
+
+An earlier link of the long diagnostic with `-sMAXIMUM_MEMORY=2048MB`
+(glue `262235236548b76134e93343c6d6b9a8d2d5da92d268aef6c80e2ea4033291b0`,
+Wasm `e723c42de82ba61884118204d60ae15783015f89c7b068502f675d2056716e0f`)
+had 600 s and a 4 GiB cgroup. Both arms **failed** at 89% with zero
+bytes returned. Off / on took 369.316 / 246.587 s and ended at
+2,030,239,744 / 2,029,846,528 bytes of linear capacity. Without reuse,
+all 12,591 wall calls completed, 83,968,412 first-pass bytes were
+charged and no postprocessing block was attempted. No refused growth,
+open job files, remaining jobs or cgroup OOM event on that arm.
+This was a generic engine failure, **not** a typed allocation refusal.
+Do not infer its precise cause from the heap size. The trial stopped
+before recovery controls; the current replay attempts those even on
+unexpected failure.
+
+## Full-size observations
+
+Both arms completed 6,300 single and 6,291 multiple inset calls.
+Both returned the native length and digest above, including comments
+and estimates. Both charged 299,117,005 scratch bytes: 216,029 before
+G-code, 149,437,282 first pass and 149,463,694 postprocessing.
+
+| Nine knurls, one sample each | Reuse off | Reuse on |
+| --- | ---: | ---: |
+| Diagram constructions / hits | 12,591 / 0 | 6,300 / 6,291 |
+| Startup (s) | 1.321 | 0.392 |
+| Voronoi construction (s) | 25.278 | 8.616 |
+| Arachne including Voronoi (s) | 179.826 | 91.618 |
+| Entire wall loop (s) | 198.587 | 103.642 |
+| Slice including export (s) | 229.389 | 124.555 |
+| Page elapsed (s) | 230.720 | 124.956 |
+| Driver to worker close (s) | 230.751 | 124.971 |
+| Final linear bytes | 3,640,852,480 | 3,640,459,264 |
+| Cgroup peak bytes | 5,001,416,704 | 5,098,115,072 |
+| Cgroup current bytes after close and digest | 494,575,616 | 601,440,256 |
+
+This was a shared, **heavily contended** Docker host. Work overlapped
+other builds and replays. Even in the separate 50-layer run, off / on /
+on / off took 13.98 / 18.07 / 21.71 / 36.67 s to the wall refusal. A
+CPU quota is not a reservation. Use construction counts and digests,
+not differences in elapsed time, to compare the arms. The difference
+in total elapsed time exceeds all of the off arm's Voronoi time.
+
+With reuse off, capacity rose from 386,662,400 bytes at 80% to
+2,030,239,744 at 85%, then to 3,640,852,480 at 90%. That last
+1,610,612,736-byte jump is **after** the wall loop, across the
+milestone where the smaller build failed. It would not fit in a
+2 GiB heap. Saving diagram constructions alone doesn't address that
+peak. Investigate export allocations separately before considering
+more concurrency.
+
+All 12 interruptions and refusals delivered zero bytes; all 14
+exact-limit pairs matched the native pair digest. Both pressure
+tests grew to 322,174,976 bytes and unwound. No cgroup OOM event.
+This covers one synthetic plate and small recovery controls, not
+warning equivalence, real host revocation, preview or other runtimes.
 
 ## Why not switch on threads?
 
