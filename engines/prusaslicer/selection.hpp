@@ -10,6 +10,12 @@ namespace prism3d::prusa {
 // the stock single-material combinations below are admitted by this build.
 struct Presets {
     std::string model, printer, process, filament;
+
+    bool operator==(const Presets &other) const
+    {
+        return model == other.model && printer == other.printer &&
+               process == other.process && filament == other.filament;
+    }
 };
 
 inline const std::array<Presets, 3> stock{{
@@ -45,11 +51,7 @@ inline bool supported(const Plate &plate)
         return false;
     if (plate.parts.size() != 1 || plate.parts.front().material != 0)
         return false;
-    const auto &p = plate.presets;
-    return std::any_of(stock.begin(), stock.end(), [&](const Presets &s) {
-        return p.model == s.model && p.printer == s.printer &&
-               p.process == s.process && p.filament == s.filament;
-    });
+    return std::find(stock.begin(), stock.end(), plate.presets) != stock.end();
 }
 
 struct Metadata {

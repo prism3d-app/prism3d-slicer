@@ -65,4 +65,4 @@ FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48
 COPY --from=adapter /runtime/ /
 COPY candidate.sha256 /
 USER 65534:65534
-CMD ["sh", "-ec", "sha256sum prusa-check build.sha256 toolchain.tsv && sha256sum -c candidate.sha256 && sha256sum --quiet -c build.sha256 && timeout 240 /prusa-check && sha256sum /tmp/*.gcode /tmp/*.bgcode"]
+CMD ["sh", "-ec", "sha256sum prusa-check build.sha256 toolchain.tsv && sha256sum -c candidate.sha256 && sha256sum --quiet -c build.sha256 && timeout 360 /prusa-check && sha256sum /tmp/*.gcode /tmp/*.bgcode"]

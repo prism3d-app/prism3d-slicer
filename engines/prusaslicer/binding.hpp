@@ -33,14 +33,27 @@ inline bool compatible(const native::PresetBundle &bundle)
            native::is_compatible_with_print(filament, process, printer);
 }
 
+inline bool matches(const Presets &requested, const native::DynamicPrintConfig &config)
+{
+    const Presets resolved{config.opt_string("printer_model"), config.opt_string("printer_settings_id"),
+                           config.opt_string("print_settings_id"), config.opt_string("filament_settings_id", 0u)};
+    return resolved == requested && config.opt_float("nozzle_diameter", 0) == 0.4 &&
+           config.option<native::ConfigOptionStrings>("post_process")->values.empty();
+}
+
+inline bool load(native::PresetBundle &bundle, const Presets &p)
+{
+    const auto loaded = bundle.load_configbundle("/profiles/PrusaResearch.ini",
+        native::PresetBundle::LoadSystem, native::ForwardCompatibilitySubstitutionRule::Disable);
+    return loaded.first.empty() && loaded.second && select(bundle.printers, p.printer) &&
+           select(bundle.prints, p.process) && select(bundle.filaments, p.filament) && compatible(bundle);
+}
+
 inline bool configure(const Plate &plate, native::DynamicPrintConfig &config)
 {
     native::PresetBundle bundle;
-    const auto loaded = bundle.load_configbundle("/profiles/PrusaResearch.ini",
-        native::PresetBundle::LoadSystem, native::ForwardCompatibilitySubstitutionRule::Disable);
     const auto &p = plate.presets;
-    if (!loaded.first.empty() || !loaded.second || !select(bundle.printers, p.printer) ||
-        !select(bundle.prints, p.process) || !select(bundle.filaments, p.filament) || !compatible(bundle))
+    if (!load(bundle, p))
         return false;
     bundle.update_multi_material_filament_presets();
     if (bundle.extruders_filaments.size() != 1)
@@ -49,13 +62,15 @@ inline bool configure(const Plate &plate, native::DynamicPrintConfig &config)
     config = bundle.full_config_secure();
     config.option<native::ConfigOptionBool>("binary_gcode")->value = plate.format == Format::bgcode;
     config.normalize_fdm();
-    return config.opt_string("printer_model") == p.model &&
-           config.opt_string("printer_settings_id") == p.printer &&
-           config.opt_string("print_settings_id") == p.process &&
-           config.opt_string("filament_settings_id", 0u) == p.filament &&
-           config.opt_float("nozzle_diameter", 0) == 0.4 &&
-           config.option<native::ConfigOptionStrings>("post_process")->values.empty() &&
-           config.validate().empty();
+    return matches(p, config) && config.validate().empty();
+}
+
+inline bool fits(const native::TriangleMeshStats &bounds, const native::DynamicPrintConfig &config)
+{
+    // All three pinned beds are origin-aligned rectangles.
+    const auto &corner = config.option<native::ConfigOptionPoints>("bed_shape")->values.at(2);
+    return bounds.manifold() && bounds.min.z() == 0 && bounds.max.z() <= config.opt_float("max_print_height") &&
+           bounds.max.x() <= corner.x() && bounds.max.y() <= corner.y();
 }
 
 struct Job {
@@ -150,22 +165,25 @@ public:
         return true;
     }
 
-    template<class Check>
-    bool slice(Check check)
+    bool attach_solid()
     {
         native::its_merge_vertices(mesh);
-        if (check() || native::its_num_degenerate_faces(mesh) || native::its_volume(mesh) <= 0)
+        if (native::its_num_degenerate_faces(mesh) || native::its_volume(mesh) <= 0)
             return false;
         native::TriangleMesh solid(std::move(mesh));
-        const auto &bounds = solid.stats();
-        // All three pinned beds are origin-aligned rectangles.
-        const auto &corner = config.option<native::ConfigOptionPoints>("bed_shape")->values.at(2);
-        if (!bounds.manifold() || bounds.min.z() != 0 || bounds.max.z() > config.opt_float("max_print_height") ||
-            bounds.max.x() > corner.x() || bounds.max.y() > corner.y())
+        if (!fits(solid.stats(), config))
             return false;
         auto *object = model.add_object(part->object_id.c_str(), "", std::move(solid));
         object->volumes.front()->name = part->part_id;
         object->add_instance();
+        return true;
+    }
+
+    template<class Check>
+    bool slice(Check check)
+    {
+        if (!attach_solid() || check())
+            return false;
         print.set_status_callback([this, check](const auto &) {
             if (check())
                 print.cancel();

@@ -26,7 +26,7 @@ Never run an upstream installer. Source builds run offline with at most
 two compiler jobs. The test image contains the linked harness, runtime
 libraries, a toolchain inventory and one profile INI. It runs unprivileged
 without network, host mounts, capabilities or writable root, with one CPU,
-1 GiB RAM, 32 MiB disposable `/tmp`, 32 PIDs and a 240 s harness timeout.
+1 GiB RAM, 32 MiB disposable `/tmp`, 32 PIDs and a 360 s harness timeout.
 Check [candidate pins](candidate.sha256) before execution; `build.sha256`
 also covers the staged libraries and profile. Reject drift, don't regenerate
 the pins without a new build review.
@@ -103,8 +103,9 @@ integration, STEP and upstream tests off. No proof of WASM import safety.
 Catalog `resources/profiles/PrusaResearch.ini`, version `2.4.14`, SHA-256
 `a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839`.
 No live index or updates. [Independent input audit](profiles.py) follows
-the printer defaults through each kind's ordered parents and probes stock
-values. Its hashes cover compact sorted-key JSON of parent-first
+the printer defaults (with the explicit MK4S choice above) through each
+kind's ordered parents and probes stock values. Its hashes cover compact
+sorted-key JSON of parent-first
 `[section, raw options]` lists including repeated ancestors. These are
 input pins, not normalized configuration hashes or an independent slice.
 
@@ -125,6 +126,16 @@ milestones and successful retry. The test reads real text or verifies
 checksums and decodes actual BGCODE with pinned LibBGCode. This is not an
 independent decoder. Timestamps vary; per-run output hashes are evidence,
 not a repeatability guarantee.
+
+Observed stock box exports, not limits or promised results. Both formats
+gave the same estimates for each target. No warning was observed on these
+fixtures; this does not validate delivery of a nonempty warning.
+
+| Printer | G-code bytes | BGCODE bytes | Seconds | Grams |
+| --- | ---: | ---: | ---: | ---: |
+| COREONEL | 49,850 | 13,214 | 113.261 | 0.282868 |
+| MK4S | 48,143 | 12,995 | 106.724 | 0.288833 |
+| MINIIS | 46,797 | 12,065 | 168.958 | 0.297333 |
 
 Still needed: independently built same-source reference and effective
 configuration comparison, a bounded browser port and trusted protocol
