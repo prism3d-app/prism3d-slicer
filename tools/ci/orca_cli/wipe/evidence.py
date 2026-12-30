@@ -31,42 +31,52 @@ class WipeEvidence(unittest.TestCase):
         )
         return report.normalized(base.with_suffix(".gcode").read_bytes().decode())
 
-    def test_native_flag_alone_switches_between_complete_box_exports(self):
-        for name in verify.MESHES:
-            with self.subTest(name=name):
-                cli = json.loads((self.root / f"{name}.cli.json").read_bytes())
-                release = report.verified_release(name, cli)
-                before = report.normalized(self.previous[name]["gcode"])
-                self.assertNotEqual(before, release)
-                self.assertEqual(self.native("separate", name, cli), before)
-                self.assertEqual(self.native("contracted", name, cli), release)
-                for variant in ("separate", "contracted"):
-                    trace = (self.root / variant / f"{name}.trace").read_text()
-                    check_trace(trace, contracted=variant == "contracted")
+    def test_original_box_matches_release(self):
+        self.check_fixture("original")
 
-    def test_fused_worker_repeats_native_and_only_changes_feeds(self):
-        for name in report.RELEASE:
-            with self.subTest(name=name):
-                cli = json.loads((self.root / f"{name}.cli.json").read_bytes())
-                old = self.previous[name]
-                control = self.workers["instrumented"][name]
-                self.assertEqual(
-                    report.compare_slice(name, cli, control),
-                    report.compare_slice(name, cli, old),
-                )
-                native = self.native("contracted", name, cli)
-                self.check_feed_changes(name, old["gcode"], native, cli["gcode"])
-                for slot in ("candidate", "repeat"):
-                    worker = self.workers[slot][name]
-                    self.assertEqual(report.normalized(worker["gcode"]), native)
-                    result = report.compare_slice(name, cli, worker)
-                    self.assertTrue(result["settingsEqual"])
-                    self.assertTrue(result["quiet"])
-                    self.assertTrue(result["effectiveEqual"])
-                    if name in verify.MESHES:
-                        self.assertEqual(result["status"], "match")
-                    else:
-                        self.check_refusal(name, result)
+    def test_moved_box_matches_release(self):
+        self.check_fixture("moved")
+
+    def test_south_channel_still_diverges(self):
+        self.check_fixture("south")
+
+    def test_west_channel_still_diverges(self):
+        self.check_fixture("west")
+
+    def check_fixture(self, name):
+        cli = json.loads((self.root / f"{name}.cli.json").read_bytes())
+        old = self.previous[name]
+        control = self.workers["instrumented"][name]
+        self.assertEqual(
+            report.compare_slice(name, cli, control),
+            report.compare_slice(name, cli, old),
+        )
+        native = self.native("contracted", name, cli)
+        self.check_feed_changes(name, old["gcode"], native, cli["gcode"])
+        if name in verify.MESHES:
+            self.check_native_switch(name, cli, native)
+        for slot in ("candidate", "repeat"):
+            with self.subTest(slot=slot):
+                worker = self.workers[slot][name]
+                self.assertEqual(report.normalized(worker["gcode"]), native)
+                result = report.compare_slice(name, cli, worker)
+                self.assertTrue(result["settingsEqual"])
+                self.assertTrue(result["quiet"])
+                self.assertTrue(result["effectiveEqual"])
+                if name in verify.MESHES:
+                    self.assertEqual(result["status"], "match")
+                else:
+                    self.check_refusal(name, result)
+
+    def check_native_switch(self, name, cli, contracted):
+        release = report.verified_release(name, cli)
+        before = report.normalized(self.previous[name]["gcode"])
+        self.assertNotEqual(before, release)
+        self.assertEqual(self.native("separate", name, cli), before)
+        self.assertEqual(contracted, release)
+        trace = f"{name}.trace"
+        check_trace((self.root / "separate" / trace).read_text(), contracted=False)
+        check_trace((self.root / "contracted" / trace).read_text(), contracted=True)
 
     def check_feed_changes(self, name, previous, new, cli):
         old = report.normalized(previous)
