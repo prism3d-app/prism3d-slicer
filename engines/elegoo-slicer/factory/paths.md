@@ -290,7 +290,8 @@ hashes. Same one-job and container limits as the wall probe.
   classification does not test shell propagation, sparse fill, bridges,
   or a region with simultaneous perimeter gaps and ordinary fill.
 - **Carbon 2:** the same limits plus the eighth settings difference and
-  two first-material-only warnings per CLI slice. This is not automatic
+  two [first-material-only warnings](README.md#carbon-2-warning-controls)
+  per two-object baseline slice. This is not automatic
   spool mapping, mixed-material validation or physical purge measurement.
   The startup comparison tests the tool and purge commands, not the
   firmware's response or actual load.

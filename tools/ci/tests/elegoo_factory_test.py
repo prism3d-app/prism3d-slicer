@@ -108,6 +108,59 @@ class FactoryComparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             capture.check_warnings("ECC", [warning])
 
+    def test_warning_counts_are_specific_to_the_control(self):
+        record = Path(fixtures.__file__).parent / "ECC2.json"
+        warning = json.loads(record.read_bytes())["warnings"][0]
+        counts = {"factory": 2, "rib": 2, "one-box": 1, "no-slowdown": 0}
+        for mode, count in counts.items():
+            with self.subTest(mode=mode), redirect_stderr(io.StringIO()):
+                capture.check_warnings("ECC2", [warning] * count, mode)
+                for n in {0, 1, 2, 3} - {count}:
+                    with self.assertRaises(ValueError):
+                        capture.check_warnings("ECC2", [warning] * n, mode)
+                with self.assertRaises(ValueError):
+                    capture.check_warnings("ECC2", ["other"], mode)
+
+    def test_warning_controls_keep_both_factory_filaments_and_colours(self):
+        out = Path("/tmp/out")
+        args = capture.command("ECC2", "cool", "factory", out)
+        pair = args.copy()
+        pair[2] = "/tmp/presets/machine.json;/tmp/presets/no-slowdown.json"
+        self.assertEqual(capture.command("ECC2", "cool", "no-slowdown", out), pair)
+        single = args[:-1]
+        single[single.index("--load-filament-ids") + 1] = "1"
+        self.assertEqual(capture.command("ECC2", "cool", "one-box", out), single)
+        for mode in ("one-box", "no-slowdown"):
+            with self.assertRaises(ValueError):
+                capture.command("ECC", "cool", mode, out)
+
+    def test_slowdown_control_changes_one_setting_and_one_metadata_line(self):
+        enabled = b'"enable_overhang_speed": "1"'
+        off = b'"enable_overhang_speed": "0"'
+        rest = b', "enable_support": "0"}'
+        self.assertEqual(
+            check.disable_slowdown(b"{" + enabled + rest), b"{" + off + rest
+        )
+        for bad in (off, rest, enabled + enabled):
+            with self.assertRaises(ValueError):
+                check.disable_slowdown(bad)
+        header = b"G1 X1\n; CONFIG_BLOCK_START\n"
+        setting = b"; enable_overhang_speed = 1\n"
+        tail = b"; filament_type = PLA;PLA\n; CONFIG_BLOCK_END\n"
+        baseline = header + setting + tail
+        control = header + b"; enable_overhang_speed = 0\n" + tail
+        check.check_slowdown_delta(baseline, control)
+        for bad in (
+            baseline,
+            control.replace(b"X1", b"X2"),
+            control.replace(b";PLA", b""),
+        ):
+            with self.assertRaises(ValueError):
+                check.check_slowdown_delta(baseline, bad)
+        for bad in (setting + header + tail, header + setting * 2 + tail):
+            with self.assertRaises(ValueError):
+                check.check_slowdown_delta(bad, control)
+
     def test_factory_command_uses_only_the_resolved_inputs_and_fixed_boxes(self):
         args = capture.command("ECC2", "cool", "factory", Path("/tmp/out"))
         self.assertEqual(args[2], "/tmp/presets/machine.json;/tmp/presets/process.json")
