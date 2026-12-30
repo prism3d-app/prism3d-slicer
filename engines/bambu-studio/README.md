@@ -22,6 +22,7 @@ ARM64):
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bunx tsc --noEmit -p engines/bambu-studio
+bun test engines/bambu-studio/repeat.test.ts
 python3 -B -m unittest discover -s tools/ci/tests -p 'bambu*_test.py'
 sh engines/bambu-studio/run.sh            # original amd64 controls
 sh engines/bambu-studio/run.sh --core     # native ARM64, no AppImage
@@ -41,6 +42,30 @@ and recipe/output identities to the terminal. ZIP bytes stay in memory
 on the test host. An exit of zero reproduces **blocked** evidence, not
 permission to print. A changed command stream, unknown log line, partial
 export or timeout fails the replay.
+
+### Pair repeatability
+
+The [consumer](consumer.ts) prepares one pair per CLI input variant and
+[launches it three times](repeat.ts), serially in fresh containers with
+the same image, plate bytes, single-CPU affinity policy and per-launch
+limits. This is separate from the adapter's replay of a *saved* ZIP.
+Single and retarget run once. No repeat count or retry-until-success
+option. A command refusal still produces no archive. Collect the remaining
+observations on that variant, then exit nonzero even if a later launch
+matches or all three rejected streams agree. Other errors, including
+timeouts and missing evidence, stop immediately. A failed original-profile
+series stops `--compare` before the factory-fed variant.
+
+`H3C pair repeat` records the variant, sample, full command and canonical
+settings digests and whether the stream was rejected. `sameCommands` and
+`sameSettings` compare with sample 1, **not** with a reference; drift
+also fails the series. `versusFirst` lists changes with different ordered
+approach fields (even at equal counts) and compares the residual digest.
+It is null without matching settings and aligned extrusion anchors.
+Compare original-profile `reference` (native amd64, `bambu-release`)
+with `comparison` (translated amd64, `bambu`) separately from `factory`.
+See the [controlled route experiment](core/README.md#h3c-pair-replaying-the-first-route-decision).
+Three matches cannot establish determinism or qualify the result.
 
 ## What the adapter binds
 

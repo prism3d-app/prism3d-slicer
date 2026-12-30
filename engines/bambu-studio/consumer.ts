@@ -1,8 +1,9 @@
 // Opt-in local protocol-1 client. No application route or package installation.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { prepareRequest, type EngineDescription, type PreparedRequest } from "@prism3d/slicer/protocol";
+import { repeatPair } from "./repeat";
 
 type Pin = { id: string; sha256: string };
 type Metadata = {
@@ -12,15 +13,24 @@ type Metadata = {
 type Mode = "single" | "pair" | "retarget";
 const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
-function sandbox(image: string, command: string[], input = "") {
+function launch(image: string, command: string[], input = "") {
   assert.match(image, /^sha256:[a-f0-9]{64}$/);
-  return execFileSync("docker", [
+  const result = spawnSync("docker", [
     "run", "-i", "--rm", "--pull", "never", "--platform", "linux/amd64", "--network", "none", "--read-only",
     "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--cpus", "2", "--memory", "2g", "--memory-swap", "2g", "--pids-limit", "128", "--ulimit", "core=0",
     "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777",
     image, "timeout", "-k", "2", "60", ...command,
   ], { input, timeout: 75_000, maxBuffer: 1024 * 1024 });
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw result.error;
+  return result;
+}
+
+function sandbox(image: string, command: string[], input = "") {
+  const result = launch(image, command, input);
+  assert.equal(result.status, 0, "Bambu sandbox failed");
+  return result.stdout;
 }
 
 function target(image: string, mode: Mode, metadata: Metadata, adapterSha256: string) {
@@ -94,6 +104,26 @@ function input(job: Extract<PreparedRequest, { op: "slice" }>) {
   return [`${job.plate.id} ${rows.length}`, ...rows].join("\n");
 }
 
+function inspect(reply: Buffer, job: Extract<PreparedRequest, { op: "slice" }>, variant: string) {
+  const mode = job.plate.id;
+  const end = reply.indexOf(10);
+  assert.ok(end > 0 && end <= 4096);
+  const evidence = JSON.parse(reply.subarray(0, end).toString());
+  const archive = reply.subarray(end + 1);
+  assert.equal(archive.readUInt32LE(), 0x04034b50);
+  assert.ok(archive.length <= job.maxOutputBytes);
+  assert.equal(evidence.model, "N10");
+  assert.ok(evidence.diagnostics.includes("invalid-T65535"));
+  if (variant !== "reference") {
+    assert.equal(evidence.settings.variant, variant);
+    if (mode === "retarget") assert.equal(evidence.sourceSettings.variant, variant);
+  }
+  const output = { bytes: archive.length, sha256: sha(archive) };
+  // The archive stays in memory. The test emits only evidence and an identity.
+  console.log(JSON.stringify({ mode, decision: "blocked", evidence, result: { recipe: job.recipe, output } }));
+  return evidence.commands;
+}
+
 async function exercise(image: string, variant: string) {
   assert.ok(["reference", "comparison", "factory"].includes(variant));
   const pins = sandbox(image, ["cat", "/in/profiles.json"]);
@@ -101,28 +131,17 @@ async function exercise(image: string, variant: string) {
     ? "3cf99a77a451519ce08e77f9adf84ed9062aeae386cf03c701c2765667ba06a2"
     : "acee5bccfa8d821678008dab3b707967ae9bc538321b39e8e7a138eaf8ed6561");
   const metadata: Metadata = JSON.parse(pins.toString());
-  const comparison = variant !== "reference";
   const files = ["/binding", "/release.py", "/evidence.py", "/presets.py"];
-  if (comparison) files.push("/compare.py", "/factory.json");
+  if (variant !== "reference") files.push("/compare.py", "/factory.json");
   const adapter = sha(sandbox(image, ["sha256sum", ...files]));
   for (const mode of ["single", "pair", "retarget"] as const) {
     const job = await prepare(mode, target(image, mode, metadata, adapter));
-    const reply = sandbox(image, ["/binding"], input(job));
-    const end = reply.indexOf(10);
-    assert.ok(end > 0 && end <= 4096);
-    const evidence = JSON.parse(reply.subarray(0, end).toString());
-    const archive = reply.subarray(end + 1);
-    assert.equal(archive.readUInt32LE(), 0x04034b50);
-    assert.ok(archive.length <= job.maxOutputBytes);
-    assert.equal(evidence.model, "N10");
-    assert.ok(evidence.diagnostics.includes("invalid-T65535"));
-    if (comparison) {
-      assert.equal(evidence.settings.variant, variant);
-      if (mode === "retarget") assert.equal(evidence.sourceSettings.variant, variant);
+    const plate = input(job);
+    if (mode === "pair") {
+      repeatPair(variant, () => launch(image, ["/binding"], plate), reply => inspect(reply, job, variant));
+    } else {
+      inspect(sandbox(image, ["/binding"], plate), job, variant);
     }
-    const output = { bytes: archive.length, sha256: sha(archive) };
-    // The archive stays in memory. The test emits only evidence and an identity.
-    console.log(JSON.stringify({ mode, decision: "blocked", evidence, result: { recipe: job.recipe, output } }));
   }
 }
 

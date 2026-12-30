@@ -152,15 +152,22 @@ def tower_approaches(lines, anchors, motions):
         path = motions[
             bisect_left(motions, end) : bisect_left(motions, anchors[anchor])
         ]
+        macro = lines[start:end]
         approach.update(path)
         routes.append(
             {
                 "change": int(change[1]),
                 "nextXYE": anchor + 1,
                 "priorXY": xy_fields(lines[motions[before - 1]]) if before else [],
-                "G387": [
-                    xy_fields(s) for s in lines[start:end] if s.startswith(b"G387 ")
-                ],
+                # The reader can replace X on these moves, not on an M
+                # command. Count explicit fields, not inferred positions.
+                "macroXMoves": sum(
+                    1
+                    for s in macro
+                    if s.startswith((b"G0 ", b"G1 ", b"G2 ", b"G3 ", b"G387 "))
+                    and b" X" in s
+                ),
+                "G387": [xy_fields(s) for s in macro if s.startswith(b"G387 ")],
                 "approachXY": [xy_fields(lines[i]) for i in path],
             }
         )
