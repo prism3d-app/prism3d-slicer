@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { capacity, digest, exercise, selection, verify } from "./verify.mjs";
+import { capacity, digest, exercise, planCapacity, selection, verify } from "./verify.mjs";
 
 const settings = Uint8Array.of(1, 2, 3, 4);
 const chains = { "filament:F": "f", "print:P": "p", "printer:M": "m" };
@@ -73,6 +73,29 @@ test("same-instance recovery requires fresh copies, refusal, two limits and an e
   const wasm = moduleFixture();
   expect(exercise(wasm, 2, settings)).toEqual(settings);
   expect(wasm.calls).toEqual([[2, capacity], [3, capacity], [2, 0], [2, 3], [2, 4]]);
+});
+
+test("stock plans use their own length and 128 KiB cap, not the settings length", () => {
+  const wasm = moduleFixture();
+  const size = capacity + 1;
+  wasm.exercise = (code, _bytes, limit) => {
+    wasm.calls.push([code, limit]);
+    if (code !== 8) return -1;
+    return limit < size ? -2 : size;
+  };
+  wasm.output = () => wasm.calls.at(-1)[0] === 8 && wasm.calls.at(-1)[1] >= size ? 1024 : 0;
+  expect(exercise(wasm, 8, settings, true)).toHaveLength(size);
+  expect(wasm.calls).toEqual([[8, planCapacity], [9, planCapacity], [8, 0], [8, size - 1], [8, size]]);
+});
+
+test("only -3 with a null output pointer is outside the bed", () => {
+  const wasm = moduleFixture();
+  for (const [code, expected] of [[-1, "refused"], [-2, "limit"], [-3, "outside bed"]]) {
+    wasm.exercise = () => code;
+    expect(exercise(wasm, 10, settings, true)).toBe(expected);
+  }
+  wasm.output = () => 1024;
+  expect(() => exercise(wasm, 10, settings, true)).toThrow("invalid result");
 });
 
 test("reject stale outputs, memory drift and changed retries", () => {

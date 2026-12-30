@@ -18,16 +18,24 @@ case "$#:${1-}" in
     1:--config-build) target=config-digest ;;
     1:--config-wasm-build) target=config-wasm-digest ;;
     1:--stock-plan-build) target=stock-plan-digest ;;
-    1:--config|1:--snapshot|1:--config-wasm)
+    1:--config|1:--snapshot|1:--config-wasm|1:--stock-plan)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
             echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
             exit 1
         fi
-        if [ "$mode" = --config-wasm ]; then
+        if [ "$mode" = --config-wasm ] || [ "$mode" = --stock-plan ]; then
             browser='browser-config'
             if [ ! -s "$dir/config/config.sha256" ] || [ ! -s "$dir/config/snapshots.json" ]; then
                 echo 'Missing reviewed configuration WASM or snapshot pins.' >&2
+                exit 1
+            fi
+        fi
+        if [ "$mode" = --stock-plan ]; then
+            target='stock-replay'
+            browser='browser-stock'
+            if [ ! -s "$dir/stock/stock-reference.sha256" ] || [ ! -s "$dir/stock/plan-stock.sha256" ]; then
+                echo 'Missing reviewed stock planner pair; --stock-plan-build only proposes digests.' >&2
                 exit 1
             fi
         fi
@@ -68,7 +76,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -84,7 +92,7 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
-if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target" = stock-plan-digest ]; then
+if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ]; then
     mkdir "$tmp/config"
     cp "$dir/config/observer.cpp" "$dir/config/options.hpp" "$dir/config/record.hpp" "$tmp/config/"
     if [ "$target" = config-digest ]; then
@@ -94,18 +102,21 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target"
         exit 0
     fi
     cp "$dir/config/config-reference.sha256" "$dir/config/run.sh" "$tmp/"
-    if [ "$mode" = --config-wasm ]; then
+    if [ -n "$browser" ]; then
         cp "$dir/config/config.sha256" "$dir/config/measurements.json" "$dir/config/snapshots.json" \
             "$dir/config/browser.mjs" "$dir/config/worker.mjs" "$dir/config/verify.mjs" "$tmp/config/"
     fi
 fi
 if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
-    if [ "$target" = stock-plan-digest ]; then
+    if [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ]; then
         mkdir "$tmp/stock"
         cp "$dir/stock/fixture.hpp" "$dir/stock/reference.cpp" "$dir/stock/wasm.hpp" "$tmp/stock/"
         cp "$dir/config/config.sha256" "$tmp/config/"
+        if [ "$target" = stock-replay ]; then
+            cp "$dir/stock/"*.sha256 "$dir/stock/run.sh" "$dir/stock/compare.mjs" "$tmp/stock/"
+        fi
     fi
-    if [ "$target" = config-wasm-digest ] || [ "$mode" = --config-wasm ] || [ "$target" = stock-plan-digest ]; then
+    if [ "$target" = config-wasm-digest ] || [ "$browser" = browser-config ] || [ "$browser" = browser-stock ] || [ "$target" = stock-plan-digest ]; then
         mkdir -p "$tmp/config"
         cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
     fi
@@ -116,7 +127,7 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm|--stock-plan-build)
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan)
             set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
@@ -154,13 +165,16 @@ run_browser() {
 }
 if [ "$target" = native ]; then
     native
-elif [ "$target" = config-replay ]; then
+elif [ "$target" = config-replay ] || [ "$target" = stock-replay ]; then
     # Independent processes and tmpfs mounts. No daemon logs of the streams.
     native --log-driver none > "$tmp/first.configs"
     native --log-driver none > "$tmp/second.configs"
-    if [ "$mode" = --config-wasm ]; then
+    if [ -n "$browser" ]; then
         python3 -B -m engines.prusaslicer.config.snapshot "$tmp/source.tgz" \
             "$tmp/first.configs" "$tmp/second.configs" --browser
+        if [ "$target" = stock-replay ]; then
+            native --log-driver none --entrypoint /stock.sh >> "$tmp/transfer"
+        fi
         run_browser < "$tmp/transfer"
     elif [ "$mode" = --snapshot ]; then
         python3 -B -m engines.prusaslicer.config.snapshot "$tmp/source.tgz" "$tmp/first.configs" "$tmp/second.configs"

@@ -228,6 +228,12 @@ RUN --network=none printf '%s\n' \
 FROM scratch AS stock-plan-native-digest
 COPY --from=stock-plan-native /build/proposed.sha256 /
 
+FROM config-replay AS stock-replay
+COPY --from=stock-plan-native /build/stock-reference /
+COPY stock/stock-reference.sha256 /
+COPY --chmod=0555 stock/run.sh /stock.sh
+RUN --network=none sha256sum -c stock-reference.sha256
+
 FROM singleton AS stock-plan-wasm
 COPY --from=config-wasm /cross/config.wasm .
 COPY --from=config-wasm /cross/config/ config/
@@ -399,6 +405,14 @@ COPY config/browser.mjs config/worker.mjs config/verify.mjs ./
 RUN --network=none sha256sum -c config.sha256
 USER pwuser
 CMD ["timeout", "120", "node", "browser.mjs"]
+
+FROM browser-config AS browser-stock
+COPY --from=stock-plan-wasm /cross/plan-stock.wasm .
+COPY stock/plan-stock.sha256 ./
+COPY stock/compare.mjs stock/
+COPY wasm/plan-trace.mjs wasm/
+RUN --network=none sha256sum -c plan-stock.sha256
+CMD ["timeout", "120", "node", "browser.mjs", "--stock-plan"]
 
 FROM browser-runtime AS browser-base
 COPY --from=module /cross/probe.wasm .

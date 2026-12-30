@@ -267,7 +267,7 @@ It checks the native control, runtime and configuration observer, plus
 the compiler, singleton and configuration WASM locks. Require zero imports
 and the same export names and kinds. Neither candidate is executed.
 Compare both final SHA-256 lines from two fresh ARM64 builds at one commit
-before proposing a separate pair of locks. No stock replay selector yet.
+before proposing a separate pair of locks.
 
 The [fixture](stock/fixture.hpp) is one 10 × 8 × 3 mm box at Y=27, Z=0.
 Codes 0–5 select the six stock rows in configuration replay order at X=33.
@@ -280,7 +280,7 @@ Use actual configured bed bounds; no profile-specific coordinate fixups.
   Require exactly the two MINI edge refusals. Process each accepted
   `Print` and write its bounded `/tmp/stock-<code>.plan` privately.
 - [WASM](stock/wasm.hpp) links the unchanged singleton planner objects
-  with a separate entry. As in `prusa-config-wasm`, the future caller
+  with a separate entry. As in `prusa-config-wasm`, the caller
   must independently verify module, requested envelope and payload before
   copying the typed settings. The entry rechecks the normalized readback
   byte for byte, generates the local box and applies the family placement.
@@ -288,12 +288,38 @@ Use actual configured bed bounds; no profile-specific coordinate fixups.
   planner defaults. Only a bed-boundary refusal returns `-3`; ordinary
   refusal (`-1`) and output overflow (`-2`) cannot stand in for it.
 
-The subsequent comparison must require ten exact 15-layer plan records
-(Z, perimeter and fill volumes and ordered paths) and two bed refusals.
-Keep the independent synthetic and configuration checks, 32 KiB settings
-cap, 128 KiB plan cap, 16 MiB fixed linear memory and existing worker and
-harness deadlines. No template execution, G-code/BGCODE export or claim
-that the tested records represent every printer move.
+## Stock planner replay
+
+```sh
+sh engines/prusaslicer/verify.sh --stock-plan
+```
+
+The [native](stock/stock-reference.sha256) and [WASM](stock/plan-stock.sha256)
+locks match the two ARM64 builds at `36036424e5158b2e55b73c21280efb251dcf3af8`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52846287683/job/163592371943),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52846304824/job/163592417493)):
+46,822,320 and 5,969,618 bytes respectively. Neither generated proposal
+can substitute for a lock.
+
+`prusa-stock-plan` retains both independent configuration observations
+and all snapshot checks. A third isolated native container [rechecks the
+runtime and planner](stock/run.sh) and has 60 s to produce exactly plans
+0–9. Only complete success permits the private transfer to Chromium.
+The browser repeats the nine configuration workers first. One negative
+worker rejects the configuration module pin for the planner, then twelve
+fresh workers each verify the selected envelope and planner before use.
+Require all 22 workers to close. The synthetic `prusa-singleton` suite
+remains separate; this command never invokes printer-file export.
+
+The [comparison](stock/compare.mjs) validates the native 15-layer records
+and placement, then requires byte equality of all ten plans (Z, perimeter
+and fill volumes and ordered paths). Each successful worker also checks
+opposite-format refusal, zero and one-byte-short output limits, then
+recovers at the exact length in the same instance. Only `-3` with no
+output passes for codes 10 and 11. Drift reports the first changed byte
+and affected layer/collection where decodable; no tolerance or new pins.
+Keep the 32 KiB input, 128 KiB plan, 16 MiB fixed memory, five-second
+worker and 120-second browser limits. No templates, export or qualification.
 
 ## Serial wasm32
 

@@ -1,5 +1,6 @@
 // The selection ordinal belongs to the harness, not the envelope.
 export const capacity = 32 * 1024;
+export const planCapacity = 128 * 1024;
 const models = ["COREONEL", "MK4S", "MINIIS"];
 const formats = ["gcode", "bgcode"];
 const encode = text => new TextEncoder().encode(text);
@@ -67,6 +68,7 @@ function call(wasm, memory, index, settings, limit) {
     throw Error("invalid result");
   if (size === -1) return "refused";
   if (size === -2) return "limit";
+  if (size === -3) return "outside bed";
   if (size <= 0) throw Error("unknown status");
   return new Uint8Array(memory, ptr, size).slice();
 }
@@ -86,14 +88,16 @@ function identical(first, retry) {
 
 // One verified payload per instance. First succeed, then require failures to
 // clear stale output and a final exact-limit call to recover in that instance.
-export function exercise(wasm, index, settings) {
+export function exercise(wasm, index, settings, planning = false) {
   const memory = initialize(wasm);
   const run = (op, limit) => call(wasm, memory, op, settings, limit);
-  const initial = run(index, capacity);
+  const maximum = planning ? planCapacity : capacity;
+  const initial = run(index, maximum);
   if (typeof initial === "string") return initial;
-  if (run(index ^ 1, capacity) !== "refused") return "format refusal";
-  for (const limit of [0, settings.length - 1])
+  if (run(index ^ 1, maximum) !== "refused") return "format refusal";
+  const exact = planning ? initial.length : settings.length;
+  for (const limit of [0, exact - 1])
     if (run(index, limit) !== "limit") return "limit refusal";
-  const retry = run(index, settings.length);
+  const retry = run(index, exact);
   return identical(initial, retry) ? retry : "recovery";
 }
