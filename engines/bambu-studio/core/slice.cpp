@@ -139,17 +139,22 @@ void store(Model &model, DynamicPrintConfig &config, const std::string &name,
         throw std::runtime_error("3MF export failed");
 }
 
-void process(Model &model, DynamicPrintConfig &config, const std::string &name, const std::string &model_id)
+void validate_plate(Print &print)
 {
-    check_exclusion(model, config);
-    Print print;
-    apply(print, model, config);
     std::vector<StringObjectException> warnings;
     const auto error = print.validate(&warnings);
     for (const auto &warning : warnings)
         std::cerr << "validation: " << warning.string << std::endl;
     if (!error.string.empty() || !warnings.empty())
         throw std::runtime_error("Validation: " + error.string);
+}
+
+void process(Model &model, DynamicPrintConfig &config, const std::string &name, const std::string &model_id)
+{
+    check_exclusion(model, config);
+    Print print;
+    apply(print, model, config);
+    validate_plate(print);
     print.set_BBL_Printer(true);
     Model::setExtruderParams(config, model.objects.size());
     Model::setPrintSpeedTable(config, print.config());
