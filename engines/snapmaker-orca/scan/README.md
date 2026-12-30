@@ -74,6 +74,36 @@ worker uses the existing import, timeout and memory limits. Reject an
 incorrect digest, an interior layer and a reversed contour before recovery.
 Require all 24 workers to close, including the 17 controls from `--fill`.
 
+## Reading a failed comparison
+
+The [first replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52782325845/job/163374110845)
+stopped on the first vertex of the first bottom path: browser
+`[41098304,27980246]`, native `[42019759,28901701]` nm. The initial
+displacement alone does **not** identify a reversed path. The manufacturer's
+[region choice and orientation](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Fill/FillRectilinear.cpp#L2423-L2428)
+are worth testing separately. The [stock investigation](../../../tools/ci/compare_orca_u1_trace/direction.md)
+does not establish the cause for Snapmaker.
+
+`--scan` now records all four valid streams before failing for **any**
+ordered difference. Bad locks, malformed data, failed controls and
+unexpected worker behavior still stop immediately. Each `Solid scan:`
+line includes the placement, zero-based layer, `ordered` result, excluded
+native `gapEntities`, attribute comparison and first exact difference.
+`deltaNm` is browser minus native. The other fields explain, never accept:
+
+- `paths` compares complete XY lists by index. `swappedPathEnds` checks
+  endpoints alone, not the intermediate vertices.
+- `spans` compares successive XY pairs by index, flattened in path order
+  without linking the last point of one path to the first of the next.
+  Both summaries give separate browser/native counts, classifications
+  for the paired prefix and the endpoints of its first differing item.
+  `reversed` requires exact reversal; `translated` and `translatedReverse`
+  require a single nonzero offset for **every** point in that item.
+  `different` is none of those. An insertion can shift later indices.
+- `sharedUndirectedSpans` counts equal spans anywhere on this surface,
+  ignoring direction, respecting multiplicity and requiring exact XY.
+  Even sharing all spans does not imply matching path breaks or flow.
+
 This is an isolated pattern comparison. It does **not** connect raw STL
 processing to the classified surfaces in the browser or test internal,
 sparse, bridging or gap fill. The two complete release checks, exclusion

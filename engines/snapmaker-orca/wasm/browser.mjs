@@ -108,6 +108,8 @@ async function compareFill(page, input, plate, paths) {
 }
 
 const { plates, first, step, widths, fill, solid } = JSON.parse(readFileSync(0, "utf8"));
+const scan = pins.has("/scan.wasm") ? await import("./compare-scan.mjs") : null;
+const reports = [];
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -132,17 +134,19 @@ try {
     assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
     await comparePlate(page, name, reference, first, step);
     if (wallPin) await compareWalls(page, name, reference, widths);
-    if (pins.has("/scan.wasm")) {
-      const { compareScan } = await import("./compare-scan.mjs");
-      const observations = await compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid);
-      console.log(observations.join("\n"));
-    }
+    if (scan)
+      reports.push(...await scan.compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid));
   }
   await Promise.all(closed);
   assert.equal(closed.length, workers);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
   console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; ${limit} (no-go)`);
+  if (scan) {
+    assert.equal(reports.length, 4);
+    for (const report of reports) console.log("Solid scan:", JSON.stringify(report));
+    scan.requireOrdered(reports);
+  }
 } finally {
   await browser.close();
 }
