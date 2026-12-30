@@ -53,7 +53,13 @@ add_library(planar OBJECT EXCLUDE_FROM_ALL
     ${core}/ClipperUtils.cpp ${core}/clipper.cpp ${deps}/clipper/clipper_z.cpp
     ${core}/Clipper2Utils.cpp ${deps}/clipper2/Clipper2Lib/src/clipper.engine.cpp
     ${deps}/clipper2/Clipper2Lib/src/clipper.offset.cpp)
-foreach(target lifecycle guards gcode_io planar)
+# Keep the entire manufacturer's Flow and ShortestPath units, including
+# support flows and print-instance ordering, unlike the scheduled-path probe.
+add_library(entities OBJECT EXCLUDE_FROM_ALL
+    ${core}/libslic3r.cpp ${core}/ObjectID.cpp ${core}/Flow.cpp
+    ${core}/Surface.cpp ${core}/SurfaceCollection.cpp
+    ${core}/ExtrusionEntity.cpp ${core}/ExtrusionEntityCollection.cpp ${core}/ShortestPath.cpp)
+foreach(target lifecycle guards gcode_io planar entities)
     target_compile_definitions(${target} PRIVATE BOOST_ALL_DYN_LINK NDEBUG BBL_RELEASE_TO_PUBLIC=1
         USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -fsigned-char -ffp-contract=off)
@@ -83,3 +89,9 @@ add_custom_target(geometry
         $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards> $<TARGET_OBJECTS:gcode_io>
         $<TARGET_OBJECTS:planar>
     DEPENDS lifecycle guards gcode_io planar COMMAND_EXPAND_LISTS VERBATIM)
+
+add_custom_target(extrusion
+    COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o extrusion.o
+        $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards> $<TARGET_OBJECTS:gcode_io>
+        $<TARGET_OBJECTS:planar> $<TARGET_OBJECTS:entities>
+    DEPENDS lifecycle guards gcode_io planar entities COMMAND_EXPAND_LISTS VERBATIM)
