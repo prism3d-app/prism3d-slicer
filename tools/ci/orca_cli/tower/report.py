@@ -1,9 +1,42 @@
 """Compare the ledge exports and keep processor-only warnings visible."""
 
 import json
+import re
 from pathlib import Path
 
 from tools.ci.orca_cli.support import report as ledge
+
+
+def bed_trigger(settings: str, release: dict) -> dict:
+    """Check the inputs to 1000C001, not a substitute for a CLI observation."""
+    # Only the pinned U1 exports: integer bed commands, one tool per slot.
+    bed = []
+    for command in release["cli"]["temperatures"]:
+        if command.split()[0] in {"M140", "M190"}:
+            match = re.fullmatch(r"(?:M140|M190)\s+S([0-9]+)", command)
+            if not match:
+                raise ValueError(f"unexpected U1 bed command: {command}")
+            bed.append(int(match[1]))
+    if not bed:
+        raise ValueError("missing U1 bed commands")
+    highest = max(bed)
+    raw = json.loads(settings)["temperature_vitrification"]
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("invalid vitrification temperatures")
+    if not all(isinstance(v, str) and re.fullmatch("[0-9]+", v) for v in raw):
+        raise ValueError("expected integer U1 vitrification temperatures")
+    thresholds = [int(v) for v in raw]
+    if release["byTool"].keys() != {f"T{i}" for i in range(len(thresholds))}:
+        raise ValueError("expected a depositing tool for each U1 filament slot")
+    return {
+        "highestBedC": highest,
+        "vitrificationC": thresholds,
+        "affectedSlots": [str(i) for i, t in enumerate(thresholds) if 0 < t <= highest],
+    }
+
+
+def slots(name: str) -> list[str]:
+    return ["0", "1"] if name == "dual" else ["0"]
 
 
 def processor_matches(name: str, warnings: list) -> bool:
@@ -12,7 +45,7 @@ def processor_matches(name: str, warnings: list) -> bool:
         "code": "1000C001",
         "level": 3,
         "message": "bed_temperature_too_high_than_filament",
-        "params": ["0", "1"] if name == "dual" else ["0"],
+        "params": slots(name),
     }
     return warnings == [expected] and type(warnings[0]["level"]) is int
 
@@ -47,6 +80,7 @@ def compare_slice(
     worker, events = channels(first)
     second, repeated = channels(repeat)
     release = ledge.compare_slice(name, cli, native, [worker, second])
+    trigger = bed_trigger(cli["settings"], release)
     checks = (
         processor_matches(name, processor),
         processor_delivered(name, events),
@@ -55,18 +89,28 @@ def compare_slice(
     blockers = []
     if release["status"] != "match":
         blockers.append("release export or slice-status disagreement")
+    if trigger["affectedSlots"] != slots(name):
+        blockers.append("release inputs do not explain the expected processor parameters")
     if not all(checks):
         blockers.append("unexpected processor warnings or delivery")
-    if processor or events["messages"] or repeated["messages"]:
-        # The admitted CLI receipt has no processor channel. A matching raw
-        # vector on the other paths does not prove full warning parity.
-        blockers.append("processor warnings absent from CLI receipt")
+    # This release has no processor receipt, even if every capture is lost.
+    blockers.append("processor warnings absent from CLI receipt")
     return {
-        "status": "blocked" if blockers else "match",
+        "status": "blocked",
         "blockers": blockers,
         "release": release,
+        # The pinned native driver aborts before export on validate() warnings.
+        # Neither the CLI nor the worker supplies a separate validation vector.
+        "validation": {
+            "native": "passed (warnings fatal)",
+            "cli": None,
+            "worker": None,
+            "repeat": None,
+        },
         "processor": {
             "match": all(checks),
+            "trigger": trigger,
+            "cli": None,
             "native": processor,
             "worker": events,
             "repeat": repeated,

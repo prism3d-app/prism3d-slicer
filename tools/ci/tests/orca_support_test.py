@@ -35,7 +35,10 @@ class LedgeChecks(unittest.TestCase):
             "warnings": [self.warning],
             "sliced_plates": [self.plate],
         }
-        self.files = {"settings": "{}", "gcode": control().decode()}
+        self.files = {
+            "settings": json.dumps({"temperature_vitrification": ["45"]}),
+            "gcode": control().decode().replace("PRINT_START", "PRINT_START\nM190 S55"),
+        }
         self.cli = self.files | {"receipt": json.dumps(self.receipt)}
         self.status = {
             "needSupport": True,
@@ -55,8 +58,12 @@ class LedgeChecks(unittest.TestCase):
             "messages": [self.message],
             "delivered": [self.message],
         }
+        self.tower = self.worker | {
+            "messages": {"status": [self.message], "processor": [BED]},
+            "delivered": [self.message, {"processor": BED}],
+        }
         pins = (
-            hashlib.sha256(b"{}").hexdigest(),
+            hashlib.sha256(self.files["settings"].encode()).hexdigest(),
             report.u1.digest(report.normalized(self.files["gcode"])),
         )
         self.enterContext(patch.dict(report.RELEASE, unsupported=pins, tree=pins))
@@ -73,6 +80,9 @@ class LedgeChecks(unittest.TestCase):
             {"sliced_plates": [self.plate | {"warning_message": ""}]},
             {"sliced_plates": [self.plate | {"triangle_count": 12}]},
             {"sliced_plates": [self.plate, self.plate]},
+            {"sliced_plates": [self.plate | {"processor": [BED]}]},
+            {"validation": []},
+            {"processor": None},
             {"warnings": []},
             {"warnings": [self.warning, self.warning]},
             {"warnings": [self.warning | {"text": "different"}]},
@@ -181,13 +191,78 @@ class LedgeChecks(unittest.TestCase):
                     tower.processor_matches("dual", [BED | {"params": params}])
                 )
 
+    def test_bed_trigger_uses_highest_command_and_depositing_slots(self):
+        release = {
+            "cli": {"temperatures": ["M104 S220", "M140 S55", "M190 S45", "M140 S0"]},
+            "byTool": {"T1": {"Support": 1}, "T0": {"Bottom surface": 1}},
+        }
+        for values, affected in (
+            (["45", "45"], ["0", "1"]),
+            (["56", "55"], ["1"]),
+            (["0", "56"], []),
+        ):
+            with self.subTest(values=values):
+                settings = json.dumps({"temperature_vitrification": values})
+                trigger = tower.bed_trigger(settings, release)
+                self.assertEqual(trigger["highestBedC"], 55)
+                self.assertEqual(trigger["affectedSlots"], affected)
+        for values in ([], "45", ["45", "unknown"], ["45", 45]):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                tower.bed_trigger(json.dumps({"temperature_vitrification": values}), release)
+        settings = json.dumps({"temperature_vitrification": ["45", "45"]})
+        for change in (
+            {"byTool": {"T0": {"Bottom surface": 1}}},
+            {"cli": {"temperatures": ["M104 S220"]}},
+            {"cli": {"temperatures": ["M190 S45", "M140 S55 S0"]}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                tower.bed_trigger(settings, release | change)
+
+    def test_matching_vectors_without_the_trigger_are_a_separate_disagreement(self):
+        settings = json.dumps({"temperature_vitrification": ["56"]})
+        pins = hashlib.sha256(settings.encode()).hexdigest(), report.RELEASE["unsupported"][1]
+        with patch.dict(report.RELEASE, unsupported=pins):
+            cli, native, worker = (
+                source | {"settings": settings} for source in (self.cli, self.native, self.tower)
+            )
+            result = tower.compare_slice("unsupported", cli, native, [BED], [worker, worker])
+        self.assertEqual(result["release"]["status"], "match")
+        self.assertEqual(result["processor"]["trigger"]["affectedSlots"], [])
+        self.assertIn(
+            "release inputs do not explain the expected processor parameters", result["blockers"]
+        )
+
+    def test_unobserved_processor_is_not_quiet_even_when_all_captures_disappear(self):
+        for missing in (None, []):
+            worker = self.worker | {
+                "messages": {"status": [self.message], "processor": missing},
+            }
+            with self.subTest(missing=missing):
+                result = tower.compare_slice(
+                    "unsupported", self.cli, self.native, missing, [worker, worker]
+                )
+                self.assertEqual(result["status"], "blocked")
+                self.assertIn("processor warnings absent from CLI receipt", result["blockers"])
+                self.assertFalse(result["processor"]["match"])
+                self.assertIsNone(result["processor"]["cli"])
+                self.assertEqual(result["processor"]["native"], missing)
+                self.assertEqual(result["processor"]["repeat"]["messages"], missing)
+
+    def test_unrecognized_warning_is_preserved_but_cannot_pass(self):
+        unknown = BED | {"code": "new", "params": ["1", "0", "1"]}
+        native = self.native | {"statuses": [self.status | {"processor": unknown}]}
+        result = tower.compare_slice(
+            "unsupported", self.cli, native, [BED, unknown], [self.tower, self.tower]
+        )
+        self.assertEqual(result["processor"]["native"], [BED, unknown])
+        self.assertFalse(result["processor"]["match"])
+        self.assertFalse(result["release"]["native"]["warningsEqual"])
+        self.assertEqual(result["release"]["status"], "blocked")
+
     def test_processor_and_status_events_cannot_substitute_for_each_other(self):
         event = {"processor": BED}
-        messages = {"status": [self.message], "processor": [BED]}
-        worker = self.worker | {
-            "messages": messages,
-            "delivered": [self.message, event],
-        }
+        worker = self.tower
+        messages = worker["messages"]
 
         def compare(processor, repeat):
             return tower.compare_slice(
@@ -196,6 +271,13 @@ class LedgeChecks(unittest.TestCase):
 
         result = compare([BED], worker)
         self.assertEqual(result["release"]["status"], "match")
+        self.assertEqual(result["release"]["plateWarning"], report.CANTILEVER)
+        self.assertEqual(result["release"]["warnings"], [self.warning])
+        self.assertIsNone(result["validation"]["cli"])
+        self.assertIsNone(result["validation"]["worker"])
+        self.assertEqual(result["validation"]["native"], "passed (warnings fatal)")
+        self.assertIsNone(result["processor"]["cli"])
+        self.assertEqual(result["processor"]["trigger"]["affectedSlots"], ["0"])
         self.assertTrue(result["processor"]["match"])
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(
