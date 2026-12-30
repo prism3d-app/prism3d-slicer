@@ -43,13 +43,18 @@ static void check_cancel(const indexed_triangle_set &mesh, const std::vector<flo
     }
 }
 
+static void check_grid(const SlicingParameters &params, const DynamicPrintConfig &config)
+{
+    if (!params.valid || params.has_raft() || params.layer_height != 0.2 ||
+        params.first_object_layer_height != 0.2 || layer_grid_subdivision(config) != 1)
+        throw std::runtime_error("Unsupported layer grid");
+}
+
 static std::vector<double> schedule(const DynamicPrintConfig &config, const ModelObject &object,
                                     const PrintObjectConfig &settings)
 {
     const auto params = PrintObject::slicing_parameters(config, object, object.bounding_box().max.z());
-    if (!params.valid || params.has_raft() || params.layer_height != 0.2 ||
-        params.first_object_layer_height != 0.2 || layer_grid_subdivision(config) != 1)
-        throw std::runtime_error("Unsupported layer grid");
+    check_grid(params, config);
     std::vector<double> profile;
     bool reset = false;
     PrintObject::update_layer_height_profile(object, params, profile, reset);
@@ -80,10 +85,12 @@ static std::vector<ExPolygons> contours(const ModelObject &object, const PrintCo
     return std::move(result.front().slices);
 }
 
-static json wall_bounds(const ExtrusionEntityCollection &loops)
+static json wall_bounds(const ExtrusionEntityCollection &loops, bool top)
 {
     json walls = json::array();
     const auto flat = loops.flatten();
+    if (flat.entities.size() != (top ? 1 : 2))
+        throw std::runtime_error("Unexpected wall count");
     for (const auto *entity : flat.entities) {
         const auto role = entity->role();
         if (!entity->is_loop() || (role != erPerimeter && role != erExternalPerimeter))
@@ -94,6 +101,16 @@ static json wall_bounds(const ExtrusionEntityCollection &loops)
                          box.min.x(), box.min.y(), box.max.x(), box.max.y()});
     }
     return walls;
+}
+
+static SurfaceCollection surfaces(const ExPolygons &layer, const Flow &outer, double foot)
+{
+    SurfaceCollection slices;
+    if (foot > 0)
+        slices.set(union_ex(elephant_foot_compensation(layer, outer, foot)), stInternal);
+    else
+        slices.set(layer, stInternal);
+    return slices;
 }
 
 // Narrow LayerRegion.cpp:138-205 and PrintRegion.cpp:21-60 to one unpainted
@@ -110,13 +127,8 @@ static json make_walls(const PrintConfig &print, const PrintObjectConfig &settin
         return Flow::new_from_config_width(role, i == 0 ? first : width, nozzle, nozzle, height, false);
     };
     const auto outer = flow(frExternalPerimeter, region.outer_wall_line_width);
-    SurfaceCollection slices, fill;
-    if (i == 0) {
-        const auto foot = settings.elefant_foot_compensation.value;
-        slices.set(union_ex(elephant_foot_compensation(layers[i], outer, foot)), stInternal);
-    } else {
-        slices.set(layers[i], stInternal);
-    }
+    const auto slices = surfaces(layers[i], outer, i == 0 ? settings.elefant_foot_compensation.value : 0.);
+    SurfaceCollection fill;
     ExtrusionEntityCollection loops, gaps;
     ExPolygons overlap;
     std::vector<LoopNode> nodes;
@@ -133,10 +145,10 @@ static json make_walls(const PrintConfig &print, const PrintObjectConfig &settin
     generator.solid_infill_flow = flow(frSolidInfill, region.internal_solid_infill_line_width);
     generator.perimeter_regions = &regions;
     generator.process_classic();
-    const auto walls = wall_bounds(loops);
-    if (!gaps.empty() || walls.size() != (i + 1 == layers.size() ? 1 : 2))
-        throw std::runtime_error("Unexpected wall count or gap fill");
-    return {{"z", std::lround(scale_(z))}, {"height", std::lround(scale_(height))}, {"walls", walls}};
+    if (!gaps.empty())
+        throw std::runtime_error("Unexpected gap fill");
+    return {{"z", std::lround(scale_(z))}, {"height", std::lround(scale_(height))},
+            {"walls", wall_bounds(loops, i + 1 == layers.size())}};
 }
 
 static json check_object(const DynamicPrintConfig &config, const PrintConfig &print,
@@ -161,6 +173,15 @@ static json check_object(const DynamicPrintConfig &config, const PrintConfig &pr
     return {{"filament", filament}, {"layers", results}};
 }
 
+static void check_box_settings(const PrintObjectConfig &settings)
+{
+    if (settings.enable_support || settings.thick_bridges ||
+        settings.xy_hole_compensation.value != 0 || settings.xy_contour_compensation.value != 0 ||
+        settings.slicing_mode.value != SlicingMode::Regular ||
+        settings.wall_generator.value != PerimeterGeneratorType::Classic)
+        throw std::runtime_error("Unsupported box settings");
+}
+
 void check_model(const DynamicPrintConfig &config, const std::string &name, size_t count)
 {
     PrintConfig print;
@@ -169,12 +190,9 @@ void check_model(const DynamicPrintConfig &config, const std::string &name, size
     print.apply(config, true);
     settings.apply(config, true);
     defaults.apply(config, true);
-    if (print.spiral_mode || settings.enable_support || settings.thick_bridges ||
-        settings.xy_hole_compensation.value != 0 || settings.xy_contour_compensation.value != 0 ||
-        settings.slicing_mode.value != SlicingMode::Regular ||
-        settings.wall_generator.value != PerimeterGeneratorType::Classic ||
-        multi_nozzle_diameter_mode_enabled(config))
-        throw std::runtime_error("Unsupported box settings");
+    check_box_settings(settings);
+    if (print.spiral_mode || multi_nozzle_diameter_mode_enabled(config))
+        throw std::runtime_error("Unsupported print mode");
     Model model;
     for (size_t i = 0; i < count; ++i) {
         auto *object = model.add_object("box", "", TriangleMesh(its_make_cube(8, 8, 1)));
