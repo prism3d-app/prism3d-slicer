@@ -82,7 +82,6 @@ class WallLauncher(unittest.TestCase):
 
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage or proposed digest file.
-        self.scan.unlink()
         for archive in ("snap.tgz", "profiles.tgz"):
             (self.inputs / archive).touch()
         shutil.copytree("qualification/snapmaker", self.root / "qualification/snapmaker")
@@ -93,16 +92,12 @@ class WallLauncher(unittest.TestCase):
             tool = self.root / name
             tool.write_text("#!/bin/sh\n" + script + "\n")
             tool.chmod(0o755)
-        for mode, target in (("--scan-build", "scan_digests"), ("--fill-build", "fill_digests"),
-                             ("--walls-build", "wall_digests")):
-            with self.subTest(mode=mode):
-                if mode == "--fill-build":
-                    self.fill.unlink()
-                if mode == "--walls-build":
-                    self.lock.unlink()
-                result = self.launch(mode)
+        for stage in ("draw", "scan", "fill", "walls"):
+            with self.subTest(stage=stage):
+                lock = self.engine / stage / f"{stage}.sha256"
+                lock.unlink(missing_ok=stage == "draw")
+                target = "wall_digests" if stage == "walls" else f"{stage}_digests"
+                result = self.launch(f"--{stage}-build")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f"build --progress=plain --target {target} --platform linux/arm64\n")
-        self.assertFalse(self.lock.exists())
-        self.assertFalse(self.fill.exists())
-        self.assertFalse(self.scan.exists())
+                self.assertFalse(lock.exists())

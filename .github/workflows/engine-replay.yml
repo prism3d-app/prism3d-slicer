@@ -37,6 +37,7 @@ on:
           - snapmaker-fill
           - snapmaker-scan-build
           - snapmaker-scan
+          - snapmaker-draw-build
           - elegoo
 
 permissions:
