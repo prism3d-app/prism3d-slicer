@@ -190,8 +190,26 @@ the filament's `temperature_vitrification` (45 °C). The older bridge
 forwarded these warnings only for Bambu printers. The CLI receipt and
 native validation channels don't report it; the adapter preserves it
 with its slot parameters rather than silently passing the comparison.
-No warning appeared for A250. Evaluate message applicability separately
-before offering a user-facing warning or claiming equivalence.
+No warning appeared for A250.
+
+For the seven short cases, [check the SDK event](diagnostics.py) on
+both downloads, including the exact message and ordered slot suffixes.
+For U1 only, `jobs.<case>.bedTrigger` uses the [same trigger check as
+the tower controls](../../tools/ci/orca_cli/tower/results.md#why-1000c001-is-absent-from-the-cli-receipt)
+on the **SDK export** and resolved settings: require actual deposition
+for every slot, not just a tool selection. Expect `[0]` on single-slot
+U1 cases and `[0] [1]` on the pair. A250 has no U1 trigger analysis
+(`null`), not a claim about its bed temperature. The bulk jobs check
+the warning code separately without loading the full export into Python.
+
+**Preserve the diagnostic; do not infer operating instructions.** The
+[processor](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode/GCodeProcessor.cpp#L8459-L8489)
+checks used filaments and temperature, not whether an enclosure, door or
+glass is present. [Plater](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/slic3r/GUI/Plater.cpp#L8573-L8577)
+has text for the code, but the pinned [send confirmation loop](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/slic3r/GUI/SelectMachine.cpp#L2870-L2898)
+handles timelapse and nozzle hardness, not this bed warning. The generic
+[bridge wording](https://github.com/Muon-3D/muon3d-slicer-engine/blob/207d6dd47db10fa61afd51e854b8ffd54043943b/engine/bridge/slice_job.cpp#L108-L113)
+is raw test evidence, not validated U1 advice or an observed CLI message.
 
 ## Capacity and recovery
 

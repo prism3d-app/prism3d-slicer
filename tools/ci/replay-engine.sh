@@ -27,6 +27,7 @@ case "$1" in
             select(.status == "blocked" and .capacity.pins.wasm != null) |
             select($mode == "" or (.capacity.native != null and .u1.status == "blocked")) |
             {status, variant, buildSha256, artifacts, browser, closed, peakBytes, noGo,
+             bedTriggers: (.jobs | map_values(.bedTrigger)),
              native: .capacity.native, runs: .capacity.nine.runs,
              deadline: .capacity.deadline, blocked: (.u1.blocked? // null)}' "$report"
         ;;

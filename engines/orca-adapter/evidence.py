@@ -8,7 +8,7 @@ from pathlib import Path
 from qualification.comparisons import gate, provenance, u1
 from tools.ci.orca_cli.candidate import report
 
-from . import artifacts, capacity
+from . import artifacts, capacity, diagnostics
 
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
@@ -104,7 +104,7 @@ def summarize(capture, catalog):
             "raw": [run["result"]["output"] for run in (row, other)],
             "settings": gate.sha(row["evidence"]["settings"].encode()),
             "estimates": row["estimates"],
-            "warnings": [e for e in row["events"] if e["op"] == "warning"],
+            **diagnostics.compare(name, row, other),
             "capacity": row["evidence"]["capacity"],
             "scratch": row["evidence"]["scratchBytes"],
         }

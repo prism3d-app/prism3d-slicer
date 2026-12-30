@@ -192,10 +192,8 @@ class LedgeChecks(unittest.TestCase):
                 )
 
     def test_bed_trigger_uses_highest_command_and_depositing_slots(self):
-        release = {
-            "cli": {"temperatures": ["M104 S220", "M140 S55", "M190 S45", "M140 S0"]},
-            "byTool": {"T1": {"Support": 1}, "T0": {"Bottom surface": 1}},
-        }
+        commands = ["M104 S220", "M140 S55", "M190 S45", "M140 S0"]
+        tools = {"T1": {"Support": 1}, "T0": {"Bottom surface": 1}}
         for values, affected in (
             (["45", "45"], ["0", "1"]),
             (["56", "55"], ["1"]),
@@ -203,20 +201,21 @@ class LedgeChecks(unittest.TestCase):
         ):
             with self.subTest(values=values):
                 settings = json.dumps({"temperature_vitrification": values})
-                trigger = tower.bed_trigger(settings, release)
+                trigger = tower.bed_trigger(settings, commands, tools)
                 self.assertEqual(trigger["highestBedC"], 55)
                 self.assertEqual(trigger["affectedSlots"], affected)
         for values in ([], "45", ["45", "unknown"], ["45", 45]):
             with self.subTest(values=values), self.assertRaises(ValueError):
-                tower.bed_trigger(json.dumps({"temperature_vitrification": values}), release)
+                settings = json.dumps({"temperature_vitrification": values})
+                tower.bed_trigger(settings, commands, tools)
         settings = json.dumps({"temperature_vitrification": ["45", "45"]})
-        for change in (
-            {"byTool": {"T0": {"Bottom surface": 1}}},
-            {"cli": {"temperatures": ["M104 S220"]}},
-            {"cli": {"temperatures": ["M190 S45", "M140 S55 S0"]}},
+        for temperatures, deposits in (
+            (commands, {"T0": {"Bottom surface": 1}}),
+            (["M104 S220"], tools),
+            (["M190 S45", "M140 S55 S0"], tools),
         ):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                tower.bed_trigger(settings, release | change)
+            with self.subTest(commands=temperatures), self.assertRaises(ValueError):
+                tower.bed_trigger(settings, temperatures, deposits)
 
     def test_matching_vectors_without_the_trigger_are_a_separate_disagreement(self):
         settings = json.dumps({"temperature_vitrification": ["56"]})
