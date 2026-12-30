@@ -1,17 +1,19 @@
 # Snapmaker Orca 2.4.3 on the U1: no-go
 
-[Issue #26](https://github.com/prism3d-app/prism3d-slicer/issues/26) has
-**release and profile evidence, not a Snapmaker native slice**. Keep
+[Issue #26](https://github.com/prism3d-app/prism3d-slicer/issues/26) now has
+[repeatable native output](native.json) from the **Snapmaker Linux x86-64
+release CLI**, not a qualified reference. Raw and flattened settings
+disagree and the CLI logs an error even when it reports success. Keep
 [#28](https://github.com/prism3d-app/prism3d-slicer/issues/28) blocked.
-There is no admitted Snapmaker execution path here. The stock comparison
-ran and failed independently. Different results *between* distributions
-would not themselves be failures ([SLC-0002](../../docs/adr/0002-distribution-adapters.md),
+The stock comparison ran and failed independently. Differences *between*
+distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-adapters.md),
 [SLC-0003](../../docs/adr/0003-native-reference.md)).
 
 | Distribution, target and output | Evidence | Decision |
 | --- | --- | --- |
-| `snapmaker-orca` 2.4.3, Linux ARM64, U1 0.4 mm, one PLA, G-code | Source, packaged inputs and geometry checked. No verified executable installation, settings export, effective config or toolpath. | **No-go** for native reference admission. Do not launch the desktop bundle. |
-| Same Snapmaker selection, browser | No matching candidate or native output. | **No-go**; no parity, warnings, estimates or resource results. |
+| `snapmaker-orca` 2.4.3, Linux x86-64 under translation on ARM64, U1 0.4 mm, one PLA, Textured PEI, G-code | Two offline runs of the direct release ELF. Settings, logs, effective config and normalized output reproduced. | **No-go** for qualification: unresolved factory settings, exclusion diagnostic and build provenance. |
+| Same selection, Linux ARM64 Flatpak | Source, packaged inputs and geometry checked. No execution, settings export or toolpath. | **No-go**. Do not launch the desktop bundle. |
+| Same Snapmaker selection, browser | No candidate. | **No-go**; no browser parity, warnings, estimates or resource results. |
 | `orca` 2.5.5, same plate, Linux ARM64 vs serial wasm32 in offline Chromium 161.0.8219.4 | Frozen helper and worker both sliced. Effective config matches; six layers differ. | **No-go** for this worker. The helper is a test control, not an approved engine. |
 | Other nozzles, beds, tools, transitions, multicolor, sliced 3MF or other runtimes | Not exercised here. | Unsupported; no extrapolation. |
 
@@ -41,8 +43,8 @@ Plate, Klipper, four 0.4 mm nozzles with zero XY offsets, one
 | Machine / process / filament setting IDs | `SM_U1` / `GP004` / `GFSL991` | `UeTP4RqAd7xAMHVE` / `XR5r9SuWmSag5Qjo` / `Uilm8oVmZzyxE3ba` |
 | PLA parents, leaf first omitted | `Generic PLA @U1 base` → `fdm_filament_pla_category` → `fdm_filament_common` | `Generic PLA @System` → `fdm_filament_pla` → `fdm_filament_common` in the stock library |
 | Initial and subsequent bed / nozzle inputs | 65 / 220 °C | 55 / 220 °C |
-| Generator | `Snapmaker Orca 2.4.3` expected from [source][generator], **not observed** | `OrcaSlicer 2.5.5` observed |
-| Effective tool, tower and estimates | Unknown | T0, tower off, 15 layers, 91.97 mm / 0.27 g, 1m 30s |
+| Observed generator | `Snapmaker Orca 2.4.3` ([source][generator], x86-64 CLI) | `OrcaSlicer 2.5.5` (ARM64 helper) |
+| Tool selections, effective tower and estimates | T0, tower off, 15 layers, 91.87 mm / 0.27 g, 2m 3s | T0, tower off, 15 layers, 91.97 mm / 0.27 g, 1m 30s |
 
 Both process inputs enable a prime tower. The checker follows only each
 locked catalog's listed paths and parent names, applying explicit child
@@ -60,6 +62,47 @@ The [existing comparator](../../tools/ci/compare_orca_u1.md) checks stock
 against stock only: 1,252 layer moves each, first command difference at
 zero-based index 107, feed 2719 vs 2720 mm/min; XYZ differences on layers
 1, 2, 3, 11, 12, 13. No tolerance. Matching estimates do not clear this.
+
+## Snapmaker CLI: what reproduced
+
+The [fixture builder](../../qualification/snapmaker/prepare.py) writes
+the same pinned box without running stock. The [capture](../../qualification/snapmaker/capture.py)
+runs three separate processes with fresh data directories, one-based
+filament ID 1, no color override and no arrangement or orientation:
+
+1. Export settings from the three packaged **leaves** only. The native
+   JSON has 606 keys. It is not a factory-resolved preset.
+2. Export from the same leaves **overlaid on their pinned parents**.
+   The native JSON has 607 keys. Across the union, 56 differ, including
+   Marlin → Klipper, single-extruder multi-material on → off, default
+   acceleration 500 → 10,000 and tower off → on. This is a control for
+   missing inheritance, not independent proof of the overlay.
+3. Repeat the second export with `--slice 0` (all plates; one STL).
+   The 37,908-byte settings export is byte-identical to step 2. All
+   selected fields agree. Of eight template strings, six agree directly;
+   for end and tool change, reversing only the CLI's decoding of `\n`
+   and `\"` reproduces the original hashes ([deserialization][decode]).
+   No input is rewritten. The G-code disables the tower. T0 is selected
+   three times, **but startup macros request auto-feed on tools 0–3**.
+   These are emitted instructions, not observed machine behavior.
+
+The CLI reports `01.10.01.50` ([internal version][version]); the export
+and generator identify `2.4.3`. All three processes warn about missing
+filament colors and log `calc_exclude_triangles:Unable to create exclude triangles`.
+The [plate code][polygon] constructs a polygon from the exclusion points
+and [logs this error][triangles] if model initialization fails. The
+effective exclusion is the single `0x0` point, not a rectangle. Do not
+dismiss the error based on exit 0, `Success.` or the empty plate warning.
+
+The [report](native.json) pins the 70,336-byte G-code after removing only
+the generator date/time, and hashes the executable and effective config
+blocks separately (interior bytes including final LF). Z runs from 0.25
+to 3.05 mm in 0.2 mm steps. After the first layer marker, 1,009 G1s
+include 440 positive-E XY endpoints and 229 zero-E XYZ travels. The
+endpoint bounds are X 33.21–42.79 and Y 27.21–34.79 mm, not a swept
+volume. Count arcs separately; do not expand macros or infer collisions.
+The log comparison drops timestamps and thread IDs, not severity. Job
+timings are not pinned or used as performance evidence.
 
 ## Source, release and admission
 
@@ -85,10 +128,34 @@ zero-based index 107, feed 2719 vs 2720 mm/min; XYZ differences on layers
   context shares network and IPC and asks for X11, all devices and home
   access. The [existing isolated capture](../../tools/ci/orca_cli/capture.rs)
   first requires `probe_stock_u1`, the stock direct ELF, loader, library
-  closure and stock profiles. There is no equivalent Snapmaker inventory
-  or approved GNOME runtime here. Neither a Flatpak hash nor `--network none`
-  alone satisfies admission. No installation, direct execution, emulation
-  or host desktop fallback was attempted.
+  closure and stock profiles. That path is not used for Snapmaker. No
+  GNOME runtime was approved and the Flatpak was not installed or run.
+
+### Separate x86-64 release inventory
+
+- Same release, Ubuntu AppImage asset `900018607`, 137,730,552 bytes.
+  The downloaded SHA-256 matches the release API:
+  `6d87682e140862ebbcbb223d7854f3cc5919ba57d73f12ceeb57668d21407d94`.
+  The [Dockerfile](Dockerfile) checks it before offline SquashFS extraction
+  at byte 944632. No FUSE, `AppRun`, updater, device helper, other vendor
+  catalog or bundled libraries. The entire extracted tree is checked:
+  direct `bin/snapmaker-orca` (SHA-256
+  `5edc30849e061c185f51db44e68723da39a00f9c1c87565b4cc645ba57ae10de`),
+  all 17 exact profile paths from the gitlink and three resources matching
+  the main source archive (`info/{filament,nozzle}_info.json` and
+  `profiles/BBL/cli_config.json`, a CLI rules file, not a Bambu preset).
+- The ELF build ID is `0be89a225ce9cc87ac67b287072d7030cddb6a6d`;
+  `.comment` reports Ubuntu GCC 13.3.0. This does **not** attest that
+  the publisher built the ELF from that commit, identify all statically
+  linked inputs or establish a reproducible source build.
+- Pin Ubuntu by digest, signed Noble snapshot `20261220T000000Z`, package
+  inventory and the sorted paths and SHA-256s of all 128 loader entries
+  including the interpreter. GTK and WebKit remain linked. The empty
+  trailing RUNPATH component makes a read-only working directory important.
+  Compare `LD_DEBUG=files` initialization paths with that list on every
+  invocation. Slicing additionally probes `libiomp5.so`, `libirml.so.1`
+  and `libtbbmalloc.so.2`; none appears in the initialized set. This
+  observation is not a loader sandbox or a claim about other inputs.
 
 ## Port and source-offer review
 
@@ -119,7 +186,7 @@ archives. Do not copy the stock CGAL 6.2.1 or serial shims by assumption.
 The [Flatpak recipe][flatpak] follows a wxWidgets branch, not a commit.
 The [alternate packaging recipe][pack] references a vendor download cache
 and stages a Connect CLI. Do not infer which pipeline built the release.
-Compiler, runtime commits, vendor inputs and full link closure remain
+The build toolchain, vendor inputs and full source link closure remain
 unverified. Exclude device, updater, telemetry, network and desktop code
 from any new headless build.
 
@@ -129,9 +196,9 @@ from any new headless build.
 | [Bundled sources][bundled] | Inspect actual linked files and headers. Examples: `libnest2d/LICENSE.txt` LGPLv3, `mcut/LICENSE.txt` and `LICENSE.GPL.txt` GPLv3 option, `minilzo/minilzo.c` GPL-2.0-or-later, Expat and miniz permission notices. Eigen's `COPYING.README` mentions MPL2, BSD and LGPL; do not assume all referenced texts are included. Review CGAL per header. |
 | Profiles, templates, bed art and branding | No separate license/notice file found in the pinned profile repository. No redistribution grant inferred from bundling or from the parent project. Keep these out of Git and resolve rights independently of [stock](../../docs/orca-license-review.md). |
 
-Before reconsidering: pin an isolated Snapmaker reference and its full
-toolchain, dependencies, patches and profiles, verify the settings export
-against that release, then compare the same plate's effective config,
+Before reconsidering: establish a same-source Snapmaker build with pinned
+toolchain, dependencies and patches, independently verify factory preset
+resolution and explain the diagnostic, then compare the same plate's effective config,
 paths, temperatures, extrusion, tools, warnings and estimates with a
 matching Snapmaker browser build. Test real transitions and limits
 separately. Require corresponding source including build scripts and
@@ -139,6 +206,28 @@ changes, complete notices, applicable relinking materials and a reviewed
 source offer. Nothing here authorizes publication, printing or enablement.
 
 ## Reproduce
+
+### Manufacturer only
+
+From the repository root, use Python 3.11+ with `lzma`, `curl` and
+Linux amd64 Docker with BuildKit (tested under translation on ARM64):
+
+```sh
+sh engines/snapmaker-orca/run.sh
+python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
+```
+
+The [runner](run.sh) downloads public inputs only. It checks source and
+profile archives against the existing pins, then builds a local test
+image. Each replay uses a fresh non-root container, read-only root,
+no network or host mounts, no capabilities, no new privileges, two CPUs,
+2 GiB memory, 128 PIDs, 64 MiB no-exec `/tmp`, 8 MiB per file, 25 s per
+CLI and 90 s overall per container. No app launcher or stock approval.
+Only the summary leaves each container. Both must match `native.json`.
+Success reproduces a **refusal**, not qualification. No browser, stock
+build, printer, account or service is required.
+
+### Original Flatpak input review and stock comparison
 
 From the root, use Python 3.11+ with `lzma`, Bun 1.4.4 and the existing
 [native ARM64 Docker and pinned Chromium setup](../../tools/ci/compare_orca_u1_candidate/results.md#reproduce).
@@ -169,6 +258,10 @@ python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
 [release]: https://github.com/Snapmaker/OrcaSlicer/releases/tag/v2.4.3
+[version]: https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/version.inc
+[decode]: https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Config.cpp#L123-L144
+[polygon]: https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/slic3r/GUI/PartPlate.cpp#L3104-L3168
+[triangles]: https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/slic3r/GUI/PartPlate.cpp#L748-L753
 [source]: https://github.com/Snapmaker/OrcaSlicer/tree/4e2cec3ab81a332c18b27d05e69ddbc63438189a
 [gitlink]: https://api.github.com/repos/Snapmaker/OrcaSlicer/contents/submodules/Profiles?ref=4e2cec3ab81a332c18b27d05e69ddbc63438189a
 [profiles]: https://github.com/Snapmaker/snapmaker-profiles/tree/655b5b7f1711d1aa64d5fd00e061ba76514b0e4c

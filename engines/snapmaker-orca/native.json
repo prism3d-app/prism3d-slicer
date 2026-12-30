@@ -1,0 +1,206 @@
+{
+  "catalog": "02.03.09.00",
+  "configuration": {
+    "differentKeys": 56,
+    "export": {
+      "curr_bed_type": "Textured PEI Plate",
+      "enable_prime_tower": "1",
+      "extruder_offset": [
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x0"
+      ],
+      "filament_colour": [
+        "#F2754E"
+      ],
+      "filament_ids": [
+        ""
+      ],
+      "filament_settings_id": [
+        "Generic PLA @U1 0.4 nozzle"
+      ],
+      "flush_multiplier": "0.3",
+      "gcode_flavor": "klipper",
+      "initial_layer_print_height": "0.25",
+      "layer_height": "0.2",
+      "nozzle_diameter": [
+        "0.4",
+        "0.4",
+        "0.4",
+        "0.4"
+      ],
+      "nozzle_temperature": [
+        "220"
+      ],
+      "nozzle_temperature_initial_layer": [
+        "220"
+      ],
+      "print_settings_id": "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+      "printable_area": [
+        "0.5x1",
+        "270.5x1",
+        "270.5x271",
+        "0.5x271"
+      ],
+      "printable_height": "270.05",
+      "printer_settings_id": "Snapmaker U1 (0.4 nozzle)",
+      "textured_plate_temp": [
+        "65"
+      ],
+      "textured_plate_temp_initial_layer": [
+        "65"
+      ],
+      "version": "2.4.3"
+    },
+    "flatKeys": 607,
+    "flatSha256": "d7c5712b7bc457abe0ba4107fe78f61ea3e60b981638cc2864d24ef59647755c",
+    "leafKeys": 606,
+    "leafSha256": "2a687c7c89eccff53f7561a74e1beec266b15a12acde6ad143ca22b9de4d9820",
+    "leafVsFlat": {
+      "default_acceleration": [
+        [
+          "500"
+        ],
+        [
+          "10000"
+        ]
+      ],
+      "enable_prime_tower": [
+        "0",
+        "1"
+      ],
+      "gcode_flavor": [
+        "marlin",
+        "klipper"
+      ],
+      "single_extruder_multi_material": [
+        "1",
+        "0"
+      ],
+      "sparse_infill_pattern": [
+        "crosshatch",
+        "grid"
+      ]
+    }
+  },
+  "decision": "no-go",
+  "diagnostics": [
+    "[trace]   Initializing StaticPrintConfigs",
+    "[warning] cli mode, Current Snapmaker_Orca Version 01.10.01.50",
+    "[warning] no filament colors found in projects",
+    "[error]   calc_exclude_triangles:Unable to create exclude triangles"
+  ],
+  "distribution": "snapmaker-orca",
+  "exportDynamicRequests": [],
+  "gcode": {
+    "autoFeed": [
+      "0",
+      "1",
+      "2",
+      "3"
+    ],
+    "bytes": 70336,
+    "effective": {
+      "bed_exclude_area": "0x0",
+      "bed_shape": "0.5x1,270.5x1,270.5x271,0.5x271",
+      "curr_bed_type": "Textured PEI Plate",
+      "enable_prime_tower": "0",
+      "extruder_offset": "0x0,0x0,0x0,0x0",
+      "first_layer_bed_temperature": "65",
+      "first_layer_temperature": "220",
+      "gcode_flavor": "klipper",
+      "initial_layer_print_height": "0.25",
+      "layer_height": "0.2",
+      "nozzle_diameter": "0.4,0.4,0.4,0.4",
+      "printer_model": "Snapmaker U1",
+      "use_relative_e_distances": "1"
+    },
+    "effectiveSha256": "297ea1a5042e98f61d4b2dbeed00fb19a033b824cb07e880ea599fdfcadebbae",
+    "estimates": {
+      "estimated first layer printing time (normal mode)": "18s",
+      "estimated printing time (normal mode)": "2m 3s",
+      "filament cost": "0.01",
+      "filament used [cm3]": "0.22",
+      "filament used [g]": "0.27",
+      "filament used [mm]": "91.87",
+      "total filament cost": "0.01",
+      "total filament used [g]": "0.27",
+      "total layers count": "15"
+    },
+    "executableSha256": "ff5c407288283cca4da060c2dec69056808c9c768840eae61014cd2b40848725",
+    "generator": "Snapmaker Orca 2.4.3",
+    "header": {
+      "filament_density": "1.24",
+      "filament_diameter": "1.75",
+      "max_z_height": "3.05",
+      "total layer number": "15"
+    },
+    "heat": [
+      "M140 S65",
+      "M104 T0 S140",
+      "M104 S0 T0 A0",
+      "M104 S0 T1 A0",
+      "M104 S0 T2 A0",
+      "M104 S0 T3 A0",
+      "M104 T0 S220",
+      "M109 T0 S220",
+      "M104 T0 S160",
+      "M109 T0 S160",
+      "M109 T0 S130",
+      "M109 S160",
+      "M104 T0 S130",
+      "M109 T0 S130",
+      "M190 S65",
+      "M109 S220",
+      "M140 S65 ; set bed temperature"
+    ],
+    "layerZ": [
+      "0.25",
+      "0.45",
+      "0.65",
+      "0.85",
+      "1.05",
+      "1.25",
+      "1.45",
+      "1.65",
+      "1.85",
+      "2.05",
+      "2.25",
+      "2.45",
+      "2.65",
+      "2.85",
+      "3.05"
+    ],
+    "motion": {
+      "arcs": 14,
+      "depositBounds": {
+        "X": [
+          33.21,
+          42.79
+        ],
+        "Y": [
+          27.21,
+          34.79
+        ]
+      },
+      "layerG1": 1009,
+      "travelG1": 229,
+      "wipes": 30,
+      "xyDeposits": 440
+    },
+    "normalizedSha256": "28a760716af43901239849a5c76b8a44046ebc3abe47de512d47b10c49a8ff7f",
+    "tools": [
+      "T0",
+      "T0",
+      "T0"
+    ]
+  },
+  "plateSha256": "6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3",
+  "plateWarning": "",
+  "sliceDynamicRequests": [
+    "libiomp5.so",
+    "libirml.so.1",
+    "libtbbmalloc.so.2"
+  ]
+}
