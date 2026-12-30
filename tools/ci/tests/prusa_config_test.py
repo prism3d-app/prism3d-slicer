@@ -23,9 +23,9 @@ def text(value):
     return words(len(data)) + data
 
 
-def settings(selection, binary):
+def settings(selection, binary, *, keys=9):
     model, printer, process, filament = selection
-    return {
+    options = {
         "printer_model": words(3, 0, 0) + text(model),
         "printer_settings_id": words(3, 0, 0) + text(printer),
         "print_settings_id": words(3, 0, 0) + text(process),
@@ -36,20 +36,20 @@ def settings(selection, binary):
         "start_gcode": words(3, 0, 0) + text("PRIVATE\n::error::\0"),
         "overrides": words(0x4005, 1, 2, 1, 0) + struct.pack("<dI", 1.25, 1),
     }
+    for i in range(keys - len(options)):
+        options[f"synthetic_{i}"] = words(2, 0, 0, i)
+    return options
 
 
 def encode(options):
     return words(len(options)) + b"".join(text(k) + options[k] for k in sorted(options))
 
 
-def stream(change=None, *, fill=False):
+def stream(change=None, *, keys=9):
     data = text("prusa-config-v1") + words(6)
     for row in STOCK:
         for binary in (0, 1):
-            options = settings(row, binary)
-            if fill:
-                for i in range(374 - len(options)):
-                    options[f"synthetic_{i}"] = words(2, 0, 0, i)
+            options = settings(row, binary, keys=keys)
             if change and row == STOCK[0] and binary:
                 change(options)
             data += b"".join(map(text, row)) + words(binary) + encode(options)
@@ -172,7 +172,7 @@ class PrusaSnapshot(unittest.TestCase):
         self.report = io.StringIO()
         self.enterContext(redirect_stdout(self.report))
         self.bundle = synthetic_catalog()
-        data = stream(fill=True)
+        data = stream(keys=374)
         self.results = compare(data, data)
         # Independent test-only references. Never regenerate the real measurements.
         rows = {}
