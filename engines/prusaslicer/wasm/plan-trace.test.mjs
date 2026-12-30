@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { comparePlans, probeDifferences, probes } from "./plan-trace.mjs";
+import { verifySingleton } from "./singleton.mjs";
 
 // Synthetic plans, not replacements for the frozen engine results.
 const wall = [[1, 2], [3, 4]];
@@ -133,4 +134,67 @@ test("probe comparisons include all layers and never forgive a residual unit or 
   assert.deepEqual(probeDifferences(comparison, changed, 1), { vsNative: [2, 14], vsBrowser: [2] });
   assert.deepEqual(probeDifferences(comparison, plan(drift), 0), { vsNative: [14], vsBrowser: [] });
   assert.deepEqual(comparison.differences.map(d => d.layer), [14]);
+});
+
+function singletonFixture() {
+  const controls = ["box", "roof", "hollow", "islands"].map((name, i) => ({
+    name, xyz: Buffer.of(i), reference: plan(), actual: i ? plan({ 1: { paths: [[...line].reverse()] } }) : plan(),
+  }));
+  const reports = [];
+  const log = (message, data) => {
+    if (message === "singleton plan") reports.push(JSON.parse(data));
+  };
+  return { controls, reports, log };
+}
+
+test("singleton compares two fresh plans and a conformance worker to native, not the rejected controls", async () => {
+  const { controls, reports, log } = singletonFixture();
+  const operations = [];
+  await verifySingleton(controls, async (op, input, limit) => {
+    const { xyz, reference } = controls[input[0]];
+    assert.equal(input, xyz);
+    assert.equal(limit, op === "plan" ? undefined : reference.length);
+    operations.push(op);
+    return Buffer.from(reference);
+  }, log);
+  assert.deepEqual(operations, [...Array(8).fill("plan"), ...Array(4).fill("plan_conformance")]);
+  assert.equal(reports.length, 12);
+  assert.ok(reports.every(r => r.exact && !r.differences.length));
+  assert.equal(reports.filter(r => r.matchesInitial === true).length, 8);
+  assert.notDeepEqual(controls[1].actual, controls[1].reference);
+});
+
+test("singleton retains all four reports before rejecting stable drift and changed retries", async () => {
+  const { controls, reports, log } = singletonFixture();
+  const changed = plan({
+    1: { walls: [[[1, 2], [3, 5]]] }, 3: { volume: 8 },
+    14: { paths: [line, line] }, 15: { paths: [[...line].reverse()] },
+  });
+  let hollow = 0;
+  const run = async (op, input) => {
+    if (input[0] === 1) return changed;
+    if (input[0] === 2 && ++hollow === 2) return plan().subarray(0, -1);
+    if (input[0] === 3 && op === "plan_conformance") return controls[3].actual;
+    return plan();
+  };
+  await assert.rejects(verifySingleton(controls, run, log), /roof initial.*hollow repeat.*islands conformance/);
+  assert.equal(reports.length, 12);
+  assert.deepEqual(reports[2].differences.map(d => d.layer), [1, 3, 14, 15]);
+  assert.equal(reports[3].matchesInitial, true);
+  assert.equal(reports[3].exact, false);
+  assert.equal(reports[5].differences.malformed, true);
+  assert.equal(reports.at(-1).matchesInitial, false);
+});
+
+test("a matching repeat cannot excuse the first run, and a worker refusal is not plan data", async () => {
+  const { controls, reports, log } = singletonFixture();
+  let first = true;
+  await assert.rejects(verifySingleton(controls, async () => {
+    if (!first) return plan();
+    first = false;
+    return Buffer.concat([plan(), Buffer.of(0)]);
+  }, log), /box initial, box repeat, box conformance/);
+  assert.equal(reports[1].exact, true);
+  assert.equal(reports[1].matchesInitial, false);
+  await assert.rejects(verifySingleton(controls, async () => "digest", log), /box initial: digest/);
 });

@@ -181,19 +181,23 @@ async function tracePlan(page, name, xyz, comparison) {
   }
 }
 
+async function checkPlanRefusals(page, expectedPin, wrongPin) {
+  const box = await fixture("box.xyz");
+  assert.equal(await attempt(page, "plan", box, capacity, wrongPin), "digest");
+  assert.equal(await attempt(page, "plan", box.subarray(36), capacity, expectedPin), "refused");
+  const outside = Buffer.from(box);
+  for (let i = 0; i < outside.length; i += 12)
+    outside.writeFloatLE(160 + outside.readFloatLE(i), i);
+  assert.equal(await attempt(page, "plan", outside, capacity, expectedPin), "refused"); // X203 on a 200 mm bed
+}
+
 async function planning(page) {
   for (const target of ["native", "wasm"]) {
     const choices = await readFile(`${target}-choice.txt`, "utf8");
     for (const choice of choices.trim().split("\n"))
       console.log(`${target}: isolated monotonic first choice ${choice}`);
   }
-  const box = await fixture("box.xyz");
-  assert.equal(await attempt(page, "plan", box, capacity, pin), "digest");
-  assert.equal(await attempt(page, "plan", box.subarray(36)), "refused");
-  const outside = Buffer.from(box);
-  for (let i = 0; i < outside.length; i += 12)
-    outside.writeFloatLE(160 + outside.readFloatLE(i), i);
-  assert.equal(await attempt(page, "plan", outside), "refused"); // extends to X203 on a 200 mm bed
+  await checkPlanRefusals(page, planPin, pin);
   const controls = [];
   for (const [name, expected] of Object.entries(plans)) {
     const xyz = await fixture(`${name}.xyz`);
@@ -220,18 +224,21 @@ async function planning(page) {
   return controls;
 }
 
-async function observe(page, controls, kind) {
+async function routePlanner(page, kind, lockName) {
   const file = `plan-${kind}.wasm`;
-  const lock = await readFile(`${kind}.sha256`, "utf8");
+  const lock = await readFile(lockName, "utf8");
   const matches = lock.trim().split("\n").filter(line => line.endsWith(`  ${file}`));
   assert.equal(matches.length, 1);
-  const observerPin = matches[0].split(" ")[0];
-  assert.match(observerPin, /^[0-9a-f]{64}$/);
-  assert.notEqual(observerPin, planPin);
-  // Only after the entire compiler suite. Keep the original disposable
-  // worker, zero-import, pin, size and timeout checks for these four calls.
+  const digest = matches[0].split(" ")[0];
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  assert.notEqual(digest, planPin);
   await page.route(`${origin}/plan.wasm`, route => route.request().method() === "GET"
     ? route.fulfill({ path: file }) : route.fallback());
+  return digest;
+}
+
+async function observe(page, controls, kind) {
+  const observerPin = await routePlanner(page, kind, `${kind}.sha256`);
   const captures = [];
   for (const control of controls) {
     const native = await fixture(`${control.name}.${kind}`);
@@ -256,6 +263,16 @@ async function observeSurfaces(page, controls) {
   const reports = pattern.captures.flatMap((capture, i) => comparePatterns(inputs[i], surface.captures[i], capture));
   console.log(`Verified complete surface suffixes, pattern ${pattern.observerPin}`);
   for (const report of reports) console.log(`fill outputs ${JSON.stringify(report)}`);
+  if (process.env.PRUSA_SINGLETON === "1") await singleton(page, controls);
+}
+
+async function singleton(page, controls) {
+  const { verifySingleton } = await import("./singleton.mjs");
+  const candidatePin = await routePlanner(page, "singleton", "plan-singleton.sha256");
+  console.log(`Singleton candidate ${candidatePin}, compiler control ${planPin}`);
+  await checkPlanRefusals(page, candidatePin, planPin);
+  await verifySingleton(controls, (op, input, limit = capacity) =>
+    attempt(page, op, input, limit, candidatePin));
 }
 
 function commands(text) {

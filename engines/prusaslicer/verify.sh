@@ -19,11 +19,19 @@ case "$#:${1-}" in
     1:--surface-build) target=surface-digest ;;
     1:--pattern-build) target=pattern-digest ;;
     1:--singleton-build) target=singleton-digest ;;
-    1:--surface|1:--pattern)
+    1:--surface|1:--pattern|1:--singleton)
         variant=${1#--}
-        target="$variant-fixtures"
         browser="browser-$variant"
-        if [ "$variant" = pattern ] && [ ! -s "$dir/wasm/pattern.sha256" ]; then
+        target="$variant-fixtures"
+        if [ "$variant" = singleton ]; then
+            # Same native controls and observers; only the browser adds a run.
+            target='pattern-fixtures'
+            if [ ! -s "$dir/wasm/plan-singleton.sha256" ]; then
+                echo 'Missing reviewed plan-singleton.sha256; --singleton-build only proposes a digest.' >&2
+                exit 1
+            fi
+        fi
+        if [ "$target" = pattern-fixtures ] && [ ! -s "$dir/wasm/pattern.sha256" ]; then
             echo 'Missing reviewed pattern.sha256; --pattern-build only proposes digests.' >&2
             exit 1
         fi
@@ -41,7 +49,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -65,7 +73,7 @@ if [ "$target" != native ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build)
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton)
             set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac

@@ -361,6 +361,13 @@ COPY wasm/pattern.sha256 wasm/pattern-trace.mjs ./
 RUN --network=none grep -Ex '[0-9a-f]{64}  plan-pattern\.wasm' pattern.sha256 | sha256sum -c -
 ENV PRUSA_PATTERN=1
 
+# Keep plan.wasm and plan.sha256 bound to the original compiler control.
+FROM browser-pattern AS browser-singleton
+COPY --from=singleton /cross/plan-singleton.wasm .
+COPY wasm/plan-singleton.sha256 wasm/singleton.mjs ./
+RUN --network=none sha256sum -c plan-singleton.sha256
+ENV PRUSA_SINGLETON=1
+
 FROM browser-base AS browser-optimized
 COPY --from=optimized /cross/plan-optimized.wasm .
 COPY wasm/plan-optimized.sha256 .

@@ -654,9 +654,43 @@ It does not assume that larger queues sample identically across libraries.
 Use the same fixed memory and link flags. Check zero imports, unchanged
 export names and kinds and distinct bytes without instantiation. Compare
 the proposed `plan-singleton.wasm` digest on two fresh ARM64 runners at
-the same commit before considering a lock. No execution or parity claim.
-A later replay must retain all five baseline refusals and observer checks,
-then compare the new complete plans against native under the same deadlines.
+the same commit before considering a lock. The build does not execute it.
+
+### Singleton candidate replay
+
+```sh
+sh engines/prusaslicer/verify.sh --singleton
+```
+
+The [candidate lock](wasm/plan-singleton.sha256) matches both ARM64
+builds at `200693b5eb9bd53dd1110237d9e4fa5644ddf099`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52814732396/job/163485143682),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52814751721/job/163485209400)).
+Both verified the compiler module and the two source hashes, then
+produced the same 5,945,786-byte uninstrumented candidate.
+
+`prusa-singleton` runs the complete `prusa-pattern` suite first. The
+original compiler must still reproduce the box, five pinned fill refusals,
+both sensitivity probes and conformance. Both observer pairs must pass
+their suffix checks. Only then switch the offline route to the candidate
+and repeat the bad digest, open mesh and outside-bed refusals.
+
+The [candidate check](wasm/singleton.mjs) sends only the original mesh
+to two fresh planning workers per fixture, then to a separate seven-pass
+conformance worker at the first result's exact output limit. All three
+results must equal the **complete native plan byte for byte**. The repeat
+and conformance result must also match the initial candidate. Keep the
+same zero imports, 16 MiB memory, 128 KiB cap, five-second worker deadline
+and 120-second harness guard.
+
+Read `singleton plan` for each initial, repeat and conformance result.
+`exact` compares to native and `matchesInitial` checks repeatability
+(`null` for the first run). On drift, report the first changed field on
+each affected layer, including walls, volume and ordered XY, or the first
+byte offset for a malformed plan. Layers are one-based; field indices and
+offsets are zero-based. Report all four meshes before rejecting drift.
+Timeouts, traps and refusals still fail immediately. No grid tolerance
+or claim about other queues, presets, exported moves or qualification.
 
 ### Next blockers
 
