@@ -3,7 +3,7 @@
 set -eu
 cmake -GNinja -S /core -B build >&2
 cmake --build build -j1 >&2
-echo 'c914eb5d67955a4e64ad322aec66f7ef6ecd9c71994b0f58e21e9324c59ec019  build/factory' | sha256sum -c - >&2
+echo 'e2b8fa46c90b7c620ada5034da15a35ca94201ad0ba52baa6fac970c4fee1173  build/factory' | sha256sum -c - >&2
 /lib/ld-linux-aarch64.so.1 --list build/factory > loader
 awk '/ => / {print $3} /ld-linux/ {print $1}' loader | sort | xargs sha256sum > libraries
 echo '6f015913777c99f2644875ee55ca3d5c060971d4b581ef4fce07297e19a3d8ef  libraries' | sha256sum -c - >&2
