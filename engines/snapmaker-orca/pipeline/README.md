@@ -98,7 +98,7 @@ intersections. No ring rotation, sorting or tolerance.
 
 Both match all 15 rings in Chromium 161.0.8219.4. Bad digest,
 truncation and out-of-range vertex index fail before the valid retries;
-five disposable workers close. The [203,633-byte module](../wasm/mesh.sha256)
+five disposable workers close. The [203,517-byte module](../wasm/mesh.sha256)
 has fixed 16 MiB memory, 1 MiB stack and a fixture-only bounded
 [input/output buffer](../wasm/mesh.cpp). The host supplies an empty
 environment and bounded stderr, checks the `slice_mesh` debug message

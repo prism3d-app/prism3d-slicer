@@ -23,6 +23,9 @@ void apply_filament(DynamicPrintConfig &project, DynamicPrintConfig &filament,
     project.option<ConfigOptionStrings>("filament_settings_id", true)->values = {name};
     project.option<ConfigOptionStrings>("filament_ids", true)->values = {id};
     filament.erase("filament_settings_id");
+    const std::set<std::string> metadata = {
+        "compatible_prints", "compatible_printers", "model_id", "dev_model_name"
+    };
     for (const auto &key : filament.keys()) {
         const auto *source = filament.option(key);
         if (source->is_scalar()) {
@@ -35,8 +38,7 @@ void apply_filament(DynamicPrintConfig &project, DynamicPrintConfig &filament,
                 group->values.resize(filament_count);
                 group->set_at(source, 0, 0);
             }
-        } else if (key != "compatible_prints" && key != "compatible_printers" &&
-                   key != "model_id" && key != "dev_model_name") {
+        } else if (!metadata.count(key)) {
             auto *dest = dynamic_cast<ConfigOptionVectorBase *>(project.option(key, true));
             if (!dest)
                 throw std::runtime_error("invalid filament key " + key);

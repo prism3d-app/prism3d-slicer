@@ -2,6 +2,13 @@
 // Only a bounded diagnostic stream may write to stderr.
 const deny = () => { throw Error("unexpected WASI call"); };
 
+function checkImports(module, wasi) {
+  for (const { module: namespace, name, kind } of WebAssembly.Module.imports(module)) {
+    if (namespace !== "wasi_snapshot_preview1" || !Object.hasOwn(wasi, name) || kind !== "function")
+      deny();
+  }
+}
+
 self.onmessage = async ({ data: { input, pin } }) => {
   try {
     const bytes = await (await fetch("/mesh.wasm")).arrayBuffer();
@@ -19,10 +26,7 @@ self.onmessage = async ({ data: { input, pin } }) => {
       environ_get() { return 0; }, // zero entries, no bytes to copy
       fd_write: write,
     };
-    for (const { module: namespace, name, kind } of WebAssembly.Module.imports(module)) {
-      if (namespace !== "wasi_snapshot_preview1" || !Object.hasOwn(wasi, name) || kind !== "function")
-        deny();
-    }
+    checkImports(module, wasi);
     let diagnostic = "", diagnosticBytes = 0;
     const { exports: api } = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
     function write(fd, iov, count, written) {

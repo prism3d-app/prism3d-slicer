@@ -65,7 +65,7 @@ for kind, data in presets.items():
     (
         cd project
         sed '2,4c\[warning] no filament colors found in projects' ../expected > expected
-        probe /bin/project ee28ca9fe01426312b7a1de796cc918e6c8025bd4f937f915fb9927ff1ff9aa2
+        probe /bin/project fb00d1b5700ef73807d07ccee5bbe9dfb6606ad6e973370c1b7af13da73321bc
         mv /tmp/original.gcode /tmp/moved.gcode .
     )
     mv control/*.gcode .
