@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { comparePlans, probeDifferences, probes } from "./plan-trace.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const fixture = name => readFile(`/tmp/data/${name}`);
@@ -183,46 +184,15 @@ const plans = {
   },
 };
 
-// 15 layers: Z in micrometres, then perimeters and fills. Each collection
-// contains its rounded volume (nL) and counted polylines in plate coordinates.
-function readPlan(bytes) {
-  let offset = 0;
-  const word = () => {
-    const value = bytes.readInt32LE(offset);
-    offset += 4;
-    return value;
-  };
-  function collection() {
-    const volume = word(), count = word(), start = offset;
-    assert.ok(count >= 0 && volume >= 0 && (count === 0) === (volume === 0));
-    for (let i = 0; i < count; ++i) {
-      const points = word();
-      assert.ok(points >= 2);
-      offset += points * 8;
-      assert.ok(offset <= bytes.length);
-    }
-    return { volume, count, paths: bytes.subarray(start, offset) };
+async function tracePlan(page, name, xyz, comparison) {
+  for (const difference of comparison.differences)
+    console.log(`${name}: first fill difference ${JSON.stringify(difference)}`);
+  for (const probe of probes(xyz)) {
+    const result = await attempt(page, "plan", probe.input);
+    if (!Buffer.isBuffer(result)) assert.fail(`${name} ${probe.name}: ${result}`);
+    const changes = probeDifferences(comparison, result, probe.undoMm);
+    console.log(`${name}: ${probe.name} differing layers ${JSON.stringify(changes)}`);
   }
-  const layers = Array.from({ length: 15 }, (_, i) => {
-    assert.equal(word(), 200 * (i + 1));
-    const walls = collection(), fill = collection();
-    assert.ok(walls.count > 0);
-    return { walls, fill };
-  });
-  assert.equal(offset, bytes.length);
-  return layers;
-}
-
-function comparePlans(native, browser) {
-  const different = [];
-  for (const [i, layer] of browser.entries()) {
-    const reference = native[i];
-    assert.deepEqual(layer.walls, reference.walls);
-    assert.equal(layer.fill.volume, reference.fill.volume);
-    assert.equal(layer.fill.count, reference.fill.count);
-    if (!layer.fill.paths.equals(reference.fill.paths)) different.push(i + 1);
-  }
-  return different;
 }
 
 async function planning(page) {
@@ -240,12 +210,14 @@ async function planning(page) {
     const actual = await attempt(page, "plan", xyz);
     if (!Buffer.isBuffer(actual)) assert.fail(`${name} plan: ${actual}`);
     assert.equal(hash(actual), expected.browser ?? expected.native);
-    const different = comparePlans(readPlan(reference), readPlan(actual));
+    const comparison = comparePlans(reference, actual);
+    const different = comparison.differences.map(change => change.layer);
     assert.deepEqual(different, expected.different);
     const retry = await attempt(page, "plan_conformance", xyz, actual.length);
     assert.deepEqual(retry, actual);
     const status = different.length ? `BLOCKED: fill differs on layers ${different.join(", ")}` : "exact";
     console.log(`${name}: Print::process ${reference.length} native / ${actual.length} wasm bytes; ${status}`);
+    await tracePlan(page, name, xyz, comparison);
   }
 }
 
