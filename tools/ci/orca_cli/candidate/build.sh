@@ -7,14 +7,17 @@ trial=tools/ci/compare_orca_u1_candidate
 hatch=tools/ci/compare_orca_u1_crosshatch
 init=tools/ci/orca_cli/candidate
 wipe=tools/ci/orca_cli/wipe
+channel=tools/ci/orca_cli/channel
 test -f node_modules/playwright-core/package.json
 build() {
     cat engines/orca/Dockerfile "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
-        "$hatch/Dockerfile.append" "$init/Dockerfile.append" "$wipe/Dockerfile.append" |
+        "$hatch/Dockerfile.append" "$init/Dockerfile.append" "$wipe/Dockerfile.append" \
+        "$channel/Dockerfile.append" |
         docker buildx build --platform linux/arm64 --target "$1" -f - \
             --build-context probe="$probe" --build-context trial="$trial" \
             --build-context hatch="$hatch" --build-context init="$init" \
-            --build-context wipe="$wipe" --output "type=local,dest=$out" engines/orca
+            --build-context wipe="$wipe" --build-context channel="$channel" \
+            --output "type=local,dest=$out" engines/orca
 }
 build cli-evidence
 python3 -B engines/orca/native/verify.py "$out/native"
@@ -35,10 +38,16 @@ browser() {
         timeout 270 node /probe/browser.cjs --candidate
 }
 browser ties initialized > "$out/worker.json"
-if [ "${2-}" = --wipe ]; then
+if [ "${2-}" = --wipe ] || [ "${2-}" = --channel ]; then
     # Separate targets keep the incremental native and wasm compiles serial.
     build wipe-native
     build wipe-browser
     (cd "$out" && shasum -a 256 -c -) < "$wipe/worker.sha256"
     browser initialized fused > "$out/fused.json"
+fi
+if [ "${2-}" = --channel ]; then
+    build channel-matrix
+    build channel-browser
+    (cd "$out" && shasum -a 256 -c -) < "$channel/worker.sha256"
+    browser fused geometry > "$out/geometry.json"
 fi
