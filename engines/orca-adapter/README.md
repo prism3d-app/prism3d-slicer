@@ -92,6 +92,39 @@ No diagnostic `postMessage`, fixed writer, timing CRC or native changes.
 The lower ceiling applies only to WASM, not the browser or container.
 All other limits, warnings and normalized G-code pins stay the same.
 
+## Compact export storage proposal (build only)
+
+The [matched compact run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52748607415)
+ended its first export at 2,874,642,432 cgroup bytes and sampled
+3,173,416,960 during transfer, before Blob creation. The first pass
+(149,433,950 bytes) and postprocess file (149,460,362) account for
+298,894,312 of 299,156,067 charged scratch bytes. These are logical
+writes, **not** attribution of the peak. The pinned
+[Emscripten MEMFS](https://github.com/emscripten-core/emscripten/blob/d6c521a7f05449857c76bd99e396895583cf2083/src/lib/libmemfs.js)
+expands large files by 12.5%, copying the used prefix into a new array
+each time. Neither rename nor unlink explicitly releases backing storage.
+
+The [extent port](extent.ts) switches those two files to private resizable
+buffers at 1 MiB. Each can reserve up to the host scratch ceiling in
+virtual address space; only the charged end is requested on growth.
+The same guard charges cumulative growth before writes (including holes
+and `msync`) and truncation, with no refund. After successful native
+cleanup, reject still-open stores and resize the retired buffers to zero
+before the shared worker copies and hashes the actual WASM result.
+`releasedBytes` counts resized bytes, not pages returned to the OS.
+No changes to the bounded output writer, SDK, ABI or native controls.
+
+Run `sh engines/orca-adapter/extent-build.sh` with the compact build
+prerequisites. It checks all four compact pins before staging the new
+worker under `target/orca-extent`. Compare the four **proposed** digests
+from two fresh `orca-extent-build` runs on one revision. Only
+`test.worker.js` should differ from compact. No lock, execution or
+publication here. After explicit digest review, a separate capacity
+replay must retain the native and release checks, one-byte refusals,
+normal watchdog, retries and worker closure. Compare both export and
+transfer samples and the kernel peak against a fresh compact control.
+No measured browser savings or change to the **no-go** yet.
+
 ## Boundary
 
 1. [Build](build.sh) from the pinned [#19 inputs](../../docs/orca-wasm-smoke.md),

@@ -91,6 +91,7 @@ timings as native measurements.
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
 | `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
+| `orca-extent-build` | Verify the compact SDK control and print four proposed [export storage](../engines/orca-adapter/README.md#compact-export-storage-proposal-build-only) digests only; compare two fresh jobs at one SHA before review |
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
 | `orca-paths-build` | Build the [Arachne junction-view diagnostic](../qualification/resources/paths/README.md) from the checked compact history worker; print two proposed digests without executing the candidate |
 | `orca-paths` | Verify both locked workers, then [compare path times](../qualification/resources/paths/README.md#browser-experiment) on complete native-checked nine-knurl jobs with refusal and recovery controls |
