@@ -38,6 +38,15 @@ class Job:
     recipe_sha256: str
     clean_build: bool
 
+    def verify(self, cpu: str, reviewed: Candidate, recipe: str):
+        if self.architecture != cpu or self.native_linux is not True:
+            raise ValueError(f"{cpu}: wrong or non-native host")
+        for value in (self.runner_id, self.job_id):
+            if not isinstance(value, str) or not value or value.strip() != value:
+                raise ValueError(f"{cpu}: missing runner or job identity")
+        if self.candidate != reviewed or self.recipe_sha256 != recipe:
+            raise ValueError(f"{cpu}: changed build identity")
+
 
 @dataclass(frozen=True)
 class Report:
@@ -64,31 +73,28 @@ def check_scope(reviewed: Candidate, required: dict[str, dict[str, gate.Case]]):
     }:
         raise ValueError("reused native reference")
     for key, case in arm.items():
-        other = amd[key]
-        # Only explicit host pins may differ, not subjects, settings, goldens or caps.
-        if replace(case, browser=other.browser, native=other.native) != other:
-            raise ValueError(f"different reviewed scope: {key}")
-        for pin in (case, other):
-            if pin.browser.artifact_sha256 != reviewed.wasm_sha256:
-                raise ValueError(f"unreviewed WASM: {key}")
+        check_pair(reviewed, key, case, amd[key])
+
+
+def check_pair(reviewed: Candidate, key: str, arm: gate.Case, amd: gate.Case):
+    # Only explicit host pins may differ, not subjects, settings, goldens or caps.
+    if replace(arm, browser=amd.browser, native=amd.native) != amd:
+        raise ValueError(f"different reviewed scope: {key}")
+    for pin in (arm, amd):
+        if pin.browser.artifact_sha256 != reviewed.wasm_sha256:
+            raise ValueError(f"unreviewed WASM: {key}")
 
 
 def check_jobs(reviewed: Candidate, recipe: str, report: Report):
     cpu = report.job.architecture
-    for job in (*report.builds, report.job):
-        if job.architecture != cpu or job.native_linux is not True:
-            raise ValueError(f"{cpu}: wrong or non-native host")
-        for value in (job.runner_id, job.job_id):
-            if not isinstance(value, str) or not value or value.strip() != value:
-                raise ValueError(f"{cpu}: missing runner or job identity")
-        if job.candidate != reviewed or job.recipe_sha256 != recipe:
-            raise ValueError(f"{cpu}: changed build identity")
+    report.job.verify(cpu, reviewed, recipe)
     if len(report.builds) != 2 or not all(j.clean_build is True for j in report.builds):
         raise ValueError(f"{cpu}: need two clean builds")
     first, second = report.builds
     if first.runner_id == second.runner_id or first.job_id == second.job_id:
         raise ValueError(f"{cpu}: repeated build runner or job")
     for build in report.builds:
+        build.verify(cpu, reviewed, recipe)
         if build.job_id == report.job.job_id and build != report.job:
             raise ValueError(f"{cpu}: conflicting observations for one job")
 
