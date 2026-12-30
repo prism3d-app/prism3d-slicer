@@ -33,7 +33,7 @@ bun run test:browser
 
 For engine authors, the [Slic3r adapter SDK](families/slic3r/README.md)
 provides a C++17 lifecycle, host worker glue and conformance tests. Run
-`sh tools/ci/verify-slic3r.sh` with native ARM64 Docker after the frozen
+`sh tools/ci/verify-slic3r.sh` with native Linux AMD64 or ARM64 Docker after the frozen
 Bun install to exercise the default, integer-coordinate and deliberately
 faulty test ports. No engine package is installed.
 

@@ -74,7 +74,7 @@ Never load package JavaScript. Nothing here widens `serial-v1` or `slice-v1`.
 ## Run conformance
 
 From the repository root, use Bun 1.4.4, Python 3.11+, a C++17 compiler
-and native Linux ARM64 Docker with BuildKit:
+and native Linux AMD64 or ARM64 Docker with BuildKit:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -90,8 +90,11 @@ check. See [the native suite](tests/conformance.cpp). Test the port's own
 capabilities, profile collisions, transfer layout and format through the
 same client as [the browser suite](tests/browser.mjs).
 
-The [fixture recipe](tests/Dockerfile) uses the [#19 toolchain](../../docs/orca-source-offer.md)
-and builds a separate module per port without networked build steps.
+The [fixture recipe](tests/Dockerfile) builds a separate module per port
+without networked build steps. The Emscripten 6.0.10 index selects the
+original [#19 ARM64 compiler](../../docs/orca-source-offer.md) or its
+AMD64 sibling. Both native builds must produce the same reviewed wasm32
+bytes for each port. Do not repin per CPU to make a mismatch pass.
 The host checks [artifact pins](tests/artifacts.json) and permits only
 `fixture.progress`. Chromium runs offline. The two synthetic U1 ports
 share preset names but inherit different spacing. The output is three

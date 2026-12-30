@@ -23,6 +23,20 @@ The [workflow](../.github/workflows/ci.yml) starts SDK/unit/browser checks,
 Slic3r conformance, Semgrep and proof selection independently. Attribution
 runs on PRs. Only the frozen Orca build waits for selection.
 
+- Both `sdk` and `adapter` require native Linux AMD64 (`ubuntu-24.04`)
+  and ARM64 (`ubuntu-24.04-arm`). Each job checks the expected runner
+  and Docker daemon [architecture](../tools/ci/native-platform.sh).
+  The two matrices finish independently on failure. `CI passed` requires
+  success from both matrices, not just a successful cell.
+- Each adapter job builds and runs the native C++ controls, then checks
+  the same three [WASM pins](../families/slic3r/tests/artifacts.json)
+  in native offline Chromium. The Emscripten 6.0.10 index in the
+  [fixture Dockerfile](../families/slic3r/tests/Dockerfile) resolves to
+  `ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd`
+  on ARM64 and `d4d9b9a07e28f8795ebca83b4b3bf98febb65f956e1364ac32483eea3d99bd8f`
+  on AMD64. This checks the SDK and synthetic ports, not a manufacturer
+  build or a release qualification. The historical frozen Orca proof
+  remains ARM64-only.
 - Every push to `main` gets the full proof. New PR runs supersede older runs
   of the same PR, not other pushes.
 - On PRs, [the selector](../tools/ci/orca_gate.py) compares the unique merge
@@ -41,7 +55,8 @@ runs on PRs. Only the frozen Orca build waits for selection.
   required PR checks.
 
 Parallel jobs repeat checkout and Bun setup, and the selector fetches history.
-Full runs need two native ARM64 runners to overlap both Docker jobs. Runner
+Full runs can use three ARM64 and two AMD64 runners for the SDK,
+conformance and frozen proof alone. Runner
 availability, setup and the final gate affect elapsed time. The proof keeps
 its shared Docker stages on one runner; no build outputs are uploaded or
 cached across runs. Compare hosted runs with and without the proof separately,
@@ -55,16 +70,18 @@ Docker. Use actionlint to check the Actions syntax and expressions:
 
 ```sh
 python3 -B -m unittest tools.ci.tests.orca_gate_test
+bun test tools/ci/tests/native-platform.test.js
 actionlint .github/workflows/ci.yml
 ```
 
 For the full suite use the [local checks](../README.md#what-works-here),
 including the frozen Bun 1.4.4 install. SDK browser tests require Node and
 Playwright Chromium; the Python suite also compiles C++17 fixtures. Run
-ShellCheck on the three scripts listed in the workflow. Both Docker jobs
-need native Linux ARM64 with BuildKit/buildx and access to pinned upstream
-inputs. `verify-slic3r.sh` uses the frozen Bun install and its own pinned
-Playwright container. `verify-orca.sh` needs `shasum`, not Bun or Chromium;
+ShellCheck on the scripts listed in the workflow. The Docker jobs need
+BuildKit/buildx and access to pinned upstream inputs. `verify-slic3r.sh`
+uses the frozen Bun install and its own pinned Playwright container.
+It detects the local architecture; pass `arm64` or `amd64` to require
+a specific native host. `verify-orca.sh` needs ARM64 and `shasum`, not Bun or Chromium;
 it checks the offline Node slice and both browser builds, not qualification.
 
 ## On-demand engine replays
