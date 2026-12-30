@@ -7,7 +7,7 @@ case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
     --wasm|--walls-build|--fill-build|--scan-build|--draw-build|--singleton-build) module=project ;;
-    --walls|--fill|--scan|--draw)
+    --walls|--fill|--scan|--draw|--singleton)
         module=project
         python3 -I -c '
 import re, sys
@@ -17,15 +17,17 @@ def require(lock, pair, label):
     if not lock.is_file() or not re.fullmatch(pair, lock.read_bytes()):
         sys.exit(f"reviewed Snapmaker {label} digests required")
 require(root / "walls/walls.sha256", rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", "wall")
-if sys.argv[2] in ("--fill", "--scan", "--draw"):
+if sys.argv[2] in ("--fill", "--scan", "--draw", "--singleton"):
     require(root / "fill/fill.sha256", rb"[0-9a-f]{64}  fill-observer\n[0-9a-f]{64}  fill\.wasm\n", "fill")
-if sys.argv[2] in ("--scan", "--draw"):
+if sys.argv[2] in ("--scan", "--draw", "--singleton"):
     require(root / "scan/scan.sha256", rb"[0-9a-f]{64}  scan-observer\n[0-9a-f]{64}  scan\.wasm\n", "scan")
-if sys.argv[2] == "--draw":
+if sys.argv[2] in ("--draw", "--singleton"):
     require(root / "draw/draw.sha256", rb"[0-9a-f]{64}  draw-observer\n[0-9a-f]{64}  draw\.wasm\n", "draw")
+if sys.argv[2] == "--singleton":
+    require(root / "singleton/singleton.sha256", rb"[0-9a-f]{64}  singleton\.wasm\n", "singleton")
 ' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build|--draw|--singleton-build]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build|--draw|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -64,7 +66,7 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build|--draw|--singleton-build)
+    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build|--draw|--singleton-build|--singleton)
         browser_target=browser
         cp "$recipe" "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
@@ -78,6 +80,7 @@ case "${1:-}" in
             probe_mode=${mode#--}
             target=$probe_mode
             if test "$target" = walls; then target=wall; fi
+            if test "$target" = singleton; then probe_mode=scan; fi
             source_target=${target}_project
             browser_target=${target}_browser
         fi
@@ -157,7 +160,7 @@ if sys.argv[2] == "--draw":
     for name, plate in plates.items():
         plate["draw"] = {layer: project[f"{name}.draw-{layer}"] for layer in (0, 14)}
 print(json.dumps(job))
-' "$stage" "$1" < "$input" > "$stage/plates.json"
+' "$stage" "--$probe_mode" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
         --cap-drop ALL --security-opt no-new-privileges --user pwuser \
         --cpus 1 --memory 1g --memory-swap 1g --pids-limit 128 --ulimit core=0 \

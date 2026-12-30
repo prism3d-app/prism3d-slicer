@@ -1,0 +1,48 @@
+[
+  {
+    "name": "original", "layer": 0, "ordered": false, "gapEntities": 0,
+    "firstDifference": {"path": 0, "vertex": 0, "browser": [41098304, 27980246], "native": [42019759, 28901701], "deltaNm": [-921455, -921455]},
+    "attributesMatch": true,
+    "paths": {
+      "browser": 1, "native": 1, "counts": {"different": 1},
+      "first": {"i": 0, "kind": "different", "browser": [[41098304, 27980246], [33980246, 33098436]], "native": [[42019759, 28901701], [34901568, 34019758]]}
+    },
+    "swappedPathEnds": 0,
+    "spans": {
+      "browser": 40, "native": 40, "counts": {"different": 26, "reversed": 14},
+      "first": {"i": 0, "kind": "different", "browser": [[41098304, 27980246], [41818902, 28700844]], "native": [[42019759, 28901701], [41299160, 28181103]]}
+    },
+    "sharedUndirectedSpans": 18
+  },
+  {
+    "name": "original", "layer": 14, "ordered": true, "gapEntities": 0,
+    "firstDifference": null, "attributesMatch": true,
+    "paths": {"browser": 29, "native": 29, "counts": {"ordered": 29}, "first": null},
+    "swappedPathEnds": 0,
+    "spans": {"browser": 29, "native": 29, "counts": {"ordered": 29}, "first": null},
+    "sharedUndirectedSpans": 29
+  },
+  {
+    "name": "moved", "layer": 0, "ordered": false, "gapEntities": 0,
+    "firstDifference": {"path": 0, "vertex": 0, "browser": [71098304, 27980246], "native": [72019759, 28901701], "deltaNm": [-921455, -921455]},
+    "attributesMatch": true,
+    "paths": {
+      "browser": 1, "native": 1, "counts": {"different": 1},
+      "first": {"i": 0, "kind": "different", "browser": [[71098304, 27980246], [63980246, 33098436]], "native": [[72019759, 28901701], [64901568, 34019758]]}
+    },
+    "swappedPathEnds": 0,
+    "spans": {
+      "browser": 40, "native": 40, "counts": {"different": 26, "reversed": 14},
+      "first": {"i": 0, "kind": "different", "browser": [[71098304, 27980246], [71818902, 28700844]], "native": [[72019759, 28901701], [71299160, 28181103]]}
+    },
+    "sharedUndirectedSpans": 18
+  },
+  {
+    "name": "moved", "layer": 14, "ordered": true, "gapEntities": 0,
+    "firstDifference": null, "attributesMatch": true,
+    "paths": {"browser": 29, "native": 29, "counts": {"ordered": 29}, "first": null},
+    "swappedPathEnds": 0,
+    "spans": {"browser": 29, "native": 29, "counts": {"ordered": 29}, "first": null},
+    "sharedUndirectedSpans": 29
+  }
+]

@@ -72,7 +72,7 @@ function contours(api, mesh, plate) {
 
 async function execute(api, input, path) {
   if (path === "/draw.wasm") return trace(api, input);
-  if (path === "/scan.wasm") return scan(api, input);
+  if (path === "/scan.wasm" || path === "/singleton.wasm") return scan(api, input);
   const plate = Array.isArray(input) ? null : await preparePlate(input);
   const mesh = plate ? plate.input : input;
   if (mesh.length !== 75) return null;
@@ -80,9 +80,9 @@ async function execute(api, input, path) {
   return path === "/mesh.wasm" ? contours(api, mesh, plate) : planRegion(api, mesh, input);
 }
 
-self.onmessage = async ({ data: { input, pin } }) => {
+self.onmessage = async ({ data: { input, pin, singleton } }) => {
   try {
-    const path = modulePath(input);
+    const path = singleton ? "/singleton.wasm" : modulePath(input);
     const bytes = await (await fetch(path)).arrayBuffer();
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     if (hash.toHex() !== pin) return postMessage("digest");

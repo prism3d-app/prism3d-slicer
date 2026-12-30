@@ -120,6 +120,7 @@ timings as native measurements.
 | `snapmaker-draw-build` | Build the [Snapmaker monotonic direction probes](../engines/snapmaker-orca/draw/README.md) on top of the locked scan pair; print proposed hashes and sizes only |
 | `snapmaker-draw` | Trace the native and browser singleton-region decision and run the draw intervention; retain the failing ordered scan gate |
 | `snapmaker-singleton-build` | Build the [uninstrumented singleton candidate](../engines/snapmaker-orca/singleton/README.md) against the previous locks; report only a proposed WASM identity, no replay |
+| `snapmaker-singleton` | Reproduce the [original four-surface control](../engines/snapmaker-orca/singleton/README.md#locked-replay) and require the uninstrumented candidate to match native `Print` exactly on all four |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 | `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify the locked control, test synthetic backup guards and propose the isolated object and symbol digests; no AppImage or candidate execution |
 
