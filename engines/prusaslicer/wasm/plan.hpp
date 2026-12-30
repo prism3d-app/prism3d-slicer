@@ -16,6 +16,10 @@ class Plan : public Contours {
     Slic3r::Model model;
     Slic3r::Print print;
 
+#ifdef PRUSA_SURFACE_TRACE
+    friend class SurfacePlan;
+#endif
+
     bool attach()
     {
         using namespace Slic3r;
@@ -43,9 +47,6 @@ class Plan : public Contours {
         print.apply(model, config);
         if (print.empty() || !print.validate().empty() || check())
             return false;
-#ifdef PRUSA_SURFACE_TRACE
-        surface_trace::reset();
-#endif
         print.process();
         return !check();
     }
@@ -89,10 +90,6 @@ public:
     {
         const auto *object = print.objects().front();
         const auto shift = object->instances().front().shift;
-#ifdef PRUSA_SURFACE_TRACE
-        if (!surface_trace::emit(write, shift))
-            return false;
-#endif
         const auto word = [&](int32_t value) {
             return write(reinterpret_cast<const char *>(&value), sizeof(value));
         };
@@ -114,5 +111,26 @@ public:
         });
     }
 };
+
+#ifdef PRUSA_SURFACE_TRACE
+// Keep the normal serializer intact: the suffix must still reproduce
+// every byte from the separately pinned compiler plan.
+class SurfacePlan : public Plan {
+public:
+    template<class Check>
+    bool slice(Check check)
+    {
+        surface_trace::reset();
+        return Plan::slice(check);
+    }
+
+    template<class Write>
+    bool export_to(Write write)
+    {
+        const auto &shift = print.objects().front()->instances().front().shift;
+        return surface_trace::emit(write, shift) && Plan::export_to(write);
+    }
+};
+#endif
 
 } // namespace prism3d::prusa

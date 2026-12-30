@@ -44,8 +44,13 @@ int geometry(size_t size, size_t limit, bool conformance)
 int dispatch(Operation op, size_t size, size_t limit)
 {
 #ifdef PRUSA_PLANNER
+#ifdef PRUSA_SURFACE_TRACE
+    using Planner = prusa::SurfacePlan;
+#else
+    using Planner = prusa::Plan;
+#endif
     if (op == Operation::plan || op == Operation::plan_conformance)
-        return geometry<prusa::Plan>(size, limit, op == Operation::plan_conformance);
+        return geometry<Planner>(size, limit, op == Operation::plan_conformance);
 #else
     if (op == Operation::slice || op == Operation::conformance)
         return geometry<prusa::Contours>(size, limit, op == Operation::conformance);
