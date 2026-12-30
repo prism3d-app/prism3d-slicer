@@ -229,6 +229,7 @@ bun test engines/snapmaker-orca/wasm/plate.test.mjs
 sh engines/snapmaker-orca/run.sh --wasm     # includes --project and offline Chromium layer checks
 sh engines/snapmaker-orca/run.sh --walls-build # proposed digests only, not a replay
 sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall module locks
+sh engines/snapmaker-orca/run.sh --fill     # also compare both fill boundaries per layer
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
@@ -241,9 +242,10 @@ CLI and 90 s overall per container. No app launcher or stock approval.
 Only the summary leaves each release container. Both must match `native.json`.
 The optional [factory run](factory/README.md) repeats these controls
 before checking source-resolved inputs, output and a diagnostic variant.
-Success reproduces a **refusal**, not qualification. `--wasm` and the
-[lock-gated `--walls` replay](walls/README.md) require the frozen Bun
-install and run the pinned Chromium image.
+Success reproduces a **refusal**, not qualification. `--wasm`, the
+[lock-gated `--walls` replay](walls/README.md) and the [fill boundary
+comparison](fill/README.md) require the frozen Bun install and run the
+pinned Chromium image.
 No stock build, printer, account or service is required.
 
 ### Original Flatpak input review and stock comparison

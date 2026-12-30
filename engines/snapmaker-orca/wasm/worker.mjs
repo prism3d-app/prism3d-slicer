@@ -18,12 +18,28 @@ function plan(api, mesh, { first, step, widths }) {
   return Array.from(new Float64Array(api.memory.buffer, api.walls(), count));
 }
 
-async function execute(api, input, walls) {
+function modulePath(input) {
+  if (Object.hasOwn(input, "fill")) return "/fill.wasm";
+  return Object.hasOwn(input, "widths") ? "/walls.wasm" : "/mesh.wasm";
+}
+
+function planRegion(api, mesh, input) {
+  if (!Object.hasOwn(input, "fill")) return { paths: plan(api, mesh, input) };
+  const settings = input.fill;
+  const supported = ["0.42", "15%", "25%"];
+  if (!Array.isArray(settings) || settings.length !== supported.length ||
+      !supported.every((value, i) => settings[i] === value))
+    throw Error("unsupported fill settings");
+  const paths = plan(api, mesh, input);
+  return { paths, domains: Array.from(new Int32Array(api.memory.buffer, api.domains(), 15 * 16)) };
+}
+
+async function execute(api, input, path) {
   const plate = Array.isArray(input) ? null : await preparePlate(input);
   const mesh = plate ? plate.input : input;
   if (mesh.length !== 75) return null;
   new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
-  if (walls) return { paths: plan(api, mesh, input) };
+  if (path !== "/mesh.wasm") return planRegion(api, mesh, input);
   const n = api.slice(mesh.length);
   if (n < 0 || n > 375) throw Error("invalid contour count");
   const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
@@ -32,8 +48,8 @@ async function execute(api, input, walls) {
 
 self.onmessage = async ({ data: { input, pin } }) => {
   try {
-    const walls = Object.hasOwn(input, "widths");
-    const bytes = await (await fetch(walls ? "/walls.wasm" : "/mesh.wasm")).arrayBuffer();
+    const path = modulePath(input);
+    const bytes = await (await fetch(path)).arrayBuffer();
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     if (hash.toHex() !== pin) return postMessage("digest");
     const module = await WebAssembly.compile(bytes);
@@ -66,7 +82,7 @@ self.onmessage = async ({ data: { input, pin } }) => {
       return 0;
     }
     api._initialize();
-    const result = await execute(api, input, walls);
+    const result = await execute(api, input, path);
     postMessage(result ? { ...result, diagnostic } : "input");
   } catch (error) {
     postMessage({ error: String(error) });

@@ -26,6 +26,7 @@ on:
           - snapmaker-walls-build
           - snapmaker-walls
           - snapmaker-fill-build
+          - snapmaker-fill
           - elegoo
 
 permissions:
@@ -66,7 +67,10 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Register amd64 translation only for the vendor release controls
-        if: inputs.experiment == 'bambu' || inputs.experiment == 'snapmaker' || inputs.experiment == 'snapmaker-walls' || inputs.experiment == 'elegoo'
+        if: >-
+          inputs.experiment == 'bambu' || inputs.experiment == 'snapmaker' ||
+          inputs.experiment == 'snapmaker-walls' || inputs.experiment == 'snapmaker-fill' ||
+          inputs.experiment == 'elegoo'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0

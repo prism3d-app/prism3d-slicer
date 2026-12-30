@@ -104,6 +104,7 @@ timings as native measurements.
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
 | `snapmaker-fill-build` | Require the wall locks and build the [fill boundary diagnostic](../engines/snapmaker-orca/fill/README.md) without executing it; report proposed ELF and WASM digests |
+| `snapmaker-fill` | Check both artifact pairs and compare the fill and no-overlap boundaries with native `Print`, retaining wall, mesh and release checks |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
 For `prusa-optimized-build` compare the `plan-optimized.wasm` SHA-256

@@ -7,17 +7,21 @@ case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
     --wasm|--walls-build|--fill-build) module=project ;;
-    --walls)
+    --walls|--fill)
         module=project
         python3 -I -c '
 import re, sys
 from pathlib import Path
-lock = Path(sys.argv[1])
-if not lock.is_file() or not re.fullmatch(rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", lock.read_bytes()):
-    sys.exit("reviewed Snapmaker wall digests required")
-' "$engine/walls/walls.sha256"
+root = Path(sys.argv[1])
+def require(lock, pair, label):
+    if not lock.is_file() or not re.fullmatch(pair, lock.read_bytes()):
+        sys.exit(f"reviewed Snapmaker {label} digests required")
+require(root / "walls/walls.sha256", rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", "wall")
+if sys.argv[2] == "--fill":
+    require(root / "fill/fill.sha256", rb"[0-9a-f]{64}  fill-observer\n[0-9a-f]{64}  fill\.wasm\n", "fill")
+' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -56,7 +60,7 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill-build)
+    --wasm|--walls|--walls-build|--fill|--fill-build)
         cp -R "$engine/wasm" "$stage/"
         cat "$recipe" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
@@ -67,15 +71,15 @@ case "${1:-}" in
             browser_target=wall_browser
             probe_mode=walls
         fi
-        if test "$1" = --fill-build; then
+        if test "$1" = --fill || test "$1" = --fill-build; then
             cp -R "$engine/fill" "$stage/"
             cat "$engine/fill/Dockerfile" >> "$recipe"
-            source_target=fill_digests
-        elif test "$1" = --walls-build; then
-            source_target=wall_digests
+            source_target=fill_project
+            browser_target=fill_browser
+            probe_mode=fill
         fi
         if test "$1" = --walls-build || test "$1" = --fill-build; then
-            docker build --progress=plain --target "$source_target" --platform linux/arm64 \
+            docker build --progress=plain --target "${source_target%_project}_digests" --platform linux/arm64 \
                 --iidfile "$stage/probe" -t "$probe" "$stage"
             exit 0
         fi
@@ -106,7 +110,7 @@ for run in 1 2; do
     diff -u "$engine/native.json" "$stage/$run.json"
 done
 echo 'Snapmaker U1 release evidence reproduced twice (no-go)'
-if test "${1:-}" = --wasm || test "${1:-}" = --walls; then
+if test "${1:-}" = --wasm || test "${1:-}" = --walls || test "${1:-}" = --fill; then
     mkdir "$stage/node_modules"
     cp -R node_modules/playwright-core "$stage/node_modules/"
     docker build --target "$browser_target" --platform linux/arm64 --iidfile "$stage/browser" -t "$browser" "$stage"
@@ -130,11 +134,16 @@ for name, path in (("original", "in/original.stl"), ("moved", "moved.stl")):
         "markers": ["".join(lines[i:i+3]) for i, line in enumerate(lines) if line == ";LAYER_CHANGE\n"],
     }
 job = {"first": settings["initial_layer_print_height"], "step": settings["layer_height"], "plates": plates}
-if sys.argv[2] == "--walls":
+if sys.argv[2] in ("--walls", "--fill"):
     for name, plate in plates.items():
         plate["walls"] = json.loads(project[name + ".walls.json"])
     job["widths"] = [settings[k] for k in ("initial_layer_line_width", "outer_wall_line_width",
         "inner_wall_line_width", "elefant_foot_compensation", "resolution")]
+if sys.argv[2] == "--fill":
+    for name, plate in plates.items():
+        plate["domains"] = json.loads(project[name + ".fill.json"])
+    job["fill"] = [settings[k] for k in ("internal_solid_infill_line_width",
+        "infill_wall_overlap", "top_bottom_infill_wall_overlap")]
 print(json.dumps(job))
 ' "$stage" "$1" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
