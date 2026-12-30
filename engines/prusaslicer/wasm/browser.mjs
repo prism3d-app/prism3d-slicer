@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { comparePlans, probeDifferences, probes } from "./plan-trace.mjs";
+import { runWorker } from "./run-worker.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const fixture = name => readFile(`/tmp/data/${name}`);
@@ -12,23 +13,8 @@ const origin = "https://prusa.invalid";
 const capacity = 128 * 1024;
 
 async function attempt(page, op, input, limit = capacity, expectedPin = op.startsWith("plan") ? planPin : pin) {
-  const reply = await page.evaluate(async job => {
-    const worker = new Worker("/worker.mjs", { type: "module" });
-    const bytes = Uint8Array.fromBase64(job.base64);
-    let timer;
-    try {
-      return await new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(Error(`${job.op} worker timeout`)), 5000);
-        worker.onerror = event => reject(Error(event.message));
-        worker.onmessage = ({ data }) =>
-          resolve(typeof data === "string" ? { error: data } : { output: data.toBase64() });
-        worker.postMessage({ op: job.op, bytes, limit: job.limit, pin: job.pin }, [bytes.buffer]);
-      });
-    } finally {
-      clearTimeout(timer);
-      worker.terminate();
-    }
-  }, { op, base64: input.toString("base64"), limit, pin: expectedPin });
+  const reply = await page.evaluate(runWorker, { op, base64: input.toString("base64"), limit, pin: expectedPin });
+  if (op === "plan_conformance") console.log(`${op} timing ${JSON.stringify(reply.timing)}`);
   return reply.error ?? Buffer.from(reply.output, "base64");
 }
 
@@ -196,6 +182,11 @@ async function tracePlan(page, name, xyz, comparison) {
 }
 
 async function planning(page) {
+  for (const target of ["native", "wasm"]) {
+    const choices = await readFile(`${target}-choice.txt`, "utf8");
+    for (const choice of choices.trim().split("\n"))
+      console.log(`${target}: isolated monotonic first choice ${choice}`);
+  }
   const box = await fixture("box.xyz");
   assert.equal(await attempt(page, "plan", box, capacity, pin), "digest");
   assert.equal(await attempt(page, "plan", box.subarray(36)), "refused");

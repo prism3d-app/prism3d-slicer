@@ -55,6 +55,25 @@ function firstDifference(native, browser) {
   };
 }
 
+// Opposite ends of one sweep need not produce reversed polylines:
+// the next connection may be on the other side of the region. Compare
+// each first move to the line between starts. Products of differences
+// of signed 32-bit coordinates can exceed JS integer precision.
+function firstMoves(a, b) {
+  const delta = (p, q) => [q[0] - p[0], q[1] - p[1]];
+  const between = delta(a[0], b[0]);
+  const [x, y] = between.map(BigInt);
+  function move(path, sign) {
+    const step = delta(path[0], path[1]);
+    const [dx, dy] = step.map(BigInt);
+    return {
+      step, collinear: x * dy === y * dx,
+      towardOtherStart: sign * (x * dx + y * dy) > 0n,
+    };
+  }
+  return { between, native: move(a, 1n), browser: move(b, -1n) };
+}
+
 // Counterfactual only: straight lines on GCodeFormatter's 3-decimal XY
 // grid. Work on the already placed integers (ties away from zero), not
 // the exporter's floating origin/offset chain. Never use this as a gate.
@@ -80,6 +99,7 @@ export function comparePlans(reference, actual) {
     const raw = firstDifference(a, b);
     if (raw) differences.push({
       layer: i + 1, raw, gridUm: firstDifference(a.map(gridPath), b.map(gridPath)),
+      ...(raw.point === 1 && { firstMoves: firstMoves(a[raw.path - 1], b[raw.path - 1]) }),
     });
   }
   return { native, browser, differences };

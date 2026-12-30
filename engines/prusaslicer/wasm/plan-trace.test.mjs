@@ -73,6 +73,31 @@ test("extra vertices don't shift later layers; reordering, start and end changes
   assert.equal(comparePlans(different, plan()).differences[2].raw.native.xy, null);
 });
 
+test("first moves can head toward opposite starts without reversing the path", () => {
+  const native = [[3, 1], [3, 8], [4, 8], [4, 1]];
+  const browser = [[3, 9], [3, 2], [4, 2], [4, 9]];
+  const a = plan({ 14: { paths: [line, native] } });
+  const b = plan({ 14: { paths: [line, browser] } });
+  const [change] = comparePlans(a, b).differences;
+  assert.equal(change.raw.path, 2);
+  assert.deepEqual(change.firstMoves, {
+    between: [0, 8],
+    native: { step: [0, 7], collinear: true, towardOtherStart: true },
+    browser: { step: [0, -7], collinear: true, towardOtherStart: true },
+  });
+});
+
+test("one unit of cross product survives large coordinates, and direction matters", () => {
+  const n = 200_000_000;
+  const a = plan({ 1: { paths: [[[0, 0], [n - 1, n - 2]]] } });
+  const b = plan({ 1: { paths: [[[n, n - 1], [2 * n, 2 * n - 2]]] } });
+  const [change] = comparePlans(a, b).differences;
+  assert.equal(change.firstMoves.native.collinear, false);
+  assert.equal(change.firstMoves.native.towardOtherStart, true);
+  assert.equal(change.firstMoves.browser.collinear, true);
+  assert.equal(change.firstMoves.browser.towardOtherStart, false);
+});
+
 test("reject non-fill drift, invalid shapes, truncation and trailing bytes", () => {
   const base = plan();
   for (const change of [

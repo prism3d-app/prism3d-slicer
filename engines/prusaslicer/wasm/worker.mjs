@@ -11,14 +11,25 @@ function valid(bytes, limit) {
 async function run({ pin, op, bytes, limit }) {
   const index = operations.indexOf(op);
   if (index === -1 || !valid(bytes, limit)) return "input";
+  // The page can still report completed phases while exercise() blocks
+  // this event loop. No clock or progress callbacks enter the module.
+  function mark(phase) {
+    if (op === "plan_conformance") self.postMessage({ phase, at: performance.now() });
+  }
+  mark("fetch");
   const payload = await (await fetch(op.startsWith("plan") ? "/plan.wasm" : "/probe.wasm")).arrayBuffer();
+  mark("digest");
   const digest = await crypto.subtle.digest("SHA-256", payload);
   if (new Uint8Array(digest).toHex() !== pin) return "digest";
+  mark("compile");
   const module = await WebAssembly.compile(payload);
   if (WebAssembly.Module.imports(module).length !== 0) return "imports";
-
+  mark("instantiate");
   const { exports: wasm } = await WebAssembly.instantiate(module, {});
-  return exercise(wasm, index, bytes, limit);
+  mark("execution");
+  const result = exercise(wasm, index, bytes, limit);
+  mark("reply");
+  return result;
 }
 
 function exercise(wasm, index, bytes, limit) {
