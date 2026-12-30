@@ -147,6 +147,16 @@ def xy_move(line):
     )
 
 
+def change_lift(lines, change):
+    # The CLI can insert a time estimate between the lift and change.
+    lift = change - 1
+    if lift >= 0 and re.fullmatch(r"M73 P\d+ R\d+", lines[lift]):
+        lift -= 1
+    if lift < 0 or not lines[lift].startswith("G1 Z"):
+        raise ValueError("missing change lift")
+    return lines[lift]
+
+
 def change_lines(lines):
     changes = [i for i, line in enumerate(lines) if line.startswith("M6211 ")]
     tools = [i for i, line in enumerate(lines) if re.fullmatch(r"T\d+", line)]
@@ -155,13 +165,7 @@ def change_lines(lines):
     if not changes:
         return [], lines
     (i,) = changes
-    # The CLI can insert a time estimate between the lift and change.
-    lift = i - 1
-    if lift >= 0 and re.fullmatch(r"M73 P\d+ R\d+", lines[lift]):
-        lift -= 1
-    if lift < 0 or not lines[lift].startswith("G1 Z"):
-        raise ValueError("missing change lift")
-    return [lines[lift], lines[i], lines[i + 1]], lines[i + 2 :]
+    return [change_lift(lines, i), lines[i], lines[i + 1]], lines[i + 2 :]
 
 
 def tower_trace(block):
@@ -185,7 +189,7 @@ def source_paths(trace):
     return lines
 
 
-def model_moves(body, role):
+def outside_wipes(body):
     """Keep moves on both sides of each retraction, but not the wipe itself."""
     wiping = False
     for line in body.splitlines():
@@ -198,13 +202,18 @@ def model_moves(body, role):
                 raise ValueError("unpaired model wipe")
             wiping = False
         elif not wiping:
-            # Keep the fill entry after the outer wall, not wall-to-wall travel.
-            motion = xy_move(line) and (role != "Inner wall" or " E" in line)
-            width = not role.endswith(" wall") and line.startswith(";WIDTH:")
-            if motion or width:
-                yield line
+            yield line
     if wiping:
         raise ValueError("unfinished model wipe")
+
+
+def model_moves(body, role):
+    for line in outside_wipes(body):
+        # Keep the fill entry after the outer wall, not wall-to-wall travel.
+        motion = xy_move(line) and (role != "Inner wall" or " E" in line)
+        width = not role.endswith(" wall") and line.startswith(";WIDTH:")
+        if motion or width:
+            yield line
 
 
 def release_model(model, tool, z):

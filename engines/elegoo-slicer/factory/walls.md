@@ -88,10 +88,10 @@ including ADMesh (GPL-2.0-or-later), Clipper (Boost), libigl headers
   include and extract the writer's tag constants from `GCodeProcessor.cpp`.
   These are edits to generated build copies, not vendor files in Git.
 - Accept only the selected `disabled_fuzzy` path, which [returns the
-  polygon unchanged][fuzzy]. No libnoise. Throw if medial-axis generation
-  is entered rather than bypass the missing CGAL Voronoi check. Restore
-  those dependencies and remove the guards before testing thin features,
-  gaps or other wall modes.
+  polygon unchanged][fuzzy]. No libnoise. `--walls` throws if medial-axis
+  generation is entered rather than bypass the missing CGAL Voronoi check.
+  Only [the scheduled build](paths.md) links the validator and exercises
+  gap filling. Neither probe supports arbitrary thin features or wall modes.
 - **Carbon:** bind real model instances, plate validation and
   `Print::apply/process/export_gcode`, including seam placement, infill,
   travel, wipe and templates. Compare entire output, estimates and

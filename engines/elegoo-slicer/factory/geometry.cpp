@@ -64,13 +64,13 @@ static Flow flow(const FullPrintConfig &cfg, const LayerSlice &layer, FlowRole r
     return Flow::new_from_config_width(role, width, cfg.nozzle_diameter.values.front(), layer.height);
 }
 
-static TriangleMesh load_box(const std::string &file, bool rib)
+static TriangleMesh load_box(const std::string &file, float volume)
 {
     TriangleMesh mesh;
     const auto &stats = mesh.stats();
     if (!mesh.ReadSTLFile(file.c_str()) || !stats.manifold() || stats.number_of_facets != 12 ||
         stats.number_of_parts != 1 || stats.min.z() != 0 || stats.size.z() != 1 ||
-        stats.volume != (rib ? 10 : 64))
+        stats.volume != volume)
         throw std::runtime_error("invalid box mesh");
     return mesh;
 }
@@ -171,12 +171,16 @@ static Point emit_wall(std::ostream &out, GCodeWriter &writer, const FullPrintCo
 }
 
 #ifdef PATHS
-static void require_solid_fill(const FullPrintConfig &cfg)
+static void require_solid_shells(const FullPrintConfig &cfg)
 {
     if (cfg.ironing_type != IroningType::NoIroning || cfg.is_infill_first ||
         cfg.top_shell_layers.value < 5 || cfg.bottom_shell_layers.value < 1 ||
         cfg.top_surface_density.value != 100 || cfg.bottom_surface_density.value != 100)
         throw std::runtime_error("expected five solid layers without ironing");
+}
+
+static void require_gap_and_travel_settings(const FullPrintConfig &cfg)
+{
     if (!cfg.detect_narrow_internal_solid_infill || cfg.gap_fill_target != gftEverywhere ||
         cfg.elefant_foot_layers_density.get_abs_value(1.) != 1.)
         throw std::runtime_error("unexpected narrow-region, gap or density settings");
@@ -230,6 +234,37 @@ static void generate_fill(ExtrusionEntityCollection &entities, const FullPrintCo
     }
 }
 
+static SurfaceFillParams solid_parameters(const FullPrintConfig &cfg, const LayerSlice &layer, SurfaceType type)
+{
+    SurfaceFillParams params{};
+    if (type == stTop) {
+        params.pattern = cfg.top_surface_pattern.value;
+        params.extrusion_role = erTopSolidInfill;
+    } else if (type == stBottom) {
+        params.pattern = cfg.bottom_surface_pattern.value;
+        params.extrusion_role = erBottomSurface;
+    } else {
+        params.pattern = cfg.internal_solid_infill_pattern.value;
+        params.extrusion_role = erSolidInfill;
+    }
+    params.flow = flow(cfg, layer, type == stTop ? frTopSolidInfill : frSolidInfill);
+    params.spacing = params.flow.spacing();
+    params.angle = solid_angle(cfg);
+    return params;
+}
+
+static ExPolygons split_narrow(size_t i, SurfaceFill &fill)
+{
+    if (!fill.surface.is_solid_infill())
+        return {};
+    ExPolygons normal, narrow;
+    split_solid_surface(i, fill, normal, narrow);
+    if (normal.empty() || narrow.empty())
+        throw std::runtime_error("missing normal or narrow interior");
+    fill.expolygons = std::move(normal);
+    return narrow;
+}
+
 static ExtrusionEntityCollection solid_fill(const FullPrintConfig &cfg, const LayerSlice &layer,
                                             size_t i, Interior &inside, BoundingBox box)
 {
@@ -237,14 +272,7 @@ static ExtrusionEntityCollection solid_fill(const FullPrintConfig &cfg, const La
         throw std::runtime_error("expected one solid fill surface with a gap mask");
     // For the fixed vertical prisms the top shell covers all five planes.
     const auto type = i == 0 ? stBottom : i == 4 ? stTop : stInternalSolid;
-    SurfaceFillParams params{};
-    params.pattern = type == stTop ? cfg.top_surface_pattern.value :
-                     type == stBottom ? cfg.bottom_surface_pattern.value : cfg.internal_solid_infill_pattern.value;
-    params.extrusion_role = type == stTop ? erTopSolidInfill : type == stBottom ? erBottomSurface : erSolidInfill;
-    params.flow = flow(cfg, layer, type == stTop ? frTopSolidInfill : frSolidInfill);
-    params.spacing = params.flow.spacing();
-    params.angle = solid_angle(cfg);
-    SurfaceFill fill(params);
+    SurfaceFill fill(solid_parameters(cfg, layer, type));
     fill.surface.surface_type = type;
     fill.expolygons.push_back(inside.fill.surfaces.front().expolygon);
     fill.no_overlap_expolygons = std::move(inside.no_overlap);
@@ -253,14 +281,7 @@ static ExtrusionEntityCollection solid_fill(const FullPrintConfig &cfg, const La
     box.translate(-center);
     translate(fill.expolygons, -center);
     translate(fill.no_overlap_expolygons, -center);
-    ExPolygons narrow;
-    if (type == stInternalSolid) {
-        ExPolygons normal;
-        split_solid_surface(i, fill, normal, narrow);
-        if (normal.empty() || narrow.empty())
-            throw std::runtime_error("missing normal or narrow interior");
-        fill.expolygons = std::move(normal);
-    }
+    auto narrow = split_narrow(i, fill);
     ExtrusionEntityCollection entities;
     generate_fill(entities, cfg, layer, i, fill, box);
     if (!narrow.empty()) {
@@ -310,8 +331,7 @@ static double fill_volume(const FullPrintConfig &cfg, const ExtrusionPath &path)
     }
 }
 
-static void write_fill(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
-                       ExtrusionEntityCollection &entities, const Point &center, Point last, double z)
+static ExtrusionEntityCollection order_fill(ExtrusionEntityCollection &entities, const Point &last)
 {
     // Both monotonic and internal concentric passes preserve their own
     // order. Only chain the collections (or the rib's single gap path).
@@ -322,6 +342,13 @@ static void write_fill(std::ostream &out, GCodeWriter &writer, const FullPrintCo
     auto paths = entities.flatten();
     if (paths.empty())
         throw std::runtime_error("empty fill");
+    return paths;
+}
+
+static void write_fill(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
+                       ExtrusionEntityCollection &entities, const Point &center, Point last, double z)
+{
+    auto paths = order_fill(entities, last);
     const auto offset = cfg.extruder_offset.values.front();
     auto xy = [&](const Point &p) -> Vec2d { return (p + center).cast<double>() * SCALING_FACTOR - offset; };
     ExtrusionRole role = erExternalPerimeter;
@@ -345,6 +372,20 @@ static void write_fill(std::ostream &out, GCodeWriter &writer, const FullPrintCo
         last = path.last_point();
     }
 }
+
+static void emit_interior(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
+                          const LayerSlice &layer, size_t i, Interior &inside, const Point &last)
+{
+    if (!inside.gaps.empty()) {
+        if (!inside.fill.empty() || inside.gaps.role() != erGapFill)
+            throw std::runtime_error("expected only medial-axis gap fill");
+        write_fill(out, writer, cfg, inside.gaps, Point(0, 0), last, layer.z);
+    } else {
+        const auto box = get_extents(layer.contours);
+        auto fills = solid_fill(cfg, layer, i, inside, box);
+        write_fill(out, writer, cfg, fills, box.center(), last - box.center(), layer.z);
+    }
+}
 #endif
 
 static ObjectLayers emit_object(GCodeWriter &writer, const FullPrintConfig &cfg,
@@ -352,7 +393,7 @@ static ObjectLayers emit_object(GCodeWriter &writer, const FullPrintConfig &cfg,
 {
     require_placement(cfg, tool);
     writer.toolchange(tool);
-    const auto layers = slice_mesh_layers(cfg, load_box(file, rib), tool);
+    const auto layers = slice_mesh_layers(cfg, load_box(file, rib ? 10 : 64), tool);
     ObjectLayers object;
     for (size_t i = 0; i < layers.size(); ++i) {
         std::ostringstream out;
@@ -369,15 +410,7 @@ static ObjectLayers emit_object(GCodeWriter &writer, const FullPrintConfig &cfg,
         if (trace)
             *trace << out.str();
 #ifdef PATHS
-        if (rib) {
-            if (!inside.fill.empty() || inside.gaps.role() != erGapFill)
-                throw std::runtime_error("expected only medial-axis gap fill");
-            write_fill(out, writer, cfg, inside.gaps, Point(0, 0), last, layer.z);
-        } else {
-            const auto box = get_extents(layer.contours);
-            auto fills = solid_fill(cfg, layer, i, inside, box);
-            write_fill(out, writer, cfg, fills, box.center(), last - box.center(), layer.z);
-        }
+        emit_interior(out, writer, cfg, layer, i, inside, last);
 #endif
         object.push_back({layer.z, layer.height, layer.contours.front().contour.area(), out.str()});
     }
@@ -398,24 +431,26 @@ void slice_walls(DynamicPrintConfig project, const std::string &target, bool coo
     require_process(cfg);
     require_flow(cfg);
 #ifdef PATHS
-    require_solid_fill(cfg);
+    require_solid_shells(cfg);
+    require_gap_and_travel_settings(cfg);
     require_object_filaments(cfg);
 #endif
     GCodeWriter writer;
     writer.apply_print_config(cfg);
     writer.set_extruders(dual ? std::vector<unsigned>{0, 1} : std::vector<unsigned>{0});
-    std::ofstream out(target + (cool ? "_cool.walls" : "_textured.walls"));
+    const auto prefix = target + (cool ? "_cool" : "_textured");
+    std::ofstream out(prefix + ".walls");
     out.exceptions(std::ios::failbit | std::ios::badbit);
     std::vector<ObjectLayers> objects;
     objects.push_back(emit_object(writer, cfg, dual ? "left.stl" : "black.stl", 0, false, &out));
     if (dual)
         objects.push_back(emit_object(writer, cfg, "white.stl", 1, false, &out));
 #ifdef PATHS
-    std::ofstream paths(target + (cool ? "_cool.paths" : "_textured.paths"));
+    std::ofstream paths(prefix + ".paths");
     paths.exceptions(std::ios::failbit | std::ios::badbit);
     write_paths(cfg, project, objects, paths);
     objects.front() = emit_object(writer, cfg, target + ".stl", 0, true, nullptr);
-    std::ofstream rib(target + (cool ? "_cool.rib" : "_textured.rib"));
+    std::ofstream rib(prefix + ".rib");
     rib.exceptions(std::ios::failbit | std::ios::badbit);
     write_paths(cfg, project, objects, rib);
 #endif

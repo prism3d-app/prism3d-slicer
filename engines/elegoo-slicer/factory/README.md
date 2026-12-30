@@ -119,7 +119,9 @@ security snapshots (2026-12-20; historical security metadata expiry
 disabled, not signatures), CA bootstrap and complete package inventory
 are pinned. GCC 12.2, C++17, CMake 3.25.1, Ninja 1.11.1, Boost 1.81,
 Eigen 3.4, Cereal 1.3.2, TBB 2021.8 and OpenSSL 3.0.22 are probe inputs,
-not claims about the publisher's compiler or dependency versions.
+not claims about the publisher's compiler or dependency versions. The
+image also verifies the package inventory after adding GMP and MPFR
+development files and stages pinned CGAL headers for [scheduled paths](paths.md).
 
 [CMake](CMakeLists.txt) builds a narrow executable with unused sections
 discarded. It includes `TriangleSelector.hpp` directly instead of

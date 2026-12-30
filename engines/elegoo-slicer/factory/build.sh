@@ -7,11 +7,11 @@ binary=9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2
 libraries=01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8
 if test "$1" = --walls || test "$1" = --paths; then
     geometry=ON
-    binary=56ebb08ae4be554977e3ffb418a6eccec851c8106066eec4c56230e6bdb03b71
+    binary=128e1e68c3d2ad06de71dd00ae4502f75e76f0d2bddfde88563c4b68804f2127
     libraries=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2
     if test "$1" = --paths; then
         paths=ON
-        binary=0a662d167a5c8d20a822599e01d26dd3bc08b4d461643ba3385587b83ed90d5d
+        binary=ea2e5e9a14af4f82e417f803cd283c1288ee3d254ffae50acb9629dc7225cc26
         libraries=95f20537cae1a17d7be826b3dc93e31e10e605ea843c739ee5cf70b1970e6bc1
     fi
     python3 -I -c '
