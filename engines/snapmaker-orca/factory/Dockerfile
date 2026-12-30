@@ -25,7 +25,7 @@ RUN --network=none --mount=type=bind,source=profiles.tgz,target=/profiles.tgz \
     find Snapmaker -type f -name '*.json' -print0 > /paths && sort -z /paths > /sorted && \
     xargs -0 sha256sum < /sorted > /catalog && \
     echo 'cd536d02083360fd019134ab18bb9c93bd78e1c23633ca8a1c3f47656a1e66bc  /catalog' | sha256sum -c -
-FROM vendor AS pipeline
+FROM vendor AS print_deps
 RUN apt-get install -y --no-install-recommends clang-14 lld-14 libocct-data-exchange-dev \
         libmpfr-dev libnoise-dev libqhull-dev libnlopt-cxx-dev libpng-dev libexpat1-dev \
         libboost-iostreams1.81-dev && \
@@ -37,10 +37,40 @@ d1839ff1be793d666b8683d61b7edd9093861bb1d9a3e59ea6ee924fe9e52d2a  /libcgal-dev_5
 6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3  /in/original.stl
 e29c854f4635a1cbbf0d3ff630d7562cd2f7919977bb9ffb4113cd2d36cf2437  /in/moved.stl
 EOF
-COPY CMakeLists.txt probe.cpp slice.cpp build.sh /probe/
+COPY CMakeLists.txt probe.cpp slice.cpp /probe/
 USER 65534:65534
 ENV LC_ALL=C HOME=/tmp CC=clang-14 CXX=clang++-14
 WORKDIR /tmp
+
+FROM print_deps AS pipeline
+COPY build.sh /probe/
+
+FROM print_deps AS compiled
+# Cache the unmodified, serial #89 build separately from the CLI experiment.
+RUN --network=none cp -r /probe /tmp/probe && cmake -GNinja -S probe -B build && \
+    cmake --build build -j1 && sha256sum build/pipeline
+RUN --network=none --mount=type=bind,source=snap.tgz,target=/src.tgz \
+    echo '0b7d4c3a41cf9f9b93fc65bcb4caca6fe9342d7b183bad6a53e1aae954a68432  /src.tgz' | sha256sum -c - && \
+    tar -xzf /src.tgz --strip-components=2 --wildcards '*/src/Snapmaker_Orca.cpp' && \
+    echo 'b6b847efea6159c0cbaa9978d71a3b72632491614a77ad7e4a02dd6862f77327  Snapmaker_Orca.cpp' | sha256sum -c - && \
+    sed -n '380,384p;532,591p' Snapmaker_Orca.cpp > probe/defaults.inc && \
+    sed -n -e '1114p;1698,1765p;2394,2438p' -e '1752a\                return CLI_CONFIG_FILE_ERROR;' \
+        Snapmaker_Orca.cpp > probe/load.inc && \
+    sed -n -e '2776,2785p;2911,2918p;2975,2988p' \
+        -e '2785a\        throw std::runtime_error("unexpected flush volume calculation");' \
+        -e '2988a\    } else throw std::runtime_error("expected FFF");' Snapmaker_Orca.cpp > probe/finish.inc && \
+    cp build/pipeline control
+COPY project.cpp /tmp/probe/
+RUN --network=none echo 'set_property(TARGET pipeline PROPERTY SOURCES ${units} project.cpp slice.cpp)' >> probe/CMakeLists.txt && \
+    echo 'set_source_files_properties(slice.cpp PROPERTIES COMPILE_DEFINITIONS SNAPMAKER_PROJECT)' >> probe/CMakeLists.txt && \
+    cmake --build build -j1 && sha256sum control build/pipeline
+
+FROM print_deps AS project
+COPY --from=compiled /tmp/control /bin/pipeline
+COPY --from=compiled /tmp/build/pipeline /bin/project
+COPY capture.py factory.py /usr/lib/python3/dist-packages/qualification/snapmaker/
+COPY pins.json /
+COPY build.sh /probe/
 
 FROM vendor AS factory
 COPY CMakeLists.txt probe.cpp build.sh /probe/

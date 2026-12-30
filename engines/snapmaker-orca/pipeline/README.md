@@ -1,6 +1,8 @@
 # U1: Snapmaker Orca 2.4.3 source vs release
 
-**No-go.** The executable blocks match at both placements. The source
+**No-go.** With [CLI project initialization](#cli-project-replay), even
+the date-normalized whole files match. The original `--pipeline` control
+matches only the executable blocks at both placements. The source
 G-code processor also reports `1000C001` (level 1,
 `bed_temperature_too_high_than_filament`, parameter `0`). The release
 `result.json` has an empty plate warning. Do not describe either slice
@@ -14,21 +16,106 @@ BuildKit and amd64 translation:
 
 ```sh
 sh engines/snapmaker-orca/run.sh --pipeline
+sh engines/snapmaker-orca/run.sh --project
+bun install --frozen-lockfile --ignore-scripts
+sh engines/snapmaker-orca/run.sh --wasm
 python3 -B -m unittest discover -s tools/ci/tests -p 'snapmaker*_test.py'
 ```
 
 Use `SNAPMAKER_INPUTS` as in the [factory replay](../factory/README.md)
 to reuse the three verified downloads. Exit zero requires reproduction
-of the differences, including diagnostics. The [runner](../run.sh) builds
-one source probe and compares its two outputs in **two fresh** release
-containers. The release still receives separate system presets, not a
+of the differences, including diagnostics. The [runner](../run.sh) compares
+the source outputs in **two fresh** release containers. The release
+still receives separate system presets, not a
 combined source configuration or a source toolpath to reprocess.
 The leaves, flattened settings, flattened slice, factory slice and
 export-only exclusion control all still run. The sixth CLI invocation
 slices the translated STL with the same system presets. No arrangement,
 orientation, repair override or substitution.
 
-## What changed, and where
+## CLI project replay
+
+`--project` retains `--pipeline` below, including its pinned ELF and
+all eight mismatches. A second ARM64 [probe](project.cpp) starts with
+an empty project, **not** `full_config()` or the release export. Both
+native implementations receive the same three [hash-checked system
+files](../factory/pins.json). The source probes finish **before** the
+first release invocation.
+
+The [build](../factory/Dockerfile) extracts functions and statements from
+the pinned [Snapmaker_Orca.cpp](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/Snapmaker_Orca.cpp)
+instead of linking the desktop entry point. `defaults.inc` supplies
+technology detection and G-code defaults. `load.inc` uses the CLI's
+substitution policy, `load_config_file`, `update_full_config` and slot
+creation; reject any reported substitution. `finish.inc` retains the
+missing-color diagnostic, defaults to FFF, applies the bed override,
+normalizes and synchronizes both ways with `FullPrintConfig`. Reject
+the GUI flush-volume branch and non-FFF inputs. Replace the excerpts
+when upstream provides a headless project initializer.
+
+| Difference vs `full_config()` | What the CLI path does instead |
+| --- | --- |
+| `inherits_group`, `different_settings_to_system` | Allocate process, filament and printer slots even when empty. |
+| `compatible_printers_condition`, `compatible_machine_expression_group`, `compatible_process_expression_group` | Keep the process condition. The one-system-filament mapping (lines 2654–2761) places its conditions into the two groups at indices 1 and 0. |
+| `filament_multi_colors` | No project color alignment. Use the FFF default, not a color copied from the PLA. |
+| `nozzle_volume_type` | Keep the deserialized machine vector, without the later singleton project overlay. |
+| `overhang_totally_speed` | Legacy handling drops it on file load; the FFF default supplies a singleton. |
+
+The [comparison](../../../qualification/snapmaker/project.py) requires
+byte equality of the entire **38,996-byte, 620-key** export (SHA-256
+`8410ba5db6a9eeb875876a2a5019aa51e3a6a3b0e742d93bbed87888bb622313`).
+No patching, exclusions or vector expansion in the comparator. Recheck
+the complete applied config, stages and warnings below. Both toolpaths
+match every parsed field and whole-file hash after removing only the
+generator date/time:
+
+| Placement | Bytes each | Source and CLI normalized SHA-256 |
+| --- | ---: | --- |
+| Original | 70,692 | `26840b28e56c2ccdb72bb5baad84a50abbd0264d2ccee75bca1a8c6146f53b2c` |
+| Translated | 70,509 | `3ffc6c9a92265c83042f1259f5758238b61cc4e2f0ee609c58d8b4dd136b8ced` |
+
+This mode caches the serial Ninja compilation in offline, non-root
+BuildKit steps and relinks with the new entry point. Both executables
+and loader inventories are verified before use in the offline probe
+container (64 MiB no-exec scratch). The separate release sandbox is
+unchanged. This is not a general CLI parser or a release attestation.
+
+## Browser mesh stage
+
+`--wasm` runs `--project` first. The [ARM64 reference](slice.cpp)
+reloads the two verified STLs through `TriangleMesh::ReadSTLFile`
+and runs the manufacturer's multi-plane `slice_mesh` at each `Layer::slice_z`
+from `Print` (float32, 0.125 to 2.95 mm, **not** the print Z markers).
+The [offline Chromium comparison](../wasm/browser.mjs) pins the native
+records, passes only vertices, indices and planes to each [worker](../wasm/worker.mjs)
+and checks every signed XY coordinate in order, including collinear
+intersections. No ring rotation, sorting or tolerance.
+
+| Placement | Native and WASM ring words SHA-256 (little-endian int32, point count then XY pairs per plane) |
+| --- | --- |
+| Original | `dabbd50f5e50cd94c77d3d71cc0bc850d12c25cd4ae9cd84b94f31d3ec5eba95` |
+| Translated | `fdeeacae4a0a26fb7ec3e6827905f88427403c07516a031fa633f03ad03c81d2` |
+
+Both match all 15 rings in Chromium 161.0.8219.4. Bad digest,
+truncation and out-of-range vertex index fail before the valid retries;
+five disposable workers close. The [203,517-byte module](../wasm/mesh.sha256)
+has fixed 16 MiB memory, 1 MiB stack and a fixture-only bounded
+[input/output buffer](../wasm/mesh.cpp). The host supplies an empty
+environment and bounded stderr, checks the `slice_mesh` debug message
+and rejects descriptor reads, seeks, closes and other imports. Network
+is disabled; Playwright fulfills only the test page, worker and module.
+
+The [cross-build](../wasm/Dockerfile) uses pinned Emscripten and the
+same Snapmaker tree and Debian headers. It compiles `TriangleMeshSlicer.cpp`
+with serial ranges, standard locks and allocation, routes Boost logging
+to stderr, omits an unused OpenSSL include and takes just the edge-index
+functions from `TriangleMesh.cpp` to avoid STEP/OCCT. Retire these
+adaptations with upstream headless support. Retain manufacturer, Clipper,
+Boost, Eigen, cereal, Emscripten, musl and LLVM notices for review. This
+is **only** raw mesh slicing. Native still supplies repair and scheduling;
+no browser preset loading, `Print`, path generation, export or package.
+
+## Original `--pipeline` control
 
 Both paths read the [same synthetic binary STLs](../../../qualification/snapmaker/prepare.py).
 The original is the [frozen plate](../README.md#what-the-same-plate-establishes).

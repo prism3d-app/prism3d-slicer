@@ -3,11 +3,12 @@
 [Issue #26](https://github.com/prism3d-app/prism3d-slicer/issues/26) now has
 [repeatable native output](native.json) from the **Snapmaker Linux x86-64
 release CLI**, not a qualified reference. [Snapmaker's source loader](factory/README.md)
-confirms **Klipper**, not the raw leaf export's Marlin. The [source
-print pipeline](pipeline/README.md) matches the CLI executable block at
-both placements but reports a bed-temperature warning that is absent
-from the CLI plate result. Eight factory vs CLI differences and an
-exclusion error remain visible. Keep
+confirms **Klipper**, not the raw leaf export's Marlin. [CLI project
+initialization](pipeline/README.md#cli-project-replay) resolves the eight
+`full_config()` differences: source and release now agree on every
+exported byte and on date-normalized G-code at both placements. Source
+still reports a bed-temperature warning absent from the CLI plate result,
+and the release still logs an exclusion error. Keep
 [#28](https://github.com/prism3d-app/prism3d-slicer/issues/28) blocked.
 The stock comparison ran and failed independently. Differences *between*
 distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-adapters.md),
@@ -15,10 +16,10 @@ distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-ada
 
 | Distribution, target and output | Evidence | Decision |
 | --- | --- | --- |
-| `snapmaker-orca` 2.4.3, Linux x86-64 under translation on ARM64, U1 0.4 mm, one PLA, Textured PEI, G-code | Two offline runs of the direct release ELF. Factory presets change metadata but not executable bytes vs the flattened control. | **No-go** for qualification: source/CLI project differences, exclusion handling and build provenance. |
-| Same selection, ARM64 source vs factory-fed x86-64 release | Original and translated STLs, 15 layers each. Only the tower changes at source `Print::apply`. The eight project differences persist in G-code. | **No-go**: source processor warning `1000C001` (65 °C bed vs 45 °C PLA vitrification), CLI plate warning empty. |
+| `snapmaker-orca` 2.4.3, Linux x86-64 under translation on ARM64, U1 0.4 mm, one PLA, Textured PEI, G-code | Two offline runs of the direct release ELF. Factory presets change metadata but not executable bytes vs the flattened control. | **No-go** for qualification: exclusion handling and build provenance. |
+| Same selection, ARM64 source vs factory-fed x86-64 release | Original and translated STLs, 15 layers each. Eight differences with `full_config()`, zero with CLI initialization. Only the tower changes at source `Print::apply`. | **No-go**: source processor warning `1000C001` (65 °C bed vs 45 °C PLA vitrification), CLI plate warning empty. |
 | Same selection, Linux ARM64 Flatpak | Source, packaged inputs and geometry checked. No execution, settings export or toolpath. | **No-go**. Do not launch the desktop bundle. |
-| Same Snapmaker selection, browser | No candidate. | **No-go**; no browser parity, warnings, estimates or resource results. |
+| Same Snapmaker fixtures, serial wasm32 in offline Chromium 161.0.8219.4 | [Mesh stage](pipeline/README.md#browser-mesh-stage) matches all 30 native rings using native meshes and slice planes. | **No-go**; no browser settings resolution, `Print`, G-code, warnings, estimates or resource qualification. |
 | `orca` 2.5.5, same plate, Linux ARM64 vs serial wasm32 in offline Chromium 161.0.8219.4 | Frozen helper and worker both sliced. Effective config matches; six layers differ. | **No-go** for this worker. The helper is a test control, not an approved engine. |
 | Other nozzles, beds, tools, transitions, multicolor, sliced 3MF or other runtimes | Not exercised here. | Unsupported; no extrapolation. |
 
@@ -201,7 +202,7 @@ from any new headless build.
 | [Bundled sources][bundled] | Inspect actual linked files and headers. Examples: `libnest2d/LICENSE.txt` LGPLv3, `mcut/LICENSE.txt` and `LICENSE.GPL.txt` GPLv3 option, `minilzo/minilzo.c` GPL-2.0-or-later, Expat and miniz permission notices. Eigen's `COPYING.README` mentions MPL2, BSD and LGPL; do not assume all referenced texts are included. Review CGAL per header. |
 | Profiles, templates, bed art and branding | No separate license/notice file found in the pinned profile repository. No redistribution grant inferred from bundling or from the parent project. Keep these out of Git and resolve rights independently of [stock](../../docs/orca-license-review.md). |
 
-Before reconsidering: resolve the project and warning differences, review
+Before reconsidering: resolve the warning discrepancy, review
 the degenerate exclusion beyond the [fixed collision control](pipeline/README.md)
 and establish reference provenance. Compare the same plate's effective config,
 paths, temperatures, extrusion, tools, warnings and estimates with a
@@ -221,6 +222,9 @@ Linux amd64 Docker with BuildKit (tested under translation on ARM64):
 sh engines/snapmaker-orca/run.sh
 sh engines/snapmaker-orca/run.sh --factory  # also needs native ARM64 Docker
 sh engines/snapmaker-orca/run.sh --pipeline # includes factory controls and both plates
+sh engines/snapmaker-orca/run.sh --project  # also compare CLI-initialized source slices
+bun install --frozen-lockfile --ignore-scripts
+sh engines/snapmaker-orca/run.sh --wasm     # includes --project and offline Chromium geometry
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
@@ -233,8 +237,9 @@ CLI and 90 s overall per container. No app launcher or stock approval.
 Only the summary leaves each release container. Both must match `native.json`.
 The optional [factory run](factory/README.md) repeats these controls
 before checking source-resolved inputs, output and a diagnostic variant.
-Success reproduces a **refusal**, not qualification. No browser, stock
-build, printer, account or service is required.
+Success reproduces a **refusal**, not qualification. Only `--wasm`
+requires the frozen Bun install and runs the pinned Chromium image.
+No stock build, printer, account or service is required.
 
 ### Original Flatpak input review and stock comparison
 
