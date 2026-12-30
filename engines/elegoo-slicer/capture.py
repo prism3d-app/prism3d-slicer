@@ -17,6 +17,8 @@ def command(target, bed, mode, out):
 
     def preset(kind):
         path = inputs / f"{kind}.json"
+        if mode == "factory":
+            return f"/tmp/presets/{kind}.json"
         if mode == "leaves":
             name = json.loads(path.read_bytes())["name"]
             return f"/app/resources/profiles/Elegoo/{kind}/{target}/{name}.json"
@@ -25,7 +27,7 @@ def command(target, bed, mode, out):
     # Compare the two resolutions without a palette. Only ask for colour
     # calculation on full presets: raw leaves lack required filament vectors.
     action = []
-    if mode == "slice":
+    if mode in ("slice", "factory"):
         action = [
             "--filament-colour",
             "#000000;#FFFFFF" if multi else "#000000",
@@ -69,25 +71,42 @@ def command(target, bed, mode, out):
 def run(target, bed, mode):
     out = Path("/tmp") / bed / mode
     out.mkdir(parents=True)
-    subprocess.run(
-        command(target, bed, mode, out),
-        cwd=out,
-        env={
-            "HOME": str(out),
-            "LC_ALL": "C",
-            "LD_LIBRARY_PATH": "/app/lib/orca-runtime:/app/bin",
-        },
-        stdin=subprocess.DEVNULL,
-        stdout=sys.stderr,
-        check=True,
-        timeout=25,
-    )
+    with (out / "console").open("wb") as console:
+        subprocess.run(
+            command(target, bed, mode, out),
+            cwd=out,
+            env={
+                "HOME": str(out),
+                "LC_ALL": "C",
+                "LD_LIBRARY_PATH": "/app/lib/orca-runtime:/app/bin",
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=console,
+            stderr=subprocess.STDOUT,
+            check=True,
+            timeout=25,
+        )
+        if console.tell():
+            raise ValueError(f"{target} {bed} {mode}: unexpected CLI console output")
     log = (out / "cli.log").read_text().splitlines()
     if not log or log[0] != "cli mode, Current ElegooSlicer Version 1.5.3.5":
         raise ValueError(log)
-    if mode != "slice" and log[1:] != ["no filament colors found in projects"]:
+    if mode in ("slice", "factory"):
+        check_warnings(target, log[1:])
+    elif log[1:] != ["no filament colors found in projects"]:
         raise ValueError(log)
     return (out / "export.json").read_bytes()
+
+
+def check_warnings(target, warnings):
+    warning = (
+        "SupportSpotsGenerator does not currently handle different materials "
+        "properly, only first will be used"
+    )
+    if warnings != {"ECC": [], "ECC2": [warning, warning]}[target]:
+        raise ValueError(f"{target}: unexpected CLI diagnostics: {warnings}")
+    if warnings:
+        print(f"{target} NO-GO: {warning} (twice)", file=sys.stderr)
 
 
 def changed(left, right):
@@ -249,6 +268,14 @@ def output(data):
     return common, variant
 
 
+def completed_plate(out):
+    result = json.loads((out / "result.json").read_bytes())
+    (plate,) = result["sliced_plates"]
+    if result["return_code"] or plate["id"] != 1 or plate["warning_message"]:
+        raise ValueError(result)
+    return plate
+
+
 def capture(target, bed):
     inputs = Path("/in") / target
     count = 2 if target == "ECC2" else 1
@@ -256,10 +283,7 @@ def capture(target, bed):
         run(target, bed, mode) for mode in ("leaves", "flat", "slice")
     )
     out = Path("/tmp") / bed / "slice"
-    result = json.loads((out / "result.json").read_bytes())
-    (plate,) = result["sliced_plates"]
-    if result["return_code"] or plate["id"] != 1 or plate["warning_message"]:
-        raise ValueError(result)
+    plate = completed_plate(out)
     gcode, bed_result = output((out / "plate_1.gcode").read_bytes())
     variant = {
         **bed_result,

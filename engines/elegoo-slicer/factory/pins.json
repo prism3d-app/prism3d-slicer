@@ -1,0 +1,32 @@
+{
+  "ECC": {
+    "machine": "a49d9b216d58ace8c2509264fb24a8c5c6d2efc0e0e885b7c3bbccd554a2a999",
+    "process": "f92a183a255fb216846770712bc2a96ec147578502dd18586cf59874fd5f087b",
+    "filament": "f04071cf4e07233f4ae9f935299682c16ea891492478745bf12cec6719f294ac",
+    "textured": {
+      "source": "b705a7e3a2a59406ec5660f5cbca71e6b60f092dd347c312b82880b1ea566bcd",
+      "release": "2672ee6c4df15083bfca3fb596b216f69e1674760c81654dc4bf6ced26996292",
+      "normalized": "0d09fdeee552781f38b3edb7c6aed2c3ad462468f71739c60b12ba41efcea750"
+    },
+    "cool": {
+      "source": "049965b2122fa4758f50f96c019a93e2c19fb6e8a849d2d8b2a56b366da22a24",
+      "release": "a7eb780916846449ae3d3716c540e567069138365f7c724e2a2c56c00e0a842b",
+      "normalized": "4b51c443a3a5580398d2b3c38946d72bba3d045008691e72b3f025f736df30f0"
+    }
+  },
+  "ECC2": {
+    "machine": "552e1de4d361a3e2d604fe6386aa71c94b7871641416db2c6f61641df57f950b",
+    "process": "397bd158603eee8f3639be8ce9c32cce585252deaa4fe80d6cc2c48fa566b414",
+    "filament": "5f5f991ad903330d8642a5efec8d3d2d2a78ddf032c4de8ca1fbb7475a1252f5",
+    "textured": {
+      "source": "7e14b60dac5b65922c2615938e9f99fa2eaf3171086366b7349883bcfeab08c0",
+      "release": "b3621322e6a92d4c2007a1e76c96530ee6d48541255b2e2da45c466fea15b71a",
+      "normalized": "eb481e9818b066199cb1b9d06da92857242074c07e21f1c2d6bf41f9142f9cc0"
+    },
+    "cool": {
+      "source": "78ed93ffc42b5a95d9e63612a6690bacf8dc051b5a1cd12198e31f348e2c624f",
+      "release": "e206aed5f852ec40a86cb7a2b1531b0a61f021463b799d1eeef93fea0379bf4d",
+      "normalized": "6ab1cb314659434b50d75617bf8a7b3665f70a1f5cba52ff4da5a12d856f9127"
+    }
+  }
+}

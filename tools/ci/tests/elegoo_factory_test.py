@@ -1,0 +1,119 @@
+"""Synthetic refusal tests for the ELEGOO source/release comparison."""
+
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stderr
+from importlib import import_module
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+check = import_module("engines.elegoo-slicer.factory.check")
+fixtures = import_module("engines.elegoo-slicer.fixtures")
+with patch.dict(sys.modules, fixtures=fixtures):
+    capture = import_module("engines.elegoo-slicer.capture")
+
+
+def settings(count):
+    shared = {
+        "extruder_clearance_radius": "68",
+        "machine_start_gcode": "G90\n",
+        "flush_volumes_matrix": ["0", "900", "187", "0"] if count == 2 else ["0"],
+    }
+    source = {
+        **shared,
+        "filament_map": ["1"] * count,
+        "filament_multi_colour": [""],
+        "filament_colour_type": ["1"],
+    }
+    release = {
+        **shared,
+        "filament_map": ["1"],
+        "compatible_machine_expression_group": [""] * (count + 2),
+        "compatible_process_expression_group": [""] * count,
+        "compatible_printers_condition": "",
+        "different_settings_to_system": [""] * (count + 2),
+        "inherits_group": [""] * (count + 2),
+    }
+    return source, release
+
+
+class FactoryComparison(unittest.TestCase):
+    def test_only_exact_observed_pre_plate_deltas(self):
+        for target, count in (("ECC", 1), ("ECC2", 2)):
+            source, release = settings(count)
+            check.compare(target, source, release)
+            for change in (
+                {"filament_map": ["1", "1"]},
+                {"inherits_group": [""]},
+                {"compatible_printers_condition": "other"},
+                {"extruder_clearance_radius": "65"},
+                {"machine_start_gcode": "G90"},
+                {"flush_volumes_matrix": ["0", "187", "900", "0"]},
+                {"unknown": ""},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    check.compare(target, source, {**release, **change})
+            del source["filament_multi_colour"]
+            with self.assertRaises(ValueError):
+                check.compare(target, source, release)
+
+    def test_not_enough_to_match_key_counts_or_collapse_vectors(self):
+        flat = {str(i): ["a"] for i in range(59)}
+        cli = {key: ["a", "a"] for key in flat}
+        cli.update({f"added{i}": "0" for i in range(24)})
+        flat["extruder_clearance_radius"] = "65"
+        cli["extruder_clearance_radius"] = "68"
+        check.check_control("ECC2", flat, cli)
+        for bad in (["a", "b"], ["a"], "aa"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check.check_control("ECC2", flat, {**cli, "0": bad})
+        with self.assertRaises(ValueError):
+            check.check_control(
+                "ECC2", flat, {**cli, "extruder_clearance_radius": "65"}
+            )
+
+    def test_inherited_id_and_preset_bytes_are_bound_before_cli_use(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        raw = '{"filament_ids":["inherited"]}'
+        bundle = {"ECC_textured": raw}
+        pins = {"textured": {"source": fixtures.digest(raw.encode())}}
+        for kind in ("filament", "machine", "process"):
+            bundle[f"ECC_{kind}"] = "{}"
+            preset = {"type": kind}
+            if kind == "filament":
+                preset["filament_id"] = "inherited"
+            pins[kind] = fixtures.digest(json.dumps(preset, sort_keys=True).encode())
+        check.prepare("ECC", bundle, pins, root / "ok")
+        data = json.loads((root / "ok/filament.json").read_bytes())
+        self.assertEqual(data["filament_id"], "inherited")
+        for key in ("ECC_textured", "ECC_machine", "ECC_process", "ECC_filament"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check.prepare("ECC", {**bundle, key: '{"x":"y"}'}, pins, root / key)
+
+    def test_diagnostics_must_be_exact_and_visible(self):
+        warning = (
+            "SupportSpotsGenerator does not currently handle different materials "
+            "properly, only first will be used"
+        )
+        capture.check_warnings("ECC", [])
+        with redirect_stderr(io.StringIO()) as stream:
+            capture.check_warnings("ECC2", [warning, warning])
+        self.assertIn("NO-GO", stream.getvalue())
+        for messages in ([], [warning], [warning, "other"], [warning] * 3):
+            with self.subTest(messages=messages), self.assertRaises(ValueError):
+                capture.check_warnings("ECC2", messages)
+        with self.assertRaises(ValueError):
+            capture.check_warnings("ECC", [warning])
+
+    def test_factory_command_uses_only_the_resolved_inputs_and_fixed_boxes(self):
+        args = capture.command("ECC2", "cool", "factory", Path("/tmp/out"))
+        self.assertEqual(args[2], "/tmp/presets/machine.json;/tmp/presets/process.json")
+        self.assertEqual(
+            args[4], "/tmp/presets/filament.json;/tmp/presets/filament.json"
+        )
+        self.assertEqual(args[-2:], ["/in/ECC2/black.stl", "/in/ECC2/white.stl"])
+        self.assertIn("Cool Plate", args)
+        self.assertIn("--slice", args)

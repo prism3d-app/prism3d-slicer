@@ -1,17 +1,19 @@
 # ELEGOO Slicer 1.5.3.5: Centauri release evidence
 
-**Two no-go decisions, four reproducible CLI slices.** [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
+**Two no-go decisions.** [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 is a native-reference investigation under [SLC-0002](../../docs/adr/0002-distribution-adapters.md)
 and [SLC-0003](../../docs/adr/0003-native-reference.md). The verified Linux
-release can export settings and G-code offline without a display. It does
-not establish an independently resolved factory configuration or a
-rebuildable, cloud-free engine. Do not use either result as an approved
-reference, package, print file or fallback.
+release can export settings and G-code offline without a display. A separate
+[ARM64 factory probe](factory/README.md) now resolves both selections from
+manufacturer source. **Use 68 mm, not the flattened control's 65 mm**, when
+comparing the resolved `extruder_clearance_radius`. This is not a physical
+clearance recommendation. The probe is not a rebuilt slicer. Do not use
+either result as an approved reference, package, print file or fallback.
 
 | Exact target | What reproduced on both beds | Decision and remaining evidence |
 | --- | --- | --- |
-| [Centauri Carbon](ECC.json), ECC04, one black PLA | Five layers; T0 only; 402 G1, one G2, five G3; 10 wipes; no CLI warnings. 1m 50s, 222.95 mm / 0.67 g. | **No-go.** Leaf-only vs inherited exports differ at 131 keys. Verify the inheritance and the off-bed cleaning and end moves against an independent factory export. No multicolour claim. |
-| [Centauri Carbon 2](ECC2.json), ECC204, black and white PLA | Five layers; 3,381 G1, one G2; 43 wipes; five filament changes. 13m 18s, 439.36 / 1,186.15 mm, 1.32 / 3.57 g. | **No-go.** 138 differing keys. Verify the Y offset, tower, flush accounting and estimates independently. `SupportSpotsGenerator` reports twice that it uses only the first material, even with two PLAs and an empty plate warning. Do not infer mixed-material or support correctness. |
+| [Centauri Carbon](ECC.json), ECC04, one black PLA | Five layers; T0 only; 402 G1, one G2, five G3; 10 wipes; no CLI warnings. 1m 50s, 222.95 mm / 0.67 g. | **No-go.** Seven source vs CLI settings differences. No safety conclusion about off-bed cleaning or end moves. No multicolour claim. |
+| [Centauri Carbon 2](ECC2.json), ECC204, black and white PLA | Five layers; 3,381 G1, one G2; 43 wipes; five filament changes. 13m 18s, 439.36 / 1,186.15 mm, 1.32 / 3.57 g. | **No-go.** Eight differences. `SupportSpotsGenerator` reports first-material-only behavior twice even with two PLAs and an empty plate warning. No mixed-material, support or physical purge claim. |
 
 Both also require traceable same-source builds and the dependency and rights
 work below. No other bed, material, nozzle, printer, format, desktop GUI,
@@ -25,6 +27,8 @@ Linux amd64 execution (tested via x86-64 translation on ARM64, Docker
 
 ```sh
 sh engines/elegoo-slicer/run.sh
+# Also build the independent source probe and run four factory-fed slices:
+sh engines/elegoo-slicer/run.sh --factory
 python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
@@ -42,7 +46,7 @@ Docker default seccomp, two CPUs, 2 GiB, 128 PIDs, 64 MiB no-exec `/tmp`,
 25 s per CLI and 90 s per printer. Each invocation gets a new working,
 data and home directory and an explicit log file. The runner compares
 JSON exactly and removes its temporary tag and staging directory. An
-error, timeout or diff is not a pass. Only the second command is the
+error, timeout or diff is not a pass. Only the last command is the
 ordinary offline CI test; it does not fetch or run the release.
 
 ## What was measured
@@ -92,10 +96,10 @@ ordinary offline CI test; it does not fetch or run the release.
    slicing. Only `filament_colour` and `flush_volumes_matrix` change from
    step 2. Check selected fields and all supplied G-code templates against
    the native export (641 / 642 keys), then measure the completed G-code
-   separately. This proves how the release consumes **our** flattening,
-   not that the GUI would resolve it identically. Obtain a clean matching
-   vendor project/settings export independently of this helper before
-   promoting either baseline.
+   separately. Keep these reports as **flattened controls**, not factory
+   profiles. `--factory` runs a fourth invocation per bed using the
+   [actual vendor preset loader](factory/README.md), without changing the
+   earlier pins. This is not a GUI session or project round trip.
 
 Both reports pin raw exports, STL and flattened input bytes, the executable
 block including comments, and the entire G-code replacing only the
@@ -136,8 +140,8 @@ settings or outputs enter the vendor runs.
 
 ## Build and distribution blockers
 
-- The reproducible build here is the **test runtime**, not a rebuilt
-  desktop executable. No patches. Ubuntu 24.04 amd64 base by digest,
+- The release build here is a **test runtime**, not a rebuilt desktop
+  executable. No release patches. Ubuntu 24.04 amd64 base by digest,
   pinned CA bootstrap, signed 2026-12-20 snapshot, full `dpkg-query -W`
   digest, SquashFS tools 4.6.1, Python 3.12.3, glibc 2.39, binutils 2.42,
   WebKitGTK 2.52.6. [Release file hashes](release.sha256) cover the ELF
