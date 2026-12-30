@@ -41,6 +41,9 @@ class PrusaSelection(unittest.TestCase):
     def test_config_reader_without_upstream(self) -> None:
         self.compile_and_run("config/reader_test.cpp")
 
+    def test_stock_plan_selection_and_placement_without_upstream(self) -> None:
+        self.compile_and_run("stock/fixture_test.cpp")
+
     def test_serial_scheduler_without_upstream(self) -> None:
         self.compile_and_run("wasm/serial_test.cpp")
 
@@ -67,6 +70,8 @@ class PrusaSelection(unittest.TestCase):
                     "-pedantic",
                     "-I",
                     root,
+                    "-I",
+                    root / "engines/prusaslicer",
                     root / "engines/prusaslicer" / source,
                     "-o",
                     binary,

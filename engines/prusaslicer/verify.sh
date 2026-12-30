@@ -17,6 +17,7 @@ case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
     1:--config-wasm-build) target=config-wasm-digest ;;
+    1:--stock-plan-build) target=stock-plan-digest ;;
     1:--config|1:--snapshot|1:--config-wasm)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
@@ -67,7 +68,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -83,7 +84,7 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
-if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
+if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target" = stock-plan-digest ]; then
     mkdir "$tmp/config"
     cp "$dir/config/observer.cpp" "$dir/config/options.hpp" "$dir/config/record.hpp" "$tmp/config/"
     if [ "$target" = config-digest ]; then
@@ -99,7 +100,12 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
     fi
 fi
 if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
-    if [ "$target" = config-wasm-digest ] || [ "$mode" = --config-wasm ]; then
+    if [ "$target" = stock-plan-digest ]; then
+        mkdir "$tmp/stock"
+        cp "$dir/stock/fixture.hpp" "$dir/stock/reference.cpp" "$dir/stock/wasm.hpp" "$tmp/stock/"
+        cp "$dir/config/config.sha256" "$tmp/config/"
+    fi
+    if [ "$target" = config-wasm-digest ] || [ "$mode" = --config-wasm ] || [ "$target" = stock-plan-digest ]; then
         mkdir -p "$tmp/config"
         cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
     fi
@@ -110,11 +116,11 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm)
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm|--stock-plan-build)
             set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
-    if [ "$target" = surface-digest ] || [ "$target" = pattern-digest ]; then
+    if [ "$target" = surface-digest ] || [ "$target" = pattern-digest ] || [ "$target" = stock-plan-digest ]; then
         # Keep the native and cross compiles sequential. Export no binaries
         # and print the proposed pair only after both baseline checks pass.
         pair=${target%-digest}

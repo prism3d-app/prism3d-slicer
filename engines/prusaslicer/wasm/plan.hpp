@@ -10,6 +10,13 @@
 
 namespace prism3d::prusa {
 
+#ifdef PRUSA_STOCK_PLAN
+struct StockMesh : Mesh {
+    const Slic3r::DynamicPrintConfig &settings;
+};
+struct OutsideStockBed {};
+#endif
+
 // One synthetic plate, not an arbitrary config loader or an exporter.
 class Plan : public Contours {
     Slic3r::DynamicPrintConfig config;
@@ -30,9 +37,17 @@ class Plan : public Contours {
         // Contours rejects negative coordinates. The default bed is
         // an origin-aligned rectangle and the fixture spans exactly 3 mm.
         const auto &corner = config.option<ConfigOptionPoints>("bed_shape")->values.at(2);
+#ifdef PRUSA_STOCK_PLAN
+        if (!bounds.manifold() || bounds.min.z() != 0 || bounds.max.z() != 3 ||
+            bounds.max.z() > config.opt_float("max_print_height"))
+            return false;
+        if (bounds.max.x() > corner.x() || bounds.max.y() > corner.y())
+            throw OutsideStockBed{};
+#else
         if (!bounds.manifold() || bounds.min.z() != 0 || bounds.max.z() != 3 ||
             bounds.max.x() > corner.x() || bounds.max.y() > corner.y())
             return false;
+#endif
         model.add_object("fixture", "", std::move(solid))->add_instance();
         return true;
     }
@@ -64,6 +79,13 @@ class Plan : public Contours {
     }
 
 public:
+#ifdef PRUSA_STOCK_PLAN
+    bool setup(const StockMesh &input)
+    {
+        config = input.settings;
+        return !config.opt_bool("complete_objects") && Contours::setup(input);
+    }
+#else
     bool setup(const Mesh &input)
     {
         config = Slic3r::DynamicPrintConfig::full_print_config();
@@ -72,6 +94,7 @@ public:
         config.normalize_fdm();
         return config.validate().empty() && !config.opt_bool("complete_objects") && Contours::setup(input);
     }
+#endif
 
     template<class Check>
     bool slice(Check check)
