@@ -249,9 +249,10 @@ and rounded volumes before reporting each trace. It then requires the
 conformance suite and exact retry for every mesh. The [first ARM64
 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52701518922)
 timed out in the cavity conformance worker before it could report the
-cavity or islands traces. Each such worker runs multiple planning calls.
-The five-second deadline is unchanged: a timeout still fails the run,
-even when all five differences have already been reported.
+cavity or islands traces. The [second replay](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8214744024)
+reported all five before timing out on islands. All five differences
+started at point 1 of the affected path, with no shared suffix. Both
+probes reproduced every browser layer after undoing translation.
 
 - `raw` locates the first observable choice in the ordered fill: where
   to start, which XY to visit next, or whether to end the path. Layer,
@@ -281,18 +282,67 @@ even when all five differences have already been reported.
   probe replaces the baseline or recreates the native instance/indexing
   path. No sensitivity result is assumed.
 
-Run `bun test engines/prusaslicer/wasm/plan-trace.test.mjs` without Docker
-for synthetic controls including one-unit drift, added vertices, reversal,
-path termination, grid boundaries, non-fill changes and malformed counts.
-These controls don't supply measured coordinates for the five layers.
+### Which end of the first sweep?
+
+The [default top and bottom patterns](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/PrintConfig.cpp#L1107-L1134)
+are monotonic. [Solid surfaces can also select monotonic infill](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L164-L183).
+In that branch Prusa [builds regions and starts a fresh `mt19937_64`](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2857-L2877).
+For each ant it [samples an eligible region index, then uses the next
+generator word for orientation](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2424-L2442).
+This chooses [low or high on the region's left sweep](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L1602-L1626)
+**before** rotation back into plate coordinates. A [strictly shorter
+path](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2552-L2576)
+replaces the best one; a tie does not.
+
+- The build runs a [two-case control](wasm/first-choice.cpp) under
+  native Clang and Emscripten/Node. Only its text reaches the harness.
+  `isolated monotonic first choice` reports the zero-based queue index,
+  whether sampling advanced the generator, the orientation word and end.
+  With one eligible region, index 0 is certain but the number of draws
+  is not. In a separate x86-64 check, libstdc++ 12 advanced and chose
+  `left.low`; libc++ 14 did not advance and chose `left.high`. With two
+  choices both advanced but picked different indices. These are not
+  results for the pinned toolchains or measurements of the planner's
+  actual queue, path costs or winning ant.
+- For a changed start, `firstMoves.between` is browser minus native XY.
+  Each `step` is point 2 minus point 1. `collinear` checks for an exact
+  zero cross product with `between`; `towardOtherStart` checks for a
+  positive projection toward the other start. Both use integer products,
+  not a tolerance. The [reported starts](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8214744024)
+  differ along Y on both layer 14s and diagonally on roof 1 and hollow 3;
+  islands 15 has delta (-739538, -739537). Rounding after rotation can
+  affect collinearity. Starting at opposite ends can also change the next
+  connection, not simply reverse a polyline. Neither test excuses drift.
+
+### Timing repeated planning
+
+One `plan_conformance` invocation makes seven full planning passes in
+one instance: the control, cancellation at 85 and 100%, three output
+limits and the exact retry. Earlier refusals and stops remain in the
+[same suite](../../families/slic3r/conformance.hpp). The [worker](wasm/worker.mjs)
+posts phase boundaries to the [page](wasm/run-worker.mjs). `ms` contains
+completed worker intervals: fetch through body read, digest through pin
+check, compile through import inspection, instantiation and execution
+(initialization, input copy, the entire exercise and output copy).
+`elapsedMs` and `sinceMessageMs` are page times since the timer started
+and since receipt of the last boundary, not per-pass CPU times.
+
+The page includes the last known phase and completed intervals in the
+timeout error even if WASM never returns. Progress cannot reset the
+five-second timer. A timeout still terminates the worker and fails the
+run; the 120-second outer guard also stays in place. Measure the slow
+phase before proposing a build or harness optimization.
+
+Run `bun test engines/prusaslicer/wasm` without Docker for synthetic
+trace, timing, timeout and cleanup tests.
 
 ### Next blockers
 
 The trace sees `region.fills().as_polylines()`, not the first internal
 branch that differs. To establish cause, compare the classified surfaces
 and pattern parameters at [Layer::make_fills](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L492-L565)
-before tracing intersections and connection choices in the selected
-pattern. The comparator shares upstream code and is not independent
+before tracing intersections, eligible regions, orientation costs and the
+winning path in the selected pattern. The comparator shares upstream code and is not independent
 qualification. Still need bounded
 profile resolution, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings

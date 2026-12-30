@@ -166,14 +166,26 @@ RUN --network=none em++ @flags module.cpp deny.cpp *.o --no-entry -sSTANDALONE_W
     -o probe.wasm && sha256sum probe.wasm && wc -c probe.wasm && \
     node -e 'require("assert").deepStrictEqual(WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync("probe.wasm"))), [])'
 
+# Build-only standard library controls. Keep both planner binaries untouched.
+FROM configured AS native-choice
+COPY wasm/first-choice.cpp .
+RUN --network=none clang++ -std=c++17 -O0 -DNDEBUG first-choice.cpp -o choice && ./choice > /native-choice.txt
+
+FROM cross AS wasm-choice
+COPY wasm/first-choice.cpp .
+RUN --network=none em++ -std=c++17 -O0 -DNDEBUG -fwasm-exceptions first-choice.cpp -o choice.js && \
+    node choice.js > /wasm-choice.txt
+
 FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser
 WORKDIR /test
 COPY --from=module /cross/probe.wasm .
 COPY --from=process /cross/plan.wasm .
 COPY wasm/module.sha256 wasm/plan.sha256 ./
 RUN --network=none sha256sum -c module.sha256 plan.sha256
+COPY --from=native-choice /native-choice.txt .
+COPY --from=wasm-choice /wasm-choice.txt .
 COPY node_modules/ node_modules/
-COPY wasm/browser.mjs wasm/worker.mjs wasm/plan-trace.mjs ./
+COPY wasm/browser.mjs wasm/worker.mjs wasm/run-worker.mjs wasm/plan-trace.mjs ./
 USER pwuser
 ENV HOME=/tmp
 CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeout 120 node browser.mjs"]
