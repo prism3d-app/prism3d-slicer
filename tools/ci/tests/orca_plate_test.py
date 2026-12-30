@@ -31,6 +31,13 @@ class CompactBuild(unittest.TestCase):
             "".join(f"{sha(f.encode())}  {f}\n" for f in artifacts.FILES)
         )
 
+    def test_reject_capture_from_a_different_client_before_interpreting_jobs(self):
+        client = self.root / "consumer.js"
+        client.write_bytes(b"packed client")
+        with patch.object(evidence, "CLIENT", client):
+            with self.assertRaisesRegex(ValueError, "wrong packed SDK consumer"):
+                evidence.verify_build({"clientSha256": sha(b"in-tree client")}, {}, self.root)
+
     def test_exact_patch_site_and_no_diagnostic_in_the_link(self):
         resources = Path("qualification/resources")
         inputs.verified(resources / "history/history.patch", compact.HISTORY)

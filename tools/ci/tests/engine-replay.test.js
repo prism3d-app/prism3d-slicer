@@ -75,8 +75,14 @@ exit "$RESULT"
 
 const short = {
   status: "blocked", variant: "segmented", artifacts: { "plate.wasm": "fixture", "test.worker.js": "worker" },
+  clientSha256: "a".repeat(64),
   jobs: {
-    pair: { bedTrigger: { affectedSlots: ["0", "1"] }, warnings: ["raw capture"] },
+    pair: {
+      bedTrigger: { affectedSlots: ["0", "1"] }, warnings: [{ code: "orca.1000C001", message: "raw capture" }],
+      recipe: { selection: { target: { printer: "U1" }, format: "gcode" } },
+      raw: [{ bytes: 42, sha256: "first" }, { bytes: 42, sha256: "repeat" }],
+      estimates: { grams: 0.5, seconds: 12 }, normalized: "commands",
+    },
     second: { bedTrigger: null },
   },
   capacity: { pins: { wasm: "fixture", worker: "worker" } }, u1: "native comparison not run",
@@ -110,10 +116,20 @@ test("each manual option dispatches exactly its fixed experiment", () => {
       });
       expect(result.stdout.toString()).not.toContain("raw capture");
     }
+    if (name === "orca-sdk") {
+      const summary = JSON.parse(result.stdout);
+      expect(summary.clientSha256).toBe(short.clientSha256);
+      expect(summary.downloads.pair).toEqual({
+        printer: "U1", format: "gcode", files: short.jobs.pair.raw,
+        estimates: { grams: 0.5, seconds: 12 }, normalized: "commands", warningCodes: ["orca.1000C001"],
+      });
+      expect(result.stdout.toString()).not.toContain("raw capture");
+    }
   }
 });
 
 test("a compact run cannot report the baseline or another worker's evidence", () => {
+  expect(replay(["orca-sdk"], { ...short, clientSha256: undefined }).exitCode).not.toBe(0);
   expect(replay(["orca-compact-capacity"], full).exitCode).not.toBe(0);
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);

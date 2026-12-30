@@ -22,6 +22,22 @@ docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b561076756
 sh engines/orca-adapter/verify.sh
 ```
 
+This is the headless **API** replay (`orca-sdk` in Engine replay). No
+Prism3D checkout, editor, HTTP service or printer is needed. The
+[consumer build](../../tools/ci/build-sdk-consumer.sh) packs this SDK,
+bundles the trusted catalog projection separately and compiles the
+[caller](consumer.ts) in a temporary directory with only that projection
+and the packed public exports. The four pinned engine artifacts are
+unchanged. The browser uses the packed client, not the in-tree bundle
+produced alongside the worker. `clientSha256` identifies that client
+separately from the engine build.
+
+For each of the seven short cases, the workflow's `downloads` summary
+reports the printer, format, initial and retry byte counts and SHA-256s,
+normalized command digest, estimates and warning codes. Raw G-code and
+full receipts stay on the runner. The short replay verifies checked
+downloads and regression fixtures, **not** independent release parity.
+
 For the independent comparison, run the following **instead of** the last
 line. It also needs the [existing ARM64 CLI launcher prerequisites](../../tools/ci/orca_cli/README.md#reproduce-locally),
 including a local Prism3D Git checkout containing `e3ac339c`. This checks
@@ -169,7 +185,10 @@ requires `--sections --capacity APP`. Other replays never use the cache.
    selection, **not** upstream printability. No profile path or native
    template comes from a document.
 3. [The offline consumer](consumer.ts) calls public `createClient`,
-   validates then submits the saved recipe, and reads the resulting Blob.
+   runs `describe`, `validate` and `slice` with separate request IDs,
+   then measures the downloaded Blob with Web Crypto. `matchesResult`
+   checks those bytes and the original validated recipe before the caller
+   reads any G-code or runs the large-file inspection.
    The [test host](test.worker.ts) supplies a trusted, locally compiled
    module factory to the [shared worker](../../families/slic3r/worker.ts).
    [Artifact locks](artifacts.sha256) are checked before execution.

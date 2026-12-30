@@ -111,3 +111,11 @@ Run `bun run test:browser` after installing Chromium. The
 discovery, unsupported settings, cancellation, failure, recovery and
 an actual download. The [worker](../packages/sdk/browser/triangle.worker.ts)
 reports a transformed triangle coordinate, not printable G-code.
+
+The same test also loads the [Orca caller](../engines/orca-adapter/consumer.ts)
+against the packed SDK. With a synthetic catalog it rejects an unsupported
+setting and an edited plate before requesting the module, then refuses
+the wrong module bytes. For actual upstream slicing, run the
+[headless Orca API replay](../engines/orca-adapter/README.md#reproduce).
+It exercises both Snapmaker printer targets in stock OrcaSlicer and
+checks complete downloads. It does not install or qualify an engine.
