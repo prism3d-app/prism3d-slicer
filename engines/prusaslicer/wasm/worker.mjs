@@ -1,7 +1,7 @@
 // Local experiment only. Never instantiate package JavaScript or provide
 // WASI, a filesystem, callbacks, shared memory or any other imports.
 const capacity = 128 * 1024;
-const operations = ["slice", "conformance", "encode", "decode", "infill", "infill_conformance"];
+const operations = ["slice", "conformance", "encode", "decode", "infill", "infill_conformance", "plan", "plan_conformance"];
 
 function valid(bytes, limit) {
   return Number.isSafeInteger(limit) && limit >= 0 && limit <= capacity &&
@@ -9,15 +9,19 @@ function valid(bytes, limit) {
 }
 
 async function run({ pin, op, bytes, limit }) {
-  const payload = await (await fetch("/probe.wasm")).arrayBuffer();
+  const index = operations.indexOf(op);
+  if (index === -1 || !valid(bytes, limit)) return "input";
+  const payload = await (await fetch(op.startsWith("plan") ? "/plan.wasm" : "/probe.wasm")).arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", payload);
   if (new Uint8Array(digest).toHex() !== pin) return "digest";
   const module = await WebAssembly.compile(payload);
   if (WebAssembly.Module.imports(module).length !== 0) return "imports";
-  const index = operations.indexOf(op);
-  if (index === -1 || !valid(bytes, limit)) return "input";
 
   const { exports: wasm } = await WebAssembly.instantiate(module, {});
+  return exercise(wasm, index, bytes, limit);
+}
+
+function exercise(wasm, index, bytes, limit) {
   wasm._initialize();
   const memory = wasm.memory.buffer;
   if (!(memory instanceof ArrayBuffer) || memory.byteLength !== 16 * 1024 * 1024) throw Error("memory");

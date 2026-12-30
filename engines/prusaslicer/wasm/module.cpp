@@ -1,10 +1,14 @@
+#ifdef PRUSA_PLANNER
+#include "plan.hpp"
+#else
 #include "infill.hpp"
 #include "codec.hpp"
+#endif
 
 namespace {
 using namespace prism3d;
 constexpr size_t capacity = 128 * 1024;
-enum class Operation : unsigned { slice, conformance, encode, decode, infill, infill_conformance };
+enum class Operation : unsigned { slice, conformance, encode, decode, infill, infill_conformance, plan, plan_conformance };
 float buffer[capacity / sizeof(float)];
 std::string result;
 
@@ -39,12 +43,17 @@ int geometry(size_t size, size_t limit, bool conformance)
 
 int dispatch(Operation op, size_t size, size_t limit)
 {
+#ifdef PRUSA_PLANNER
+    if (op == Operation::plan || op == Operation::plan_conformance)
+        return geometry<prusa::Plan>(size, limit, op == Operation::plan_conformance);
+#else
     if (op == Operation::slice || op == Operation::conformance)
         return geometry<prusa::Contours>(size, limit, op == Operation::conformance);
     if (op == Operation::infill || op == Operation::infill_conformance)
         return geometry<prusa::Infill>(size, limit, op == Operation::infill_conformance);
     if (op == Operation::encode || op == Operation::decode)
         return finish(prusa::convert(reinterpret_cast<char *>(buffer), size, op == Operation::encode, limit));
+#endif
     return -1;
 }
 } // namespace

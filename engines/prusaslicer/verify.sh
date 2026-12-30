@@ -32,6 +32,7 @@ mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
 if [ "$target" = fixtures ]; then
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
+    fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"

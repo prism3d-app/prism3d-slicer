@@ -13,6 +13,7 @@ struct Mesh {
 // Contour experiment only. No profile projection, toolpaths or printer
 // output. The mesh never goes through a file reader or repair pipeline.
 class Contours {
+protected:
     indexed_triangle_set mesh;
 
     bool prepare_solid()
@@ -22,7 +23,6 @@ class Contours {
                Slic3r::its_volume(mesh) > 0;
     }
 
-protected:
     Layers layers;
 
 public:

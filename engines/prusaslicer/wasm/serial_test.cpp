@@ -1,4 +1,5 @@
 #include "serial.hpp"
+#include "grid.hpp"
 #include "pipeline.hpp"
 #include <cassert>
 
@@ -15,6 +16,20 @@ void ranges()
     tbb::parallel_for(tbb::blocked_range<int>(1, 1), visit, tbb::simple_partitioner{});
     tbb::parallel_for(tbb::blocked_range<int>(2, 9, 3), visit, tbb::simple_partitioner{});
     assert((visited == std::vector<int>{2, 3, 4, 5, 6, 7, 8}));
+}
+
+void grid()
+{
+    int count = 0;
+    const auto visit = [&](const tbb::blocked_range2d<int> &r) {
+        ++count;
+        assert(r.rows().begin() == -1 && r.rows().end() == 2);
+        assert(r.cols().begin() == 4 && r.cols().end() == 9);
+    };
+    tbb::parallel_for(tbb::blocked_range2d<int>(0, 0, 1, 4), visit);
+    tbb::parallel_for(tbb::blocked_range2d<int>(0, 2, 4, 3), visit);
+    tbb::parallel_for(tbb::blocked_range2d<int>(-1, 2, 4, 9), visit);
+    assert(count == 1);
 }
 
 void groups()
@@ -65,6 +80,7 @@ void pipeline(bool cancel)
 int main()
 {
     ranges();
+    grid();
     groups();
     pipeline(true);
     pipeline(false);

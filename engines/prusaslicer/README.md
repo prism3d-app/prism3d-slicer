@@ -2,9 +2,10 @@
 
 This is a test port for [#24](https://github.com/prism3d-app/prism3d-slicer/issues/24),
 not a qualified package, a desktop launcher, a server executor or an independent
-reference. Linux ARM64 runs the print pipeline. The [browser experiment](#serial-wasm32)
-slices meshes, generates rectilinear infill paths on fixed surfaces and
-separately exercises the native output codec. **It cannot turn a plate into
+reference. Linux ARM64 runs the print pipeline and exporter. The
+[browser experiment](#serial-wasm32) runs `Print::process` on synthetic
+plates, plus separate mesh, infill and output codec controls. **No-go:
+five fill layers differ from native and the browser cannot generate
 printer instructions.** Do not offer these
 results to a printer. Keep both shells disabled pending [#7](https://github.com/prism3d-app/prism3d-slicer/issues/7)
 and [#13](https://github.com/prism3d-app/prism3d-slicer/issues/13).
@@ -58,8 +59,9 @@ The frozen #19 ARM64 Emscripten 6.0.10 toolchain targets wasm32 with native
 WASM exceptions, 16 MiB fixed linear memory including a 1 MiB stack, and
 no filesystem. The cross build uses Prusa's `deps/+ZLIB` 1.3.1 source
 and hash, the existing LibBGCode and heatshrink pins and Debian headers
-from the signed native toolchain. Check the [comparator](wasm/reference.sha256) and
-[module](wasm/module.sha256) pins before use. The [worker](wasm/worker.mjs)
+from the signed native toolchain. Check the [comparator](wasm/reference.sha256),
+[small probe](wasm/module.sha256) and [planner](wasm/plan.sha256) pins before
+use. The [worker](wasm/worker.mjs) loads only one module per invocation. It
 also checks SHA-256 and requires **zero imports** before instantiation.
 Standard-stream callbacks pulled in by musl would otherwise request
 `fd_write`, `fd_seek` and `fd_close`; locale selection also pulls in
@@ -95,6 +97,19 @@ an approved import policy or a measured production budget.
   separate native loop and writer. Check path counts, placement and
   alternating first segments separately. Refuse the whole job if even
   one region produces no paths, including a second 0.1 mm wide island.
+- **Plate planning.** The [planner](wasm/plan.hpp) receives only the
+  local triangles, not sections, paths or G-code. Use one closed solid
+  mesh (possibly with multiple islands), one model instance, one region,
+  Z from 0 to 3 mm and the default 200 × 200 mm bed. Start with upstream
+  `DynamicPrintConfig::full_print_config()` (0.4 mm nozzle, Arachne,
+  20% stars, monotonic top and bottom), setting first and subsequent layer
+  heights to 0.2 mm. No printer catalog or user settings. Normalize and
+  validate, then run `Print::apply`, `validate` and `process`. Require
+  all nine object steps, support alerts, tool ordering and skirt/brim
+  complete. Compare 15 layers of actual planned perimeters and fills
+  against the native comparator, which places the indexed mesh via its
+  instance offset and sets the heights using typed options. These are
+  **pre-export** paths, not the eventual nozzle moves.
 - **Output.** For each target, decode the native exporter's BGCODE with
   checksums. Separately encode its native ASCII using upstream LibBGCode
   `from_ascii_to_binary` with Prusa's actual `GCodeProcessor::get_binarizer_config()`,
@@ -112,17 +127,15 @@ an approved import policy or a measured production budget.
   block data at 128 KiB each. The [suite](wasm/browser.mjs) checks zero,
   one byte short and exact limits, bad digest, invalid geometry, wrong
   format, checksum corruption, truncation and recovery. It runs the common
-  conformance suite in WASM for each contour and infill control. No
+  conformance suite in WASM for each contour, infill and plan control. No
   arbitrary file support.
 
 ### Serial scheduling
 
-The `schedule` stage builds **objects**, not a runnable print. It compiles
-the upstream `Print::process` body unchanged, including both object passes,
-support checks, wipe tower, skirt/brim and collision checks. It also compiles
-`PrintApply`, `PrintObject`, `PrintObjectSlice`, model/configuration,
-perimeter, fill, support and G-code units at `-O0`. The module links only
-the smaller executable experiment at `-O2`. Both use the same serial headers:
+The `process` stage links the unchanged upstream `Print::process` body
+from `schedule`, including both object passes, support checks, wipe tower,
+skirt/brim and collision checks. Compile the planner at `-O0`, reusing
+the small probe's `-O2` geometry objects. Both use the same serial headers:
 
 - Replace `Thread.hpp` only in the cross build. There is no Boost.Thread
   pool to name or observe. [Initialize](wasm/scheduler.hpp) the worker's
@@ -138,17 +151,40 @@ the smaller executable experiment at `-O2`. Both use the same serial headers:
   [unit test](wasm/serial_test.cpp) covers uneven ranges, grouped work,
   delayed output, exceptions and retry. The browser uses the same
   partitioner for regions and the same filters for layers, not the G-code
-  filters themselves. These are not general TBB or thread emulations.
-- Defer only the pinned `FillBase.cpp` global cache warmup, which creates
-  every fill pattern just to query bridge flow. The unmodified lazy
-  `Fill::use_bridge_flow` still requires every implementation if called;
-  this fixed rectilinear probe does not call it. Remove the edit when the
-  full pattern set links, and the serial headers when upstream supports
-  serial execution.
+  filters themselves. Run Lightning's [rectangular search](wasm/grid.hpp)
+  as one nonempty range. These are not general TBB or thread emulations.
+- The small probe alone defers `FillBase.cpp`'s global cache warmup.
+  The planner links every fill pattern and runs the original initializer.
+  Remove the serial headers when upstream supports serial execution.
+
+### Planner dependencies and refusals
+
+- Build bundled admesh, GLU tessellation and the filament mixer. Fix the
+  misplaced `template` keyword on Boost.QVM's runtime index overload.
+  Use Debian's CGAL headers with `CGAL_DISABLE_GMP` and
+  `CGAL_ALWAYS_ROUND_TO_NEAREST` (outward interval bounds via `nextafter`,
+  no FPU mode switches). Keep the Voronoi planarity predicates. Build
+  reentrant Qhull and its C++ wrapper from [8.0.2](https://github.com/qhull/qhull/tree/v8.0.2),
+  pinned in the [recipe](wasm/Dockerfile) to match the Debian headers.
+  Include Qhull's `COPYING.txt`, GLU and CGAL terms in any licensing review.
+- [Offline bindings](wasm/offline.cpp) return the C unavailable indicators
+  for CPU and wall time (Qhull diagnostics and run ID, not geometry).
+  Trap WASI clock, input, exit and descriptor duplication rather than
+  adding imports. Initialize placeholder time to the UTC epoch and omit
+  environment variables. Use standard C++ paths for filename operations,
+  not a virtual filesystem. Extract the upstream thumbnail validator,
+  translation callback, UTF-8 and duration helpers from pinned units;
+  no image compression or desktop utilities.
+- `complete_objects` is forbidden. The call to the Z3-backed sequential
+  checker throws if reached; it never claims there is no collision. The
+  ordinary conflict checker runs. Fuzzy skin's random source also throws.
+  Keep these features unsupported until the solver, geometry resources
+  and randomness policy are available. `GCode.cpp` and `ArrangeHelper.cpp`
+  remain compile checks only. `GCodeProcessor` supplies wipe tower tags.
 
 ### Observed results
 
-Chromium 161.0.8219.4, 447,572-byte module. The three complete layer
+Chromium 161.0.8219.4, 447,572-byte small probe. The three complete layer
 streams matched native exactly, including point order and hole winding:
 
 | Mesh | Triangles | Bytes | Layer stream SHA-256 |
@@ -182,26 +218,35 @@ box shifted 14 mm along X (`islands`):
 These are observations, not size pins. The conversion test does not
 compare the two different kinds of binary file for byte equality.
 
+The 14,257,317-byte planner emits 15 records of little-endian 32-bit
+words: print Z in µm, then perimeter and fill collections. Each collection
+has total volume rounded to nL, a path count, and each path's point count
+and XY pairs in Prusa units after the instance shift. This does not record
+variable widths, speeds, warnings, support paths or skirt geometry.
+
+| Mesh | Native / WASM bytes | Differing fill layers (1-based) |
+| --- | ---: | --- |
+| Box | 9,924 / 9,924 | none |
+| Triangular prism | 5,320 / 5,336 | 1 (50 vs 52 points) |
+| Cavity | 11,420 / 11,420 | 3, 14 |
+| Two islands | 20,500 / 20,500 | 14, 15 |
+
+All 60 perimeter collections, path counts and rounded collection volumes
+matched. **No-go:** five fill coordinate streams differ. The
+[regression test](wasm/browser.mjs) checks exact digests on both sides
+and the affected layers, including same-size differences. It must report
+the three blocked cases, not just reproduce the box. No tolerance or
+equivalence claim. A change on either side requires investigation.
+
 ### Next blockers
 
-Force the print entry point to stay live in the `module` build stage:
-
-```sh
-em++ @flags print/*.o *.o --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
-  -Wl,--export=_ZN6Slic3r5Print7processEv,--error-limit=0 -o full.wasm
-```
-
-This link **fails**. Among the unresolved symbols are `Layer::make_perimeters`,
-`ToolOrdering::ToolOrdering`, `WipeTower::generate`, `s_multiple_beds`,
-`resources_dir` and `Sequential::check_ScheduledObjectsForSequentialConflict`
-(upstream `libseqarrange` requires Z3). Keep those checks, not empty
-implementations. Forcing `process` alone does not exercise construction,
-profile resolution, `apply`, validation or export. Still need their
-dependency closure, bounded profile input and temporary ASCII plus seekable
-BGCODE reread. `GCode.cpp` also looks up `SLIC3R_PREPARED_BY_INFO`, which
-would hit the environment trap. Linking the processor's configuration
-does not execute its postprocessor. No WASM full print, generated G-code,
-estimate computation or preview is claimed.
+Trace the divergent fills before export. Isolate placement and vertex
+order from numeric and scheduling differences; the comparator shares
+upstream code and is not independent qualification. Still need bounded
+profile resolution, the real G-code generator and postprocessor with
+bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
+and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its
+template RNG from the clock; both require an explicit offline policy.
 
 ## Binding
 
