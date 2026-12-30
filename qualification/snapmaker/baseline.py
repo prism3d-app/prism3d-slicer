@@ -195,7 +195,7 @@ def baseline(archives: Path, stock_run: Path) -> dict:
             "expectedGenerator": "Snapmaker Orca 2.4.3",
             "native": None,
             "wasm": None,
-            "decision": "no-go: no admitted Snapmaker runtime or browser candidate; retain settings",
+            "decision": "no-go: ARM64 Flatpak inputs only; no browser candidate; retain settings",
         },
         "orca": {
             "source": inputs.STOCK,
