@@ -12,6 +12,7 @@ from . import artifacts, capacity, diagnostics
 
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
+CLIENT = Path("target/sdk-browser/orca/consumer.js")
 # Repeatability locks. Only --capacity also compares pair to native.
 CONTROLS = {
     "pair": "5bf06865ee93cc482fc763ebabe17285c7017ab6325d8635bff0851cc447dd12",
@@ -26,6 +27,7 @@ def require(test, reason):
 
 
 def verify_build(capture, pins, out):
+    require(capture["clientSha256"] == gate.sha(CLIENT.read_bytes()), "wrong packed SDK consumer")
     for name, digest in pins.items():
         require(gate.sha((out / name).read_bytes()) == digest, f"changed {name}")
     require(
@@ -292,6 +294,7 @@ def main(variant, path, app=None):
         "status": "blocked",
         "variant": variant,
         "artifacts": pins,
+        "clientSha256": capture["clientSha256"],
         "buildSha256": provenance.identity(recipe),
         "browser": capture["chromium"],
         "closed": capture["closed"],

@@ -258,7 +258,8 @@ try {
   const peak = await memory("peak");
   assert.ok(peak > 0 && peak <= await memory("max"));
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
-  console.log(JSON.stringify({ pins, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
+  const clientSha256 = hash(assets.get("/consumer.js"));
+  console.log(JSON.stringify({ pins, clientSha256, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();

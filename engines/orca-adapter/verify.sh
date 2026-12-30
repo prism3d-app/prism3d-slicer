@@ -40,9 +40,11 @@ else
     bun build "$src/consumer.ts" "$src/test.worker.ts" --target browser --outdir "$out" >&2
 fi
 (cd "$out" && shasum -a 256 -c - >&2) < "$temp/lock"
-# Mount only the test host inputs, never the independent native results.
+# Keep the pinned worker build intact. Run only the external client's bundle,
+# never the in-tree consumer built alongside the worker or a previous fallback.
+sh tools/ci/build-sdk-consumer.sh >&2
 mkdir "$temp/web"
-cp "$out/consumer.js" "$out/test.worker.js" "$out/plate.wasm" "$out/catalog.json" "$temp/web/"
+cp target/sdk-browser/orca/consumer.js "$out/test.worker.js" "$out/plate.wasm" "$out/catalog.json" "$temp/web/"
 if [ -n "$mode" ]; then sh "$src/build.sh" --reference >&2; fi
 docker run --rm --pull never --network none --read-only --user pwuser --tmpfs /tmp:rw,size=512m \
     --memory="$memory" --memory-swap="$memory" --cpus=2 --pids-limit=256 --cap-drop ALL \

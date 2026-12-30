@@ -72,6 +72,7 @@ class SectionReuse(unittest.TestCase):
             failed = subprocess.run(command, cwd=root, env=env, capture_output=True)
             self.assertEqual(failed.returncode, 18, failed.stderr)
             self.assertTrue((root / "launched").exists())
+            self.assertEqual((root / "launched").read_text(), "packed-client")
 
     @staticmethod
     def digests(wasm, worker, glue="glue"):
@@ -112,6 +113,10 @@ class SectionReuse(unittest.TestCase):
             tool.chmod(0o755)
 
         stub("bunx", 'test "$1" = tsc\n')
+        (root / "tools/ci/build-sdk-consumer.sh").write_text(
+            "set -eu\nmkdir -p target/sdk-browser/orca\n"
+            "printf packed-client > target/sdk-browser/orca/consumer.js\n"
+        )
         stub("node", 'test "$1" = qualification/resources/reuse/fixtures.mjs\n')
         stub("bun", """
 test "$1" = build
@@ -127,7 +132,16 @@ printf '%s' "$name" > "$out/test.worker.js"
 case "$1" in
     info) echo arm64; exit ;;
     buildx) test "$2" = build ;;
-    *) touch launched; exit 18 ;;
+    run)
+        for arg in "$@"; do
+            case "$arg" in
+                */web:/project/target/orca-adapter:ro)
+                    cat "${arg%%:*}/consumer.js" > launched
+                    exit 18 ;;
+            esac
+        done
+        exit 19 ;;
+    *) exit 20 ;;
 esac
 for arg in "$@"; do
     case "$arg" in

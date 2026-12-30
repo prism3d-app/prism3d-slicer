@@ -28,10 +28,14 @@ case "$1" in
         jq -e --arg variant "$variant" --arg mode "${1-}" '
             select(.variant == $variant and .artifacts["plate.wasm"] == .capacity.pins.wasm) |
             select(.capacity.pins.worker != null and .artifacts["test.worker.js"] == .capacity.pins.worker) |
+            select(.clientSha256 | strings | test("^[0-9a-f]{64}$")) |
             select(.status == "blocked" and .capacity.pins.wasm != null) |
             select($mode == "" or (.capacity.native != null and .u1.status == "blocked")) |
             select($variant != "sections" or (.capacity.sections.nine != null and .capacity.sections.wide != null)) |
-            {status, variant, buildSha256, artifacts, browser, closed, peakBytes, noGo,
+            {status, variant, buildSha256, clientSha256, artifacts, browser, closed, peakBytes, noGo,
+             downloads: (.jobs | map_values({printer: .recipe.selection.target.printer,
+                 format: .recipe.selection.format, files: .raw, estimates, normalized,
+                 warningCodes: [.warnings[]?.code]})),
              bedTriggers: (.jobs | map_values(.bedTrigger)),
              native: .capacity.native, normalized: .capacity.nine.normalized, runs: .capacity.nine.runs,
              oneByteShort: .capacity.oneByteShort,

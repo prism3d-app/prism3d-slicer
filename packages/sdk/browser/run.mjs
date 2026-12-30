@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { checkOrcaClient } from "../../../engines/orca-adapter/packed.mjs";
 
 // Intercept the three local assets. No HTTP server, application or package registry.
 const origin = "https://consumer.invalid";
@@ -53,6 +54,7 @@ try {
   assert.deepEqual(check.output, { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
   assert.deepEqual(unexpected, []);
   console.log(`Chromium ${browser.version()}: offline discovery, refusal, cancellation, recovery and download passed`);
+  await checkOrcaClient(browser);
 } finally {
   await browser.close();
 }
