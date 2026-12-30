@@ -2,8 +2,8 @@
 
 **Build only, no-go.** This [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 diagnostic asks which parts of the real ELEGOO Slicer 1.5.3.5 print pipeline
-can compile and link together. It produces a relocatable ARM64 object with
-unresolved references, not an executable or evidence of a completed slice.
+can compile and link together. It produces two relocatable ARM64 objects
+with unresolved references, not a slicer executable or evidence of a completed slice.
 It does not unblock the adapter or qualify either printer.
 
 ```sh
@@ -12,13 +12,13 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed `carbon.o` and
+experiment runs the first command. Compare the proposed `isolated.o` and
 undefined-symbol SHA-256 values on **two fresh runners at the same SHA**
-before review. Neither is a trusted lock. There is no execution option,
+before review. Neither is a trusted lock. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
-## What the object contains
+## What both objects contain
 
 - [The fixed entry point](carbon.cpp) selects the ECC04 machine, its
   PECC04020 process and EPLAECC filament through `PresetBundle`, sets
@@ -43,9 +43,9 @@ artifact upload, fallback to the release CLI or change to the existing
 - GNU `ld -r --gc-sections -u main` keeps the link rooted at this driver.
   [The inspector](build.py) requires `REL`/`AArch64`, `main` and strong
   text definitions for the named manufacturer entry points. It checks
-  global symbols for known desktop, device, networking, post-processing
+  local and global symbols for known desktop, device, networking, post-processing
   and STEP boundaries. This is not an exhaustive dependency or security
-  review. The second digest covers the sorted demangled `nm -gC` `U`
+  review. The second digest covers the sorted demangled `nm -C` `U`
   entries with one line feed each, not weak symbols or a list of missing
   packages.
 
@@ -59,13 +59,39 @@ model and backup flag before reaching the singleton manager, delete
 currently does nothing, and remove calls the manager. Linking the entire
 desktop backup path is not a headless solution.
 
-Require each hook to be unresolved **and** referenced by a retained
-`R_AARCH64_CALL26` relocation. This distinguishes a dependency from an
-unused name in the symbol table. A call site does not prove a branch
-ran or a backup was written. The next link must isolate these hooks,
-preserve the vendor guards and reject any path requiring the manager;
-do not supply empty stubs. Geometry, layer generation, tool ordering,
-G-code writing and external library references also remain unresolved.
+First verify the original `carbon.o` and its 951 undefined symbols
+against both [first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52794079405/job/163414571504)
+and [second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52794100356/job/163414641546)
+builds of `dd1c4074`. Require the original `R_AARCH64_CALL26` counts:
+two saves, one delete and one removal. A call site does not prove a
+branch ran or a backup was written.
+
+Only then [extract](backup.py) the three complete hook bodies from the
+pinned source. Verify both section hashes before changing exactly the
+two active manager calls. Keep both save guards and the vendor's
+delete body, including its commented-out call. The replacement calls
+[a named `[[noreturn]] noexcept` refusal](refuse.hpp) using `std::abort`.
+Removal may run during model destruction; do not throw through a destructor
+or silently claim a backup succeeded. This is **not** a production
+failure policy. Remove the adaptation when an upstream headless target
+can exclude the manager with equivalent guards and explicit failures.
+
+Only the [synthetic harness](guard_test.cpp) executes the extracted
+hooks, compiled separately with stand-in types and **no slicer objects**.
+Run each case in its own process with both core dump limits zero:
+
+| Expected result | Cases |
+| --- | --- |
+| Return normally | Detached object, backup disabled, no volumes, no instances, vendor delete |
+| `SIGABRT` | Active save, remove with `removeAll` false, remove with `removeAll` true |
+
+The second partial link uses the original lifecycle objects plus the
+[isolated hooks](backup.cpp) compiled against real `Model.hpp`. Require
+the same 16 lifecycle definitions and 2/1/1 call sites, strong definitions
+of all three hooks and the refusal, two calls to the refusal and no
+manager symbol or relocation. Only the three hook references may leave
+the undefined inventory, with `abort` required. Geometry, layers, tool
+ordering, G-code writing and external library references remain unresolved.
 
 ## Isolation and remaining work
 

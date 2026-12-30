@@ -118,10 +118,11 @@ timings as native measurements.
 | `snapmaker-draw-build` | Build the [Snapmaker monotonic direction probes](../engines/snapmaker-orca/draw/README.md) on top of the locked scan pair; print proposed hashes and sizes only |
 | `snapmaker-draw` | Trace the native and browser singleton-region decision and run the draw intervention; retain the failing ordered scan gate |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
-| `elegoo-print-build` | [Carbon source-only partial link](../engines/elegoo-slicer/print/README.md), proposed ARM64 object and undefined-symbol digests only; no AppImage or execution |
+| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify the locked control, test synthetic backup guards and propose the isolated object and symbol digests; no AppImage or candidate execution |
 
-For `elegoo-print-build`, compare both proposed digests and unresolved
-counts from two fresh runners at the same SHA. A relocatable object
+For `elegoo-print-build`, compare both proposed `isolated.o` and
+undefined-symbol digests and unresolved counts from two fresh runners at
+the same SHA. Do not use the `carbon.o` control hashes. A relocatable object
 cannot serve as an executable lock or a reference slice. `elegoo` remains
 the separate release comparison with its original pins.
 
