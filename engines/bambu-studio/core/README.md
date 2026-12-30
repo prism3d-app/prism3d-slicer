@@ -166,13 +166,60 @@ changes downstream timing or the entire command stream:
   command or extrusion ordinals. This hook does not cover heating-only
   or final idle shutdown.
 
-This proposal **does not run the observer** or measure those quantities.
-A future pinned experiment must reproduce the source control first,
-retain complete command digests and separate the synthetic inputs from
-both official observations. A route match alone cannot explain residual
-commands, establish a physical head position or clear a release refusal.
+The proposal path **does not run the observer** or measure those quantities.
 Remove the diagnostic once upstream defines the missing axis and the
 source timing and command differences are accounted for.
+
+### Controlled source comparison
+
+The [first build](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52779512102/job/163364513562)
+and [second build](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52779516713/job/163364530995)
+at `726b148de163bef3138a0cc0aa27f2df794925b5` reproduced the factory and
+library checks, all six source launches and the same `build/observer`
+[SHA-256](observer.sha256). Use the separate ARM64 diagnostic:
+
+```sh
+sh engines/bambu-studio/run.sh --observer
+# Or: gh workflow run engine-replay.yml --ref main -f experiment=bambu-observer
+```
+
+This is a test plan, not an observed outcome. The [driver](control.py)
+runs only after the original three factory checks and a separate link.
+Verify the locked ELF before **each** of three fresh launches, with the
+same CPU pin, 45 s per process and 8 MiB file cap. No AppImage, release
+comparison job or upload. Require the pinned settings and wall reports,
+unchanged P1S and H3C single commands, and original diagnostics including
+`T65535`. Only the two altered pair runs may change the reported pair
+move count, not the warning list.
+
+1. `writer` must reproduce the source pair command pin `4da74928…` and
+   all compared members `a2f59cb8…`. Stop on any difference before
+   trying a different seed.
+2. `zero` and `centers` change only the position reader's starting X.
+   These are counterfactuals, **never accepted archives**. Check the
+   inventory, identity, estimates, filament sequence, project settings,
+   wall bounds, embedded/standalone equality, notice and checksum. Report
+   the full ordered command hash and three independent comparisons:
+   `matchesSource`, `matchesReviewedRelease` (`d9df19ef…`) and
+   `matchesRejectedRelease` ([`3934eed1…`](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52749944021/job/163264119930)).
+   A false result is evidence, not a new pin. The normal source and
+   release checks still refuse anything except their own reviewed streams.
+3. Require the 1,230 common XY extrusions and five complete changes with
+   no explicit X moves in the macro. Check the seed and parsed XY against
+   the source records. Compare every grid waypoint plus origin to the
+   printed approach at the [writer precision][precision] (zero H3C
+   extruder offset). Never apply that conversion to a command digest.
+4. For the four timed cooldowns, recover binary32 move times, subtract
+   the lower time from the selected one, multiply by the source rack
+   rate and check the integer target with its floor. Order the cooldowns
+   and reheats separately by insertion ID and check the emitted filament
+   and target. Exclude the initial heat and final shutdown from that
+   calculation. Use the `afterXYE` fields to compare placements, not
+   source move IDs as final line numbers.
+
+An exact match could show that a synthetic X is sufficient for a command
+stream under this source build. It would not identify the release's
+memory, physical position or cause, or clear the no-go.
 
 ### Print and export
 
@@ -543,6 +590,7 @@ No distribution review, WASM build or qualification is implied.
 [guid]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Model.cpp#L2229-L2235
 [date]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/bbs_3mf.cpp#L7720-L7725
 [travel]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1195-L1225
+[precision]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCodeWriter.cpp#L1099-L1112
 [approach]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1183-L1199
 [position]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L3318-L3434
 [macro]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle%20template%20change_filament_gcode.json

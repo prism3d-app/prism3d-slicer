@@ -102,6 +102,15 @@ class Proposal(unittest.TestCase):
         self.assertEqual(result.stdout, "settings\n")
         self.assertNotIn("observer", (self.root / "commands").read_text())
 
+    def test_only_replay_reaches_the_locked_driver_after_build(self):
+        result = self.build("--observer")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = (self.root / "commands").read_text().splitlines()
+        self.assertEqual(commands[3], "-B /core/verify.py")
+        self.assertEqual(commands[-2], "--build build -j1 --target observer")
+        self.assertEqual(commands[-1], "-B /core/control.py")
+        self.assertNotIn("Proposed", result.stderr)
+
     def test_failed_check_stops_before_observer_configuration(self):
         result = self.build("--core", verify=17)
         self.assertEqual(result.returncode, 17)

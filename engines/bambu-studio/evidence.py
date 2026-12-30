@@ -306,7 +306,7 @@ def check_pair(commands, digest):
     print("blocked H3C pair", digest, json.dumps(trace), file=sys.stderr)
 
 
-def check_commands(archive, standalone, expected, pair):
+def read_commands(archive, standalone):
     gcode = archive.read(GCODE)
     require(gcode == standalone, "Changed embedded G-code")
     require(b"; Legal and Compliance Notice" in gcode, "Missing upstream notice")
@@ -314,7 +314,11 @@ def check_commands(archive, standalone, expected, pair):
     checksum = hashlib.md5(gcode, usedforsecurity=False).hexdigest().upper()
     require(archive.read(GCODE + ".md5").decode() == checksum, "Wrong 3MF checksum")
     lines = (line.partition(b";")[0].strip() for line in gcode.splitlines())
-    commands = b"\n".join(line for line in lines if line)
+    return b"\n".join(line for line in lines if line)
+
+
+def check_commands(archive, standalone, expected, pair):
+    commands = read_commands(archive, standalone)
     digest = hashlib.sha256(commands).hexdigest()
     if pair and expected in PAIR_LANDMARKS and digest != expected:
         report = rejected_pair(commands, digest, expected)
@@ -325,9 +329,8 @@ def check_commands(archive, standalone, expected, pair):
     return commands
 
 
-def check_plate(archive, mode, model, expected, standalone, *, from_core=False):
+def check_metadata(archive, mode, model, expected):
     ids = expected["filament_ids"]
-    digest = SOURCE_PAIR if from_core and mode == "pair" else COMMANDS[mode]
     check_members(archive, len(ids))
     data = check_identity(
         archive, model, expected["version"], ids, expected["filament_colour"]
@@ -335,6 +338,13 @@ def check_plate(archive, mode, model, expected, standalone, *, from_core=False):
     require((data["prediction"], data["weight"]) == ESTIMATES[mode], "Estimate drift")
     sequence = json.loads(archive.read("Metadata/filament_sequence.json"))["plate_1"]
     check_sequence(sequence, len(ids) == 2)
+    return data, sequence
+
+
+def check_plate(archive, mode, model, expected, standalone, *, from_core=False):
+    ids = expected["filament_ids"]
+    digest = SOURCE_PAIR if from_core and mode == "pair" else COMMANDS[mode]
+    data, sequence = check_metadata(archive, mode, model, expected)
     commands = check_commands(archive, standalone, digest, len(ids) == 2)
     return {
         "model": model,

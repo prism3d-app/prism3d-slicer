@@ -21,6 +21,7 @@ on:
           - orca-tower
           - bambu
           - bambu-core
+          - bambu-observer
           - bambu-release
           - prusa
           - prusa-optimized-build

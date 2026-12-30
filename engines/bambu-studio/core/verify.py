@@ -78,41 +78,55 @@ def inspect_source(factory, name, mode, model):
     return members
 
 
-def launch():
+def capture(executable, *, env=None):
     with Path("log").open("wb") as log:
         result = subprocess.run(
-            ["timeout", "-k", "2", "45", "build/factory"],
+            ["timeout", "-k", "2", "45", executable],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
+            env=env,
         )
     actual = re.sub(
         rb"(?m)^\[[0-9:. -]+\] \[0x[0-9a-f]+\] ", b"", Path("log").read_bytes()
     )
     sys.stderr.buffer.write(actual)
     result.check_returncode()
+    return actual
+
+
+def launch():
+    actual = capture("build/factory")
     require(actual == Path("expected").read_bytes(), "Source diagnostic drift")
 
 
-def sample(number):
-    print("Bambu source launch", number, file=sys.stderr)
-    launch()
+def read_settings():
     factory = {f.stem: json.loads(f.read_bytes()) for f in Path.cwd().glob("*.json")}
     settings = (json.dumps(factory, sort_keys=True) + "\n").encode()
     pin = sha(settings)
     print("Source settings SHA-256", pin, file=sys.stderr)
     require(pin == SETTINGS, "Source settings drift")
-    members = {
-        name: inspect_source(factory, name, mode, model) for name, mode, model in CASES
-    }
+    return factory, settings
 
+
+def clear_outputs(factory):
     # The pinned ELF writes fixed paths in /tmp. Remove only the outputs
     # just verified, so no later launch can pass by reusing a stale file.
     for name in factory:
         Path(name + ".json").unlink()
-    for name in members:
+    for name, _, _ in CASES:
         Path(name + ".gcode").unlink()
         Path(name + ".3mf").unlink()
+
+
+def sample(number):
+    print("Bambu source launch", number, file=sys.stderr)
+    launch()
+    factory, settings = read_settings()
+    members = {
+        name: inspect_source(factory, name, mode, model) for name, mode, model in CASES
+    }
+    clear_outputs(factory)
     return settings, members
 
 

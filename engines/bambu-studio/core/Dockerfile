@@ -37,8 +37,8 @@ RUN --network=none cd /vendor/resources && \
     find profiles/BBL profiles/BBL.json flush info -type f \( -name '*.json' -o -name '*.txt' \) -print0 \
         | LC_ALL=C sort -z | xargs -0 sha256sum > /catalog.sha256 && \
     echo '391a7a5ab368d6cbc67da7e682b9ee128149866240d4511cb275530536cdacd5  /catalog.sha256' | sha256sum -c -
-COPY core/*.cpp core/CMakeLists.txt core/observer.hpp core/observer.cmake /core/
-COPY core/compare.py core/verify.py core/transition.py evidence.py /core/
+COPY core/*.cpp core/CMakeLists.txt core/observer.* /core/
+COPY core/compare.py core/verify.py core/transition.py core/control.py evidence.py /core/
 USER 65534:65534
 ENV LC_ALL=C HOME=/tmp CC=clang-14 CXX=clang++-14
 WORKDIR /tmp
