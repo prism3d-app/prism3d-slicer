@@ -336,19 +336,25 @@ class CarbonLink(unittest.TestCase):
         self.assertNotIn("extrusion", str(run.call_args_list))
         self.assertNotIn("Proposed", output.getvalue())
 
-    def test_extrusion_proposal_requires_a_successful_static_check(self):
+    def test_raw_measurement_requires_a_successful_extrusion_check(self):
         with (
             patch.object(build, "verify_geometry") as verify,
             patch.object(subprocess, "run") as run,
             patch.object(build, "inspect_object", return_value=[]) as inspect,
             patch.object(extrusion, "compare") as compare,
-            patch.object(build, "digests", return_value=("new", "symbols")),
-            patch.object(build, "checkpoint", side_effect=[10, 20, 35]),
+            patch.object(
+                build,
+                "digests",
+                return_value=(build.EXTRUSION_CONTROL, build.EXTRUSION_INVENTORY),
+            ),
+            patch.object(build, "checkpoint", side_effect=[10, 20, 35, 36]),
+            patch.object(build.measure, "report") as measure,
             redirect_stdout(io.StringIO()) as output,
         ):
             compare.side_effect = ValueError("changed extrusion")
             with self.assertRaisesRegex(ValueError, "changed extrusion"):
                 build.main()
+            measure.assert_not_called()
             self.assertNotIn("Proposed", output.getvalue())
             compare.side_effect = None
             build.main()
@@ -360,8 +366,29 @@ class CarbonLink(unittest.TestCase):
             build.EXTRUSION, build.GUARDED_ENTRIES, build.GUARDED_CALLS
         )
         compare.assert_called_with(build.GEOMETRY, build.EXTRUSION)
+        measure.assert_called_once_with()
         self.assertIn("including inspection: 15.0s", output.getvalue())
-        self.assertIn("new  extrusion.o", output.getvalue())
+        self.assertIn(build.EXTRUSION_CONTROL + "  extrusion.o", output.getvalue())
+
+    def test_both_extrusion_hashes_gate_raw_measurement(self):
+        with (
+            patch.object(build, "verify_geometry"),
+            patch.object(build, "inspect_object", return_value=[]),
+            patch.object(extrusion, "compare"),
+            patch.object(subprocess, "run"),
+            patch.object(build.measure, "report") as measure,
+            redirect_stdout(io.StringIO()),
+        ):
+            for changed in (
+                ("wrong", build.EXTRUSION_INVENTORY),
+                (build.EXTRUSION_CONTROL, "wrong"),
+            ):
+                with (
+                    patch.object(build, "digests", return_value=changed),
+                    self.assertRaisesRegex(ValueError, "unreviewed extrusion"),
+                ):
+                    build.main()
+            measure.assert_not_called()
 
     def test_resource_checkpoints_distinguish_elapsed_peak_and_current_usage(self):
         with (
@@ -370,8 +397,11 @@ class CarbonLink(unittest.TestCase):
                 Path, "read_text", side_effect=["1048576\n", FileNotFoundError()]
             ),
             patch.object(build.shutil, "disk_usage") as disk,
+            patch.object(build.os, "times") as times,
             redirect_stdout(io.StringIO()) as output,
         ):
+            times.return_value.user = times.return_value.system = 1
+            times.return_value.children_user = times.return_value.children_system = 2
             disk.return_value.used = 123
             self.assertAlmostEqual(build.checkpoint("stage", 10), 6.2)
             build.checkpoint("no cgroup metric", 10)
@@ -380,6 +410,7 @@ class CarbonLink(unittest.TestCase):
             output.getvalue(),
         )
         self.assertIn("memory.peak=unavailable", output.getvalue())
+        self.assertIn("CPU=6.00s", output.getvalue())
 
 
 class ExtrusionLink(unittest.TestCase):

@@ -15,7 +15,7 @@ curl -fsSL --proto '=https' https://codeload.github.com/elegooofficial/ElegooSli
 cp fixtures.py ECC.json "$stage/"
 mkdir "$stage/print"
 cp print/CMakeLists.txt print/carbon.cpp print/build.py print/backup.py \
-    print/abi.py print/filters.py print/geometry.py print/extrusion.py \
+    print/abi.py print/filters.py print/geometry.py print/extrusion.py print/measure.py \
     print/backup.cpp print/refuse.hpp print/guard_test.cpp "$stage/print/"
 docker build --target print-build --platform linux/arm64 --iidfile "$stage/image" \
     -t "$tag" -f factory/Dockerfile "$stage"

@@ -12,9 +12,9 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed `extrusion.o` and
-undefined-symbol SHA-256 values on **two fresh runners at the same SHA**
-before review. Neither is a trusted lock. There is no candidate execution option,
+experiment runs the first command. Compare the proposed raw inputs on
+**two fresh runners at the same SHA** before review. Only the five partial
+links and their inventories have reviewed output pins. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
@@ -254,6 +254,38 @@ prior relocations. Five new `SVG` names (`open`, `Close`, `draw`,
 plus the unchanged weak reference. It does not prove a final executable
 can omit SVG or that the remaining names are all missing implementations.
 
+## Measuring the geometry → extrusion boundary
+
+Require the `extrusion.o` and inventory hashes from
+[ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52823193805/job/163513891426)
+and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52823210964/job/163513947894)
+at `ee1347f` before [measuring inputs](measure.py). The five links still
+use CMake's original object lists. **Do not substitute `geometry.o` for
+its inputs:** `--gc-sections` can discard definitions later units need.
+
+After inspection, read the expanded `geometry` and `extrusion` commands
+with `ninja -t compdb` without invoking another build. Require the same
+48 inputs in the same order (19 lifecycle, one guard, ten export and 18
+planar), followed by eight entity inputs, covering all 56 distinct object
+outputs. Match by build-relative path, not basename or database order.
+Compare these proposals separately:
+
+- `Input:` rows pair names with SHA-256 values for the verified archive,
+  package and profile inventories, compiler driver and front end, assembler,
+  linker, CMake, Ninja, recipe, refusal header, fixture, generated headers
+  and transformed model sources. This is not a complete toolchain attestation.
+- Numbered `Raw` rows give the object path, byte length, object SHA-256,
+  source path, source SHA-256 and SHA-256 of Ninja's compile command string
+  (UTF-8 without an added newline). The command includes the effective
+  defines, ordered include paths and flags.
+- For each summary, hash just the printed compact JSON arrays in order,
+  one LF after each, excluding labels and runner prefixes. Compare the
+  build inputs, rows 1–48 (`geometry`), 49–56 (`entities`) and 1–56
+  (`extrusion`). The last three also report total raw byte lengths.
+
+There is no raw lock, new stage, cache or handoff. A matching final link
+alone cannot establish the bytes of discarded sections.
+
 ## Isolation and remaining work
 
 The [print-build stage](../factory/Dockerfile) branches from the factory's
@@ -270,10 +302,11 @@ together. This is a [temporary build-only limit](https://github.com/prism3d-app/
 until the build is split into independently verified stages. It does not
 change the release comparison or browser slicing deadlines.
 
-Both checkpoints show elapsed time from the start of the Python build, the
-cumulative cgroup `memory.peak` in bytes if readable, and current
-`/tmp` usage in bytes. The difference in elapsed time includes the eight
-compiles, partial link and inspection. Neither a change in the cumulative
+The geometry, extrusion and measurement checkpoints show elapsed time,
+CPU time (Python and reaped children), cumulative cgroup `memory.peak`
+in bytes if readable, and current `/tmp` usage in bytes. The first interval
+between checkpoints covers the eight compiles, partial link and inspection;
+the second covers reporting and measuring inputs. Neither a change in the cumulative
 peak nor a filesystem snapshot is a per-stage peak. Only the report
 leaves the container.
 

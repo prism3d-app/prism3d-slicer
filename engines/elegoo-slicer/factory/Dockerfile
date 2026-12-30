@@ -17,7 +17,8 @@ RUN --network=none dpkg-query -W > /packages && \
 # Source-only partial link. No release runtime, GUI sources or factory executable.
 FROM compiler AS print-build
 RUN --network=none --mount=type=bind,source=source.tar.gz,target=/src.tgz \
-    echo '1a2786f66c7f52bc651a1a6151934905548e16f4d6fc976530fee29ad28c1163  /src.tgz' | sha256sum -c - && \
+    echo '1a2786f66c7f52bc651a1a6151934905548e16f4d6fc976530fee29ad28c1163  /src.tgz' > /source.sha256 && \
+    sha256sum -c /source.sha256 && \
     mkdir /vendor && tar -C /vendor -xzf /src.tgz --strip-components=1 --wildcards \
         '*/src/libslic3r/*' '*/version.inc' '*/deps_src/admesh/*' '*/deps_src/clipper*' \
         '*/deps_src/ankerl/*' '*/deps_src/expat/*.h' '*/deps_src/fast_float/*' \

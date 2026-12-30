@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,12 +11,13 @@ from collections import Counter
 from pathlib import Path
 
 if __package__:
-    from . import backup, extrusion, filters, geometry
+    from . import backup, extrusion, filters, geometry, measure
 else:
     import backup
     import extrusion
     import filters
     import geometry
+    import measure
 
 ROOT = Path(__file__).parent
 OBJECT = Path("build/carbon.o")
@@ -35,6 +37,9 @@ EXPORT_INVENTORY = "a8d629f7ab23b5a9b22bc3e9e2f4b87fdd453e1225f039ecaf25112aa15f
 # #160: reviewed ARM64 runs 52815509979 and 52815529494.
 GEOMETRY_CONTROL = "e0f60c90e2348ed8973a2b781d449af21ecb61c71f36f6b76b01b8b8e08873c4"
 GEOMETRY_INVENTORY = "6f3f29b1caba2e281a596a23a435391a72ea7086bd406ca84ef7f2344936016d"
+# #162: reviewed ARM64 runs 52823193805 and 52823210964.
+EXTRUSION_CONTROL = "6078af96504b945c22e26ecff06dfa9b04b41cf5f4e03a8ac8412549a7360c70"
+EXTRUSION_INVENTORY = "568187ec0021a3fd405d268dc552f9fdf4e4942e63e86514a1b1d869adf9b7d5"
 ENTRIES = (
     "PresetBundle::load_vendor_configs_from_json",
     "PresetBundle::full_config",
@@ -200,9 +205,11 @@ def checkpoint(stage, start):
         peak = Path("/sys/fs/cgroup/memory.peak").read_text().strip()
     except OSError:
         peak = "unavailable"
+    cpu = os.times()
+    seconds = cpu.user + cpu.system + cpu.children_user + cpu.children_system
     print(
         f"{stage}: {elapsed:.1f}s elapsed, cgroup memory.peak={peak}, "
-        f"tmpfs used={shutil.disk_usage('/tmp').used} bytes",
+        f"tmpfs used={shutil.disk_usage('/tmp').used} bytes, CPU={seconds:.2f}s",
         flush=True,
     )
     return elapsed
@@ -218,10 +225,14 @@ def main():
     unresolved = inspect_object(EXTRUSION, GUARDED_ENTRIES, GUARDED_CALLS)
     extrusion.compare(GEOMETRY, EXTRUSION)
     hashes = digests(EXTRUSION, unresolved)
+    if hashes != (EXTRUSION_CONTROL, EXTRUSION_INVENTORY):
+        raise ValueError("unreviewed extrusion control")
     total = checkpoint("Through extrusion", start)
     print(f"Extrusion increment including inspection: {total - controls:.1f}s")
-    print("Proposed SHA-256 (build only, not reviewed):")
+    print("Verified extrusion SHA-256:")
     report(EXTRUSION, unresolved, hashes)
+    measure.report()
+    checkpoint("Through raw input measurement", start)
 
 
 if __name__ == "__main__":

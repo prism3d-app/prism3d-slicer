@@ -127,14 +127,14 @@ timings as native measurements.
 | `snapmaker-singleton-build` | Build the [uninstrumented singleton candidate](../engines/snapmaker-orca/singleton/README.md) against the previous locks; report only a proposed WASM identity, no replay |
 | `snapmaker-singleton` | Reproduce the [original four-surface control](../engines/snapmaker-orca/singleton/README.md#locked-replay) and require the uninstrumented candidate to match native `Print` exactly on all four |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
-| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify four locked controls and synthetic backup guards, then measure extrusion, flow and path ordering; no AppImage or candidate execution |
+| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify five locked controls and synthetic backup guards, then measure the ordered raw inputs; no AppImage or candidate execution |
 
-For `elegoo-print-build`, compare the proposed `extrusion.o` and
-undefined-symbol digests, resolved and newly introduced references from
-two fresh runners at the same SHA. Compare discarded references separately.
-Record the elapsed and resource checkpoints before and after extrusion;
-they are observations, not identity fields. Do not use the `carbon.o`,
-`isolated.o`, `export.o` or `geometry.o` control hashes. A relocatable object
+For `elegoo-print-build`, require all five object and inventory pairs and
+the existing dependency checks. Compare the proposed `Input:` and numbered
+`Raw` rows and their four summary digests from two fresh ARM64 runners at
+the same SHA. The 48-object geometry prefix and eight extra objects are
+measured only, not verified for reuse. Record the resource checkpoints
+separately; they are observations, not identity fields. A relocatable object
 cannot serve as an executable lock or a reference slice. `elegoo` remains
 the separate release comparison with its original pins.
 
