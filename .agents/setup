@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+# Cloud Runners also deliver CI notifications, so a failed install must not stop
+# the thread. Development commands report whatever is still missing.
+"${0%/*}/cloud-tools.sh" ||
+    printf '%s\n' 'warning: Cloud Runner tool setup failed; rerun .agents/setup to retry.' >&2

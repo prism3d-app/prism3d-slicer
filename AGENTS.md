@@ -12,3 +12,7 @@
   affected consumers and evidence. Keep the SDK independent of the app.
 - Test with redistributable fixtures, not live printers. A passing comparison
   does not authorize publishing a package or enabling it for users.
+- Before pushing, fetch `origin/main` and run
+  `repowise health check origin/main...HEAD --fail-on introduced --fail-at medium`
+  with Repowise 0.66.0 on the exact candidate commit. Fix blocking findings
+  and record the version and result. Do not push if the check cannot run.
