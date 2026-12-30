@@ -36,6 +36,7 @@ case "$1" in
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
+    snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;
     *) echo 'Unknown engine replay' >&2; exit 2 ;;
 esac

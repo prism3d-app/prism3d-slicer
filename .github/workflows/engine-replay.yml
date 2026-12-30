@@ -19,6 +19,7 @@ on:
           - bambu-release
           - prusa
           - snapmaker
+          - snapmaker-walls-build
           - elegoo
 
 permissions:

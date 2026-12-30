@@ -6,8 +6,18 @@ engine=engines/snapmaker-orca
 case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
-    --wasm) module=project ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm]" >&2; exit 2 ;;
+    --wasm|--walls-build) module=project ;;
+    --walls)
+        module=project
+        python3 -I -c '
+import re, sys
+from pathlib import Path
+lock = Path(sys.argv[1])
+if not lock.is_file() or not re.fullmatch(rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", lock.read_bytes()):
+    sys.exit("reviewed Snapmaker wall digests required")
+' "$engine/walls/walls.sha256"
+        ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -30,12 +40,13 @@ acquire() {
 }
 acquire snap.tgz https://codeload.github.com/Snapmaker/OrcaSlicer/tar.gz/4e2cec3ab81a332c18b27d05e69ddbc63438189a
 acquire profiles.tgz https://codeload.github.com/Snapmaker/snapmaker-profiles/tar.gz/655b5b7f1711d1aa64d5fd00e061ba76514b0e4c
-acquire vendor.AppImage https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.3/Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage
 python3 -B -m qualification.snapmaker.prepare "$stage"
 cp qualification/snapmaker/capture.py qualification/snapmaker/diagnostics.py qualification/snapmaker/factory.py \
     qualification/snapmaker/pipeline.py qualification/snapmaker/project.py "$engine/factory/pins.json" "$stage/"
-docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f "$engine/Dockerfile" "$stage"
-input=/dev/null
+recipe="$engine/factory/Dockerfile"
+source_target=$module
+probe_mode=$module
+browser_target=browser
 if test "$module" != capture; then
     cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$stage/"
     if test "$module" = factory; then
@@ -43,8 +54,32 @@ if test "$module" != capture; then
     else
         cp "$engine/pipeline/CMakeLists.txt" "$engine/pipeline/slice.cpp" "$engine/pipeline/project.cpp" "$stage/"
     fi
-    docker build --target "$module" --platform linux/arm64 --iidfile "$stage/probe" \
-        -t "$probe" -f "$engine/factory/Dockerfile" "$stage"
+fi
+case "${1:-}" in
+    --wasm|--walls|--walls-build)
+        cp -R "$engine/wasm" "$stage/"
+        cat "$recipe" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
+        recipe="$stage/Dockerfile"
+        if test "$1" != --wasm; then
+            cp -R "$engine/walls" "$stage/"
+            cat "$engine/walls/Dockerfile" >> "$recipe"
+            source_target=wall_project
+            browser_target=wall_browser
+            probe_mode=walls
+        fi
+        if test "$1" = --walls-build; then
+            docker build --progress=plain --target wall_digests --platform linux/arm64 \
+                --iidfile "$stage/probe" -t "$probe" "$stage"
+            exit 0
+        fi
+        ;;
+esac
+acquire vendor.AppImage https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.3/Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage
+docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f "$engine/Dockerfile" "$stage"
+input=/dev/null
+if test "$module" != capture; then
+    docker build --target "$source_target" --platform linux/arm64 --iidfile "$stage/probe" \
+        -t "$probe" -f "$recipe" "$stage"
     input="$stage/settings.json"
     scratch=exec,size=1g
     if test "$module" = project; then scratch=noexec,size=64m; fi
@@ -52,7 +87,7 @@ if test "$module" != capture; then
         --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
         --cpus 2 --memory 5g --memory-swap 5g --pids-limit 128 --ulimit core=0 \
         --tmpfs "/tmp:rw,nosuid,nodev,$scratch,mode=1777" \
-        "$(cat "$stage/probe")" timeout -k 5 900 sh /probe/build.sh "$module" > "$input"
+        "$(cat "$stage/probe")" timeout -k 5 900 sh /probe/build.sh "$probe_mode" > "$input"
 fi
 for run in 1 2; do
     docker run -i --rm --pull never --platform linux/amd64 --network none --read-only \
@@ -64,12 +99,10 @@ for run in 1 2; do
     diff -u "$engine/native.json" "$stage/$run.json"
 done
 echo 'Snapmaker U1 release evidence reproduced twice (no-go)'
-if test "${1:-}" = --wasm; then
-    cp -R "$engine/wasm" "$stage/"
+if test "${1:-}" = --wasm || test "${1:-}" = --walls; then
     mkdir "$stage/node_modules"
     cp -R node_modules/playwright-core "$stage/node_modules/"
-    cat "$engine/factory/Dockerfile" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
-    docker build --target browser --platform linux/arm64 --iidfile "$stage/browser" -t "$browser" "$stage"
+    docker build --target "$browser_target" --platform linux/arm64 --iidfile "$stage/browser" -t "$browser" "$stage"
     python3 -I -c '
 import base64, json, sys
 from pathlib import Path
@@ -89,12 +122,17 @@ for name, path in (("original", "in/original.stl"), ("moved", "moved.stl")):
         "layers": json.loads(project[name + ".json"])["layers"],
         "markers": ["".join(lines[i:i+3]) for i, line in enumerate(lines) if line == ";LAYER_CHANGE\n"],
     }
-print(json.dumps({"first": settings["initial_layer_print_height"],
-                  "step": settings["layer_height"], "plates": plates}))
-' "$stage" < "$input" > "$stage/plates.json"
+job = {"first": settings["initial_layer_print_height"], "step": settings["layer_height"], "plates": plates}
+if sys.argv[2] == "--walls":
+    for name, plate in plates.items():
+        plate["walls"] = json.loads(project[name + ".walls.json"])
+    job["widths"] = [settings[k] for k in ("initial_layer_line_width", "outer_wall_line_width",
+        "inner_wall_line_width", "elefant_foot_compensation", "resolution")]
+print(json.dumps(job))
+' "$stage" "$1" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
         --cap-drop ALL --security-opt no-new-privileges --user pwuser \
         --cpus 1 --memory 1g --memory-swap 1g --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777 \
-        "$(cat "$stage/browser")" timeout -k 2 60 node browser.mjs < "$stage/plates.json"
+        "$(cat "$stage/browser")" timeout -k 2 60 node browser.mjs "$1" < "$stage/plates.json"
 fi

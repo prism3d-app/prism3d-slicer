@@ -97,6 +97,7 @@ timings as native measurements.
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
+| `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`

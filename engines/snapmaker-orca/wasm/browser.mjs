@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const pin = readFileSync("mesh.sha256", "utf8").split(" ")[0];
+const walls = process.argv[2] === "--walls";
+const wallPin = walls ? readFileSync("walls.sha256", "utf8").split("\n")[1].split(" ")[0] : null;
 const origin = "https://snapmaker.invalid";
 const native = {
   original: "94128fbd54ed67aef9876ef78e537ac15e722abda53a8d64f77c73eecb4421fe",
@@ -64,7 +66,20 @@ async function comparePlate(page, name, { stl, contours, layers, markers }, firs
   console.log(`${name}: indexed STL, slice planes, ${layers.length} Print areas/Z and layer tags match`);
 }
 
-const { plates, first, step } = JSON.parse(readFileSync(0, "utf8"));
+async function compareWalls(page, name, plate, widths) {
+  const { checkWalls } = await import("./compare.mjs");
+  const input = { name, stl: plate.stl, first, step, widths };
+  if (name === "original") {
+    assert.equal(await run(page, input, pin), "digest");
+    await assert.rejects(run(page, { ...input, widths: widths.toReversed() }, wallPin), /wall plan refused/);
+  }
+  const { paths, diagnostic } = await run(page, input, wallPin);
+  assert.equal(diagnostic, "debug: slice_mesh to polygons");
+  checkWalls(paths, plate.walls);
+  console.log(`${name}: 29 classic perimeter centerlines and flows match native Print`);
+}
+
+const { plates, first, step, widths } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -79,6 +94,7 @@ try {
       if (url.pathname === "/worker.mjs") return route.fulfill({ path: "worker.mjs", contentType: "text/javascript" });
       if (url.pathname === "/plate.mjs") return route.fulfill({ path: "plate.mjs", contentType: "text/javascript" });
       if (url.pathname === "/mesh.wasm") return route.fulfill({ path: "mesh.wasm" });
+      if (walls && url.pathname === "/walls.wasm") return route.fulfill({ path: "walls.wasm" });
     }
     unexpected.push(url.href);
     return route.abort();
@@ -88,12 +104,14 @@ try {
     const reference = plates[name];
     assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
     await comparePlate(page, name, reference, first, step);
+    if (walls) await compareWalls(page, name, reference, widths);
   }
   await Promise.all(closed);
-  assert.equal(closed.length, 9);
+  assert.equal(closed.length, walls ? 13 : 9);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
-  console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; no browser toolpaths (no-go)`);
+  const limit = walls ? "classic walls only" : "no browser toolpaths";
+  console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; ${limit} (no-go)`);
 } finally {
   await browser.close();
 }

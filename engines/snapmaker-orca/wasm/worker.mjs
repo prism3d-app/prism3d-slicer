@@ -11,16 +11,29 @@ function checkImports(module, wasi) {
   }
 }
 
-function slice(api, mesh) {
+function plan(api, mesh, { first, step, widths }) {
+  if (!Array.isArray(widths) || widths.length !== 5) throw Error("wall settings");
+  const count = api.plan(mesh.length, Number(first), Number(step), ...widths.map(Number));
+  if (count <= 0 || count > 435) throw Error("wall plan refused");
+  return Array.from(new Float64Array(api.memory.buffer, api.walls(), count));
+}
+
+async function execute(api, input, walls) {
+  const plate = Array.isArray(input) ? null : await preparePlate(input);
+  const mesh = plate ? plate.input : input;
+  if (mesh.length !== 75) return null;
   new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
+  if (walls) return { paths: plan(api, mesh, input) };
   const n = api.slice(mesh.length);
   if (n < 0 || n > 375) throw Error("invalid contour count");
-  return Array.from(new Int32Array(api.memory.buffer, api.output(), n));
+  const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
+  return plate ? { words, mesh, ...processLayers(words, plate.printZ) } : { words };
 }
 
 self.onmessage = async ({ data: { input, pin } }) => {
   try {
-    const bytes = await (await fetch("/mesh.wasm")).arrayBuffer();
+    const walls = Object.hasOwn(input, "widths");
+    const bytes = await (await fetch(walls ? "/walls.wasm" : "/mesh.wasm")).arrayBuffer();
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     if (hash.toHex() !== pin) return postMessage("digest");
     const module = await WebAssembly.compile(bytes);
@@ -53,12 +66,8 @@ self.onmessage = async ({ data: { input, pin } }) => {
       return 0;
     }
     api._initialize();
-    const plate = Array.isArray(input) ? null : await preparePlate(input);
-    const mesh = plate ? plate.input : input;
-    if (mesh.length !== 75) return postMessage("input");
-    const words = slice(api, mesh);
-    const result = plate ? { mesh, ...processLayers(words, plate.printZ) } : {};
-    postMessage({ words, diagnostic, ...result });
+    const result = await execute(api, input, walls);
+    postMessage(result ? { ...result, diagnostic } : "input");
   } catch (error) {
     postMessage({ error: String(error) });
   }

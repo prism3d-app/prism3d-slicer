@@ -15,6 +15,7 @@ const commands = {
   "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
+  "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -75,6 +76,12 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("Snapmaker wall digest collection propagates failures without a release replay", () => {
+  const result = replay(["snapmaker-walls-build"], short, 17);
+  expect(result.exitCode).toBe(17);
+  expect(result.stderr.toString().trim()).toBe("engines/snapmaker-orca/run.sh --walls-build");
 });
 
 test("unknown inputs, launcher failures and missing independent evidence fail closed", () => {

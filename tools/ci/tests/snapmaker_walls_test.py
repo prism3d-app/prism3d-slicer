@@ -1,0 +1,61 @@
+"""Exercise the staged wall replay launcher without upstream downloads or Docker."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class WallLauncher(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.engine = self.root / "engines/snapmaker-orca"
+        shutil.copytree("engines/snapmaker-orca", self.engine)
+        self.lock = self.engine / "walls/walls.sha256"
+        self.lock.unlink(missing_ok=True)
+        self.inputs = self.root / "inputs"
+        self.inputs.mkdir()
+
+    def launch(self, mode):
+        return subprocess.run(
+            ["sh", self.engine / "run.sh", mode],
+            env=os.environ | {
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "SNAPMAKER_INPUTS": str(self.inputs),
+            },
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_incomplete_lock_fails_before_acquisition(self):
+        observer = "a" * 64 + "  observer\n"
+        wasm = "b" * 64 + "  walls.wasm\n"
+        for lock in (None, "", observer, wasm, wasm + observer, observer + wasm + wasm):
+            with self.subTest(lock=lock):
+                if lock is not None:
+                    self.lock.write_text(lock)
+                result = self.launch("--walls")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reviewed Snapmaker wall digests required", result.stderr)
+        self.lock.write_text(observer + wasm)
+        self.assertIn("snap.tgz", self.launch("--walls").stderr)
+
+    def test_build_only_stops_before_vendor_acquisition_and_execution(self):
+        # The fake stage has no vendor AppImage and no reviewed lock.
+        for archive in ("snap.tgz", "profiles.tgz"):
+            (self.inputs / archive).touch()
+        shutil.copytree("qualification/snapmaker", self.root / "qualification/snapmaker")
+        for name, script in {
+            "python3": 'test "$3" = qualification.snapmaker.prepare',
+            "docker": 'echo "$1 $2 $3 $4 $5 $6"',
+        }.items():
+            tool = self.root / name
+            tool.write_text("#!/bin/sh\n" + script + "\n")
+            tool.chmod(0o755)
+        result = self.launch("--walls-build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "build --progress=plain --target wall_digests --platform linux/arm64\n")
+        self.assertFalse(self.lock.exists())
