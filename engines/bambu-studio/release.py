@@ -84,12 +84,6 @@ def slice_plate(mode):
     }
     if target == "H3C":
         expected["extruder_nozzle_volume_type"] = machine["default_nozzle_volume_type"]
-    if mode == "pair":
-        # Same canonicalization as core/compare.py. Record the input identity
-        # before command rejection can prevent the settings comparison.
-        export = json.loads(Path("export.json").read_bytes())
-        pin = digest(json.dumps(export, sort_keys=True).encode())
-        print("H3C pair release settings SHA-256", pin, file=sys.stderr)
     report = inspect(mode, MODELS[target], expected)
     if Path("/factory.json").is_file():
         from compare import check_export

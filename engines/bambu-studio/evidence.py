@@ -106,9 +106,8 @@ def check_identity(archive, model, version, ids, colors):
     return data
 
 
-def check_config(archive, expected):
+def check_config(archive, expected, exported):
     project = json.loads(archive.read("Metadata/project_settings.config"))
-    exported = json.loads(Path("export.json").read_bytes())
     for key, value in expected.items():
         require(project[key] == exported[key] == value, f"Unexpected {key}")
 
@@ -257,6 +256,14 @@ def complete_changes(lines):
     ]
 
 
+def route_detail(report, lines, anchors):
+    trace = pair_trace(lines, anchors)
+    detail = {**report, **source_delta(trace), **trace}
+    if numeric_routes(trace["tower"]) and len(json.dumps(detail)) <= 4000:
+        return detail
+    return {**report, "detail": "out of bounds"}
+
+
 def rejected_pair(commands, digest, expected):
     # Diagnostic only. Keep the original refusal even for unparseable streams.
     # Bound work on unknown data and keep the record smaller than the receipt.
@@ -276,13 +283,9 @@ def rejected_pair(commands, digest, expected):
         # Compare placements only when the shared ordinal axis is intact.
         if not same_moves or not complete_changes(lines):
             return report
-        trace = pair_trace(lines, anchors)
-        detail = {**report, **source_delta(trace), **trace}
-        if numeric_routes(trace["tower"]) and len(json.dumps(detail)) <= 4000:
-            return detail
+        return route_detail(report, lines, anchors)
     except ValueError:
-        pass
-    return report
+        return {**report, "detail": "unparseable"}
 
 
 def check_pair(commands, digest):
@@ -346,9 +349,15 @@ def inspect(mode, model, expected):
     require(receipt["triangle_count"] == 12 * len(ids), "Wrong geometry")
     require([r["filament_id"] for r in receipt["filaments"]] == ids, "Wrong receipt")
     require(0 < Path("plate.3mf").stat().st_size <= 512 * 1024, "Archive size")
+    export = json.loads(Path("export.json").read_bytes())
+    if mode == "pair":
+        # Same canonicalization as core/compare.py. Record the input identity
+        # before command rejection can prevent the settings comparison.
+        pin = hashlib.sha256(json.dumps(export, sort_keys=True).encode()).hexdigest()
+        print("H3C pair release settings SHA-256", pin, file=sys.stderr)
     with ZipFile("plate.3mf") as archive:
         report = check_plate(
             archive, mode, model, expected, Path("plate_1.gcode").read_bytes()
         )
-        check_config(archive, expected)
+        check_config(archive, expected, export)
     return report
