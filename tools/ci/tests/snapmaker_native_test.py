@@ -1,13 +1,39 @@
 """Offline controls for the opt-in manufacturer CLI experiment."""
 
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 
 from engines.orca.native.verify import MESHES
-from qualification.snapmaker import capture, prepare
+from qualification.snapmaker import capture, diagnostics, prepare
 
 
 class ReleaseControls(unittest.TestCase):
+    def test_only_the_exact_four_cpu_slice_suffix_is_separate(self):
+        base = ["[warning] missing colors", "[error] exclusion"]
+        suffix = ["", diagnostics.TBB_LIMIT.rstrip("\n")]
+        lines = base + suffix
+        for mode in ("slice", "factory", "moved"):
+            with redirect_stderr(StringIO()) as log:
+                self.assertEqual(diagnostics.release_log(mode, lines, 4), base)
+            self.assertIn(suffix[-1], log.getvalue())
+        for mode, cpus, changed in (
+            ("slice", 8, lines),
+            ("flat", 4, lines),
+            ("slice", 4, lines + suffix),
+            ("slice", 4, suffix + base),
+            ("slice", 4, lines + ["unexpected"]),
+            ("slice", 4, base + [suffix[-1]]),
+            ("slice", 4, base + ["", suffix[-1].replace("5 workers", "6 workers")]),
+            ("slice", 4, base[:-1] + suffix),
+        ):
+            with (
+                self.subTest(mode=mode, cpus=cpus, changed=changed),
+                redirect_stderr(StringIO()),
+            ):
+                self.assertNotEqual(diagnostics.release_log(mode, changed, cpus), base)
+
     def test_release_control_failures_identify_the_channel(self):
         log = {"log": ["control"], "dynamicRequests": []}
         sliced = log | {"dynamicRequests": ["additional.so"]}

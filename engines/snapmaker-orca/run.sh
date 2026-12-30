@@ -32,12 +32,12 @@ acquire snap.tgz https://codeload.github.com/Snapmaker/OrcaSlicer/tar.gz/4e2cec3
 acquire profiles.tgz https://codeload.github.com/Snapmaker/snapmaker-profiles/tar.gz/655b5b7f1711d1aa64d5fd00e061ba76514b0e4c
 acquire vendor.AppImage https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.3/Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage
 python3 -B -m qualification.snapmaker.prepare "$stage"
-cp qualification/snapmaker/capture.py qualification/snapmaker/factory.py \
+cp qualification/snapmaker/capture.py qualification/snapmaker/diagnostics.py qualification/snapmaker/factory.py \
     qualification/snapmaker/pipeline.py qualification/snapmaker/project.py "$engine/factory/pins.json" "$stage/"
 docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f "$engine/Dockerfile" "$stage"
 input=/dev/null
 if test "$module" != capture; then
-    cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$engine/factory/diagnostics.py" "$stage/"
+    cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$stage/"
     if test "$module" = factory; then
         cp "$engine/factory/CMakeLists.txt" "$stage/"
     else

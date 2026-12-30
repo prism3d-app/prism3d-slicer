@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
+
+from .diagnostics import release_log
 
 INPUT = Path("/in")
 CATALOG = Path("/app/resources/profiles/Snapmaker")
@@ -95,7 +98,9 @@ def run(mode: str, presets: dict[str, bytes] | None = None) -> tuple[bytes, dict
     log = re.sub(r"(?m)^\[[\d:. -]+\] \[0x[0-9a-f]+\] ", "", (out / "log").read_text())
     return (out / "export.json").read_bytes(), {
         "dynamicRequests": probes,
-        "log": log.strip().splitlines(),
+        "log": release_log(
+            mode, log.strip().splitlines(), len(os.sched_getaffinity(0))
+        ),
     }
 
 

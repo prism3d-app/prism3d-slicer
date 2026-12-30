@@ -37,11 +37,17 @@ orientation, repair override or substitution.
 The [first hosted ARM64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52672736067)
 stopped on a oneTBB scheduler notice before the first source processor
 result. On four available CPUs the library reported a limit of three
-workers for a request of five. The [source transcript check](../factory/diagnostics.py)
+workers for a request of five. The [transcript checks](../../../qualification/snapmaker/diagnostics.py)
 accepts that exact notice and blank line once at that position on a
 four-CPU host. It stays visible on stderr. Other messages, including both
-`1000C001` records, are still compared in order. This exception does not
-apply to the release CLI, G-code or browser.
+`1000C001` records, are still compared in order.
+
+The [release trace](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52702112994)
+showed the same notice after a blank line at the end of a slice, not
+during settings export. On four available CPUs only, report that exact
+suffix on stderr separately from the CLI messages. Duplicate, changed or
+misplaced notices still fail comparison. Settings, loader requests, the
+exclusion error, plate warnings and G-code pins remain unchanged.
 
 ## CLI project replay
 
