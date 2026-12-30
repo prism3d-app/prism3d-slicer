@@ -8,15 +8,22 @@ const origin = "https://prusa.invalid";
 const pin = (await readFile("config.sha256", "utf8")).split(" ")[0];
 const planning = process.argv[2] === "--stock-plan";
 
+function frameSize(pending, index) {
+  // Six envelope/control pairs, then only the ten accepted stock plans.
+  if (index >= (planning ? 22 : 12)) throw Error("extra private frame");
+  const size = pending.readUInt32LE();
+  const limit = index < 12 ? capacity : planCapacity;
+  if (!size || size > limit) throw Error("invalid private frame size");
+  return size;
+}
+
 async function* frames(stream) {
   let pending = Buffer.alloc(0);
   let count = 0;
   for await (const chunk of stream) {
     pending = Buffer.concat([pending, chunk]);
     while (pending.length >= 4) {
-      const size = pending.readUInt32LE();
-      const limit = planning && count >= 12 ? planCapacity : capacity;
-      if (!size || size > limit) throw Error("invalid private frame size");
+      const size = frameSize(pending, count);
       if (pending.length < 4 + size) break;
       ++count;
       yield pending.subarray(4, 4 + size);

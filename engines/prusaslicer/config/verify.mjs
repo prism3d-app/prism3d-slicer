@@ -16,6 +16,14 @@ export function selection(index, measurements) {
   return { model, format, row: measurements.rows[model] };
 }
 
+export function request(op) {
+  if (typeof op === "number") return { code: op, index: op, planning: false };
+  if (typeof op !== "string" || !/^stock:([0-9]|1[01])$/.test(op)) throw Error("input");
+  // Codes 6–11 move the box, never change the selected profile.
+  const code = Number(op.slice(6));
+  return { code, index: code % 6, planning: true };
+}
+
 function profile(chains, kind) {
   const prefix = `${kind}:`;
   const keys = Object.keys(chains).filter(key => key.startsWith(prefix));

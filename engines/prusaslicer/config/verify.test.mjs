@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { capacity, digest, exercise, planCapacity, selection, verify } from "./verify.mjs";
+import { capacity, digest, exercise, planCapacity, request, selection, verify } from "./verify.mjs";
 
 const settings = Uint8Array.of(1, 2, 3, 4);
 const chains = { "filament:F": "f", "print:P": "p", "printer:M": "m" };
@@ -73,6 +73,15 @@ test("same-instance recovery requires fresh copies, refusal, two limits and an e
   const wasm = moduleFixture();
   expect(exercise(wasm, 2, settings)).toEqual(settings);
   expect(wasm.calls).toEqual([[2, capacity], [3, capacity], [2, 0], [2, 3], [2, 4]]);
+});
+
+test("the stock operation selects only the requested placement and profile", () => {
+  for (let i = 0; i < 6; ++i) {
+    expect(request(i)).toEqual({ code: i, index: i, planning: false });
+    for (const code of [i, i + 6])
+      expect(request(`stock:${code}`)).toEqual({ code, index: i, planning: true });
+  }
+  for (const op of ["stock:12", "stock:01", "stock:-1", "1", null]) expect(() => request(op)).toThrow();
 });
 
 test("stock plans use their own length and 128 KiB cap, not the settings length", () => {

@@ -1,13 +1,10 @@
 import measurements from "./measurements.json" with { type: "json" };
 import snapshots from "./snapshots.json" with { type: "json" };
-import { digest, exercise, verify } from "./verify.mjs";
+import { digest, exercise, request, verify } from "./verify.mjs";
 
 async function run({ op, bytes, pin }) {
-  const planning = typeof op === "string";
-  if (planning && !/^stock:([0-9]|1[01])$/.test(op)) return "input";
-  const code = planning ? Number(op.slice(6)) : op;
-  // Codes 6–11 move the box, never change the selected profile.
-  const settings = await verify(planning ? code % 6 : code, bytes, measurements, snapshots);
+  const { code, index, planning } = request(op);
+  const settings = await verify(index, bytes, measurements, snapshots);
   if (typeof settings === "string") return settings;
   const payload = await (await fetch(planning ? "/plan-stock.wasm" : "/config.wasm")).arrayBuffer();
   if (await digest(payload) !== pin) return "module";
