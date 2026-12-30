@@ -15,6 +15,7 @@ case "$#:${1-}" in
     0:) target=native ;;
     1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
+    1:--compiler-build) target=compiler-digest ;;
     1:--optimized)
         target=fixtures
         browser='browser-optimized'
@@ -23,7 +24,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -45,8 +46,12 @@ if [ "$target" != native ]; then
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
-    if [ "$target" = optimized-digest ]; then
-        docker build --platform linux/arm64 --target "$target" \
+    if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ]; then
+        set --
+        if [ "$target" = compiler-digest ]; then
+            set -- --build-arg PLANNER_CXX_OPT=-O2
+        fi
+        docker build --platform linux/arm64 --target "$target" "$@" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
         cat "$tmp/proposal/proposed.sha256"
         exit 0
