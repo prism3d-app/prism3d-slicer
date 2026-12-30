@@ -43,7 +43,9 @@ offline under Node, and checks the separate worker build against its
 recorded digests. **This build is not qualified.** The U1 is a printer
 fixture for stock OrcaSlicer, not a build of Snapmaker Orca. See the
 [no-go decision](https://github.com/prism3d-app/prism3d-slicer/issues/14).
-Production engine adapters are still planned.
+The separate [Orca plate adapter](engines/orca-adapter/README.md) exercises
+protocol 1 with real browser slicing, profiles and warnings on two printers.
+It remains a **no-go** for production.
 
 From this directory, with Python 3.11+ and native ARM64 Docker with BuildKit:
 

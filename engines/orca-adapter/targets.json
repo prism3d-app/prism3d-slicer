@@ -1,0 +1,20 @@
+[
+  {
+    "machine": "Snapmaker U1 (0.4 nozzle)",
+    "process": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+    "filaments": ["Generic PLA @U1 0.4 nozzle"],
+    "bed": "Textured PEI Plate"
+  },
+  {
+    "machine": "Snapmaker U1 (0.4 nozzle)",
+    "process": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+    "filaments": ["Generic PLA @U1 0.4 nozzle", "Generic PLA High Speed @U1 0.4 nozzle"],
+    "bed": "Textured PEI Plate"
+  },
+  {
+    "machine": "Snapmaker A250 (0.4 nozzle)",
+    "process": "0.20 Standard @Snapmaker (0.4 nozzle)",
+    "filaments": ["Snapmaker PLA"],
+    "bed": "High Temp Plate"
+  }
+]

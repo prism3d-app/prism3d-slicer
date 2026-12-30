@@ -1,0 +1,22 @@
+
+# Build a separate binding against the #78 upstream core. Never run the smoke entry point.
+FROM geometry AS plate-core
+COPY --from=scratch-guard postprocess.patch ./
+RUN --network=none echo '56a184be552a3c2e20f22498833b539b7783037c89df9dcd3f53f1c87e4227a2  orca/src/libslic3r/GCode/GCodeProcessor.cpp' | sha256sum -c - && \
+    python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), verified(Path("postprocess.patch"), "008253b6185bd29fa673f88a5250aaa05363d8da5b94fe1852f987ccba2a07e5"))' && \
+    cmake --build build --target libslic3r -j1
+COPY --from=adapter catalog.py targets.json session.patch ./
+RUN --network=none echo '62d082e678568b8292a891fd641782f9c81d8219675785025d4f8267391498fa  engine/bridge/cli_config.cpp' | sha256sum -c - && \
+    echo '2ca6329291f10002095b95b8138895aa4a697cc9eeccde3d40118594ed78b62d  engine/bridge/slice_job.cpp' | sha256sum -c - && \
+    python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), Path("session.patch").read_bytes())' && \
+    cp engine/bridge/slice_job.cpp engine/bridge/session.hpp && \
+    python3 -B catalog.py orca/resources/profiles plate-data && \
+    echo 'd04138d38e554d050c06930bb4b000fb68e9c0d7565fc11d7a1426b6eb3e2e9c  plate-data/catalog.json' | sha256sum -c -
+COPY --from=family adapter.hpp bounded_output.hpp conformance.hpp engine/
+COPY --from=adapter plate.cmake engine/
+COPY --from=adapter binding.hpp module.cpp engine/
+RUN --network=none echo 'include(plate.cmake)' >> engine/CMakeLists.txt && \
+    cmake --build build --target plate -j1
+
+FROM scratch AS plate-artifacts
+COPY --from=plate-core /work/build/plate.mjs /work/build/plate.wasm /work/plate-data/catalog.json /
