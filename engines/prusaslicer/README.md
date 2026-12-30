@@ -321,6 +321,74 @@ and affected layer/collection where decodable; no tolerance or new pins.
 Keep the 32 KiB input, 128 KiB plan, 16 MiB fixed memory, five-second
 worker and 120-second browser limits. No templates, export or qualification.
 
+The [#173 offline ARM64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52852722042/job/163614149445)
+at `a165cc4950d288b77b1be17aa58c53b4618a89be` passed the six configuration
+controls, both MINI edge refusals and ten byte-exact 15-layer records.
+Each accepted COREONEL and MK4S plan was 6,956 bytes; MINIIS at X=33
+was 7,428 bytes. All 22 workers closed. These measurements cover the
+recorded perimeter and fill paths, not a printer file.
+
+## Export dependencies (link only)
+
+```sh
+sh engines/prusaslicer/verify.sh --export-link
+```
+
+`prusa-export-link` checks the reviewed stock planner and its prerequisites,
+then [measures](wasm/export_link.py) the missing symbols when the linker
+must retain Prusa's `Print::export_gcode`. This is a static dependency
+check, **not** a new module build proposal or permission to run an exporter.
+It uses the existing standalone, filesystem-free link command and resource
+flags. No new stubs, permissive undefined-symbol flags or host callbacks.
+
+1. Keep the planner objects. Require the actual `Print.o` definition as
+   an extra link root and confirm `GCodeGenerator::do_export` is missing.
+2. Restore the already compiled `GCode.o` that the planning link omitted.
+   The generator must resolve and expose reader, writer and bounded-output
+   dependencies.
+3. Add the pinned `GCode/GCodeWriter.cpp` and `GCodeReader.cpp` objects.
+   Require both sets of method references to resolve, **not** the native
+   `prism3d_output` hook. Report newly introduced references separately.
+
+Every probe must fail with unresolved symbols and leave no module.
+Other linker failures and unexpected success require review. Compare
+the four object hashes and all five inventory hashes across two fresh
+ARM64 jobs at one commit. Each inventory hashes the sorted unique mangled
+names, one per line including a final newline. Display labels omit
+arguments and collapse overloads; they are not the hash input. Only a
+text report of at most 128 KiB leaves the build. A missing-symbol list
+does not reveal every runtime requirement of already linked functions.
+
+### Before any browser export
+
+The shortest upstream path is to keep the processed `Print` and enter
+[`Print::export_gcode`](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Print.cpp#L1007-L1031),
+not synthesize moves from the comparison records. This still needs:
+
+- **Input identity.** Keep source, build, catalog, nine inheritance-chain
+  hashes, six complete envelopes, 374-key payloads and empty overrides
+  independently verified. Bound one envelope and its typed settings to
+  32 KiB. The fixed box, two placements and format are separate checks.
+  Stock start/end, filament start/end, before-layer and layer strings
+  are data inside those payloads. Before considering evaluation, inventory
+  each exact effective field by key, vector slot, byte count and digest,
+  including empty fields. Do not log their text, trust just a profile name,
+  or use the raw INI representation as an effective template pin.
+- **Policy decision.** [The generator](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode.cpp#L958-L1140)
+  consults `SLIC3R_PREPARED_BY_INFO`, generates timestamps and seeds the
+  template RNG from a clock. Decide separately whether the reviewed stock
+  expressions may run at all, with what deterministic time, RNG, name,
+  expansion and work limits. No user expressions, external postprocessors,
+  environment access or host paths. Existing planner initialization is not
+  authorization to expand templates.
+- **Bounded output.** [Upstream writes temporary ASCII](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode.cpp#L608-L702),
+  processes it for metadata and time estimates, then [rewrites it](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode/GCodeProcessor.cpp#L3848-L3860)
+  and rereads binary output. Replace path operations with private bounded
+  in-memory storage and seekable reread. Enforce scratch and final limits
+  during writes, fail on flush/close errors, discard partial results and
+  test cancellation and exact recovery under the unchanged worker limits.
+  Native output sizes and codec round trips do not establish that this fits.
+
 ## Serial wasm32
 
 From the repository root, with the same prerequisites and Bun 1.4.4:
@@ -989,8 +1057,8 @@ use defaults with two layer-height overrides, **not** the stock presets.
 
 The singleton result does not establish parity on other queues or jobs.
 The comparator shares upstream code and is not independent qualification.
-Still need verified stock snapshots and an effective-configuration
-comparison, the real G-code generator and postprocessor with
+Beyond the measured stock configuration and box cases, still need
+the [real G-code generator and postprocessor](#before-any-browser-export) with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
 and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its
 template RNG from the clock; both require an explicit offline policy.

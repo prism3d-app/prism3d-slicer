@@ -68,6 +68,7 @@ case "$1" in
     prusa-config-wasm) exec sh engines/prusaslicer/verify.sh --config-wasm ;;
     prusa-stock-plan-build) exec sh engines/prusaslicer/verify.sh --stock-plan-build ;;
     prusa-stock-plan) exec sh engines/prusaslicer/verify.sh --stock-plan ;;
+    prusa-export-link) exec sh engines/prusaslicer/verify.sh --export-link ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;

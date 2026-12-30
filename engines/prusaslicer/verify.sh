@@ -18,6 +18,7 @@ case "$#:${1-}" in
     1:--config-build) target=config-digest ;;
     1:--config-wasm-build) target=config-wasm-digest ;;
     1:--stock-plan-build) target=stock-plan-digest ;;
+    1:--export-link) target=export-link ;;
     1:--config|1:--snapshot|1:--config-wasm|1:--stock-plan)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
@@ -76,7 +77,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan|--export-link|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -107,8 +108,9 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target"
             "$dir/config/browser.mjs" "$dir/config/worker.mjs" "$dir/config/verify.mjs" "$tmp/config/"
     fi
 fi
-if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
-    if [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ]; then
+if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ] || [ "$target" = export-link ]; then
+    if [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ] || [ "$target" = export-link ]; then
+        mkdir -p "$tmp/config"
         mkdir "$tmp/stock"
         cp "$dir/stock/fixture.hpp" "$dir/stock/reference.cpp" "$dir/stock/wasm.hpp" "$tmp/stock/"
         cp "$dir/config/config.sha256" "$tmp/config/"
@@ -116,15 +118,25 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
             cp "$dir/stock/"*.sha256 "$dir/stock/run.sh" "$dir/stock/compare.mjs" "$tmp/stock/"
         fi
     fi
-    if [ "$target" = config-wasm-digest ] || [ "$browser" = browser-config ] || [ "$browser" = browser-stock ] || [ "$target" = stock-plan-digest ]; then
-        mkdir -p "$tmp/config"
-        cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
-    fi
+    case "$target" in
+        config-wasm-digest|config-replay|stock-replay|stock-plan-digest|export-link)
+            mkdir -p "$tmp/config"
+            cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
+            ;;
+    esac
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$dir"/wasm/*.sh "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
+    if [ "$target" = export-link ]; then
+        cp "$dir/stock/plan-stock.sha256" "$tmp/stock/"
+        cp "$dir/wasm/export_link.py" "$tmp/wasm/"
+        docker build --platform linux/arm64 --target export-link-report --build-arg PLANNER_CXX_OPT=-O2 \
+            --output "type=local,dest=$tmp/report" "$tmp"
+        cat "$tmp/report/export-link.txt"
+        exit 0
+    fi
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
         --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan)
