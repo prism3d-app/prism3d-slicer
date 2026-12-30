@@ -118,6 +118,7 @@ class Qualification(unittest.TestCase):
             {"native_linux": False},
             {"native_linux": 1},
             {"job_id": ""},
+            {"job_id": "job 1"},
             {"runner_id": " "},
             {"job_id": self.arm.job.job_id},
             {"runner_id": self.arm.job.runner_id},
@@ -159,9 +160,7 @@ class Qualification(unittest.TestCase):
                 job = replace(first, job_id="comparison", candidate=changed)
                 self.blocked(self.arm, replace(self.amd, job=job))
 
-    def test_two_locally_valid_matrices_must_share_one_scope_and_distinct_controls(
-        self,
-    ):
+    def test_matching_hosts_still_need_one_scope_and_distinct_controls(self):
         case = self.required["amd64"]["core"]
         arm = self.required["arm64"]["core"]
         for changed in (

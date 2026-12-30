@@ -42,8 +42,8 @@ class Job:
         if self.architecture != cpu or self.native_linux is not True:
             raise ValueError(f"{cpu}: wrong or non-native host")
         for value in (self.runner_id, self.job_id):
-            if not isinstance(value, str) or not value or value.strip() != value:
-                raise ValueError(f"{cpu}: missing runner or job identity")
+            if not re.fullmatch(r"\S+", value):
+                raise ValueError(f"{cpu}: invalid runner or job identity")
         if self.candidate != reviewed or self.recipe_sha256 != recipe:
             raise ValueError(f"{cpu}: changed build identity")
 
