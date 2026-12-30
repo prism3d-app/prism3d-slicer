@@ -17,7 +17,7 @@ def command(target, bed, mode, out):
 
     def preset(kind):
         path = inputs / f"{kind}.json"
-        if mode == "factory":
+        if mode in ("factory", "rib"):
             return f"/tmp/presets/{kind}.json"
         if mode == "leaves":
             name = json.loads(path.read_bytes())["name"]
@@ -27,7 +27,7 @@ def command(target, bed, mode, out):
     # Compare the two resolutions without a palette. Only ask for colour
     # calculation on full presets: raw leaves lack required filament vectors.
     action = []
-    if mode in ("slice", "factory"):
+    if mode in ("slice", "factory", "rib"):
         action = [
             "--filament-colour",
             "#000000;#FFFFFF" if multi else "#000000",
@@ -63,7 +63,7 @@ def command(target, bed, mode, out):
         "--export-settings",
         str(out / "export.json"),
         *action,
-        str(inputs / "black.stl"),
+        f"/in/{target}.stl" if mode == "rib" else str(inputs / "black.stl"),
         *([str(inputs / "white.stl")] if multi else []),
     ]
 
@@ -91,7 +91,7 @@ def run(target, bed, mode):
     log = (out / "cli.log").read_text().splitlines()
     if not log or log[0] != "cli mode, Current ElegooSlicer Version 1.5.3.5":
         raise ValueError(log)
-    if mode in ("slice", "factory"):
+    if mode in ("slice", "factory", "rib"):
         check_warnings(target, log[1:])
     elif log[1:] != ["no filament colors found in projects"]:
         raise ValueError(log)

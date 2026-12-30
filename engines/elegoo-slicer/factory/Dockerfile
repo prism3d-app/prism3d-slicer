@@ -13,6 +13,12 @@ RUN dpkg-deb -x /ca.deb /certs && \
 RUN apt-get install -y --no-install-recommends libssl-dev libjpeg-dev
 RUN --network=none dpkg-query -W > /packages && \
     echo '24f67accbe2b4788ebcaa3e6005dd1239d94d4529c3aa99d88f153aa610b4d9d  /packages' | sha256sum -c -
+# Match the archive from the manufacturer's deps/CGAL/CGAL.cmake.
+RUN apt-get install -y --no-install-recommends libgmp-dev libmpfr-dev
+RUN --network=none dpkg-query -W > /packages && \
+    echo '92880a02c570bde9566683083f2dda16e7a1142d69becb63d081ff7486576c57  /packages' | sha256sum -c -
+ADD --checksum=sha256:5d577acb4a9918ccb960491482da7a3838f8d363aff47e14d703f19fd84733d4 https://github.com/CGAL/cgal/releases/download/v5.6.3/CGAL-5.6.3.zip /cgal.zip
+RUN --network=none cmake -E tar xf /cgal.zip CGAL-5.6.3/include
 RUN --network=none --mount=type=bind,source=source.tar.gz,target=/src.tgz \
     echo '1a2786f66c7f52bc651a1a6151934905548e16f4d6fc976530fee29ad28c1163  /src.tgz' | sha256sum -c - && \
     mkdir /vendor && tar -C /vendor -xzf /src.tgz --strip-components=1 --wildcards \

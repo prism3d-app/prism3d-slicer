@@ -155,9 +155,13 @@ def change_lines(lines):
     if not changes:
         return [], lines
     (i,) = changes
-    if not i or not lines[i - 1].startswith("G1 Z"):
+    # The CLI can insert a time estimate between the lift and change.
+    lift = i - 1
+    if lift >= 0 and re.fullmatch(r"M73 P\d+ R\d+", lines[lift]):
+        lift -= 1
+    if lift < 0 or not lines[lift].startswith("G1 Z"):
         raise ValueError("missing change lift")
-    return lines[i - 1 : i + 2], lines[i + 2 :]
+    return [lines[lift], lines[i], lines[i + 1]], lines[i + 2 :]
 
 
 def tower_trace(block):
@@ -181,6 +185,28 @@ def source_paths(trace):
     return lines
 
 
+def model_moves(body, role):
+    """Keep moves on both sides of each retraction, but not the wipe itself."""
+    wiping = False
+    for line in body.splitlines():
+        if line == ";WIPE_START":
+            if wiping:
+                raise ValueError("nested model wipe")
+            wiping = True
+        elif line == ";WIPE_END":
+            if not wiping:
+                raise ValueError("unpaired model wipe")
+            wiping = False
+        elif not wiping:
+            # Keep the fill entry after the outer wall, not wall-to-wall travel.
+            motion = xy_move(line) and (role != "Inner wall" or " E" in line)
+            width = not role.endswith(" wall") and line.startswith(";WIDTH:")
+            if motion or width:
+                yield line
+    if wiping:
+        raise ValueError("unfinished model wipe")
+
+
 def release_model(model, tool, z):
     """One uninterrupted model run. Wall completeness is also checked per tool."""
     if re.search(r"(?m)^T\d+$", model):
@@ -188,18 +214,21 @@ def release_model(model, tool, z):
     started = False
     for section in model.split(";TYPE:")[1:]:
         role, body = section.split("\n", 1)
-        moves = filter(xy_move, body.partition(";WIPE_START\n")[0].splitlines())
         if role in ("Inner wall", "Outer wall"):
             if not started:
                 yield f"{tool} Z{z}"
                 started = True
-            yield role
-            yield from (move for move in moves if " E" in move)
-        elif role in ("Bottom surface", "Top surface"):
-            yield role
-            yield from moves
-        elif role not in ("Internal solid infill", "Custom"):
+        elif role == "Custom":
+            continue
+        elif role not in (
+            "Bottom surface",
+            "Top surface",
+            "Internal solid infill",
+            "Gap infill",
+        ):
             raise ValueError(f"unexpected feature: {role}")
+        yield role
+        yield from model_moves(body, role)
 
 
 def release_paths(data):
@@ -228,9 +257,24 @@ def compare_paths(target, bed, trace, data):
     print(
         f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
         f"scheduled G1 lines, {actual.count('Tower')} tower blocks, SHA-256 {digest}; "
-        "interior fill, gap pass and full travel/export not checked",
+        f"{actual.count('Internal solid infill')} interior and "
+        f"{actual.count('Gap infill')} gap runs; not full travel/export",
         file=sys.stderr,
     )
+
+
+def check_rib(target, bed, control, pins, bundle):
+    import capture
+
+    pinned(capture.run(target, bed, "rib"), pins["release"])
+    out = Path("/tmp") / bed / "rib"
+    if capture.completed_plate(out)["triangle_count"] != control["triangles"]:
+        raise ValueError("different rib plate")
+    data = (out / "plate_1.gcode").read_bytes()
+    _, variant = capture.output(data)
+    if variant["normalized_sha256"] != pins["rib"]:
+        raise ValueError("changed rib G-code or estimates")
+    compare_paths(target, bed + " rib", bundle[f"{target}_{bed}.rib"], data)
 
 
 def check_plate(target, bed, control, pins, bundle, mode):
@@ -256,6 +300,7 @@ def check_plate(target, bed, control, pins, bundle, mode):
         compare_walls(target, bed, bundle[f"{target}_{bed}.walls"], data)
     if mode == "--paths":
         compare_paths(target, bed, bundle[f"{target}_{bed}.paths"], data)
+        check_rib(target, bed, control, pins, bundle)
     delta = capture.changed(flat, release)
     print(
         f"{target} {bed} NO-GO: {len(delta)} changes vs flattened control; "

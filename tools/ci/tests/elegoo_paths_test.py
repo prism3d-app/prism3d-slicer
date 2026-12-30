@@ -50,7 +50,53 @@ def sample(dual):
     return source, release.encode()
 
 
+def mixed_plate():
+    """The larger white box prints first; black has just a wall and gap."""
+    paths = (
+        "Outer wall\nG1 X8 Y8 E.2\nG1 X7 Y7 Z.8\n"
+        "Internal solid infill\n;WIDTH:0.419999\nG1 X5 Y4 E.04\n"
+        "G1 X3 Y4 Z.8\n;WIDTH:0.442592\nG1 X2 Y2 E.00273\n"
+    )
+    rib = (
+        "Outer wall\nG1 X1 Y2 E.2\nG1 X1 Y3 F30000\n"
+        "Gap infill\n;WIDTH:0.480842\nG1 X1 Y7 E.24881\n"
+    )
+    change, block = tower(0)
+    source = "T1 Z0.4\n" + paths + change + "T0 Z0.4\n" + rib
+    block = block.replace("M6211", "M73 P16 R9\nM6211")
+    release = "; EXECUTABLE_BLOCK_START\nT1\n;Z:0.4\n" + paths + block + rib
+    for role in ("Outer wall", "Internal solid infill", "Gap infill"):
+        release = release.replace(role, ";TYPE:" + role)
+    wipe = ";WIPE_START\nG1 X4 Y4 E-.05\n;WIPE_END\n"
+    release = release.replace("G1 X3 Y4 Z.8", wipe + "G1 X3 Y4 Z.8")
+    return source, (release + "; EXECUTABLE_BLOCK_END\n").encode()
+
+
 class ScheduledPaths(unittest.TestCase):
+    def test_plate_order_and_fill_widths_across_a_wipe(self):
+        source, data = mixed_plate()
+        with redirect_stderr(io.StringIO()) as log:
+            check.compare_paths("ECC2", "rib", source, data)
+        self.assertIn("1 interior and 1 gap", log.getvalue())
+        for old, new in (
+            (b"T1\n;Z:", b"T0\n;Z:"),
+            (b"G1 X7 Y7 Z.8", b"G1 X7 Y7 Z.9"),
+            (b"Internal solid infill", b"Bottom surface"),
+            (b"G1 X5 Y4 E.04\n", b""),
+            (b"G1 X3 Y4 Z.8\n", b""),
+            (b"0.442592", b"0.44259"),
+            (b"E.00273", b"E.002730"),
+            (b"Gap infill", b"Internal solid infill"),
+            (b"G1 X1 Y3 F30000", b"G1 X1 Y3 F30001"),
+            (b"0.480842", b"0.480843"),
+            (b"G1 X1 Y7 E.24881\n", b""),
+            (b";WIPE_START\n", b""),
+            (b";WIPE_END\n", b""),
+            (b"M73 P16 R9", b"G1 Z9"),
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check.compare_paths("ECC2", "rib", source, data.replace(old, new, 1))
+
     def test_one_tool_and_alternating_tools_keep_plate_order(self):
         for name, dual in (("ECC", False), ("ECC2", True)):
             source, data = sample(dual)

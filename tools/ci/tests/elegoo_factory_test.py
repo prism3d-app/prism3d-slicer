@@ -117,3 +117,17 @@ class FactoryComparison(unittest.TestCase):
         self.assertEqual(args[-2:], ["/in/ECC2/black.stl", "/in/ECC2/white.stl"])
         self.assertIn("Cool Plate", args)
         self.assertIn("--slice", args)
+
+    def test_rib_changes_only_the_first_mesh(self):
+        for target, x in (("ECC", 124), ("ECC2", 116)):
+            self.assertEqual(fixtures.rib(target), fixtures.box(x, 1.25))
+            self.assertNotEqual(fixtures.rib(target), fixtures.box(x))
+            out = Path("/tmp/out")
+            expected = capture.command(target, "cool", "factory", out)
+            expected[expected.index(f"/in/{target}/black.stl")] = f"/in/{target}.stl"
+            self.assertEqual(capture.command(target, "cool", "rib", out), expected)
+        with (
+            patch.object(fixtures, "box", return_value=b"changed"),
+            self.assertRaisesRegex(ValueError, "changed rib mesh"),
+        ):
+            fixtures.rib("ECC2")

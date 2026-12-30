@@ -7,17 +7,20 @@ binary=9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2
 libraries=01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8
 if test "$1" = --walls || test "$1" = --paths; then
     geometry=ON
-    binary=b33cb4254b2c9d6148a48f4410d57467cdc4f33087e613a8daf93bbd8501a84c
+    binary=56ebb08ae4be554977e3ffb418a6eccec851c8106066eec4c56230e6bdb03b71
     libraries=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2
     if test "$1" = --paths; then
         paths=ON
-        binary=913d92d2904e7da7ed620dcdb41bcd608934c4b09f0be3df8ea816bb00d398db
+        binary=0a662d167a5c8d20a822599e01d26dd3bc08b4d461643ba3385587b83ed90d5d
+        libraries=95f20537cae1a17d7be826b3dc93e31e10e605ea843c739ee5cf70b1970e6bc1
     fi
     python3 -I -c '
 import json, sys
 from pathlib import Path
 sys.path.insert(0, "/probe")
-from fixtures import box, digest
+from fixtures import box, digest, rib
+for target in ("ECC", "ECC2"):
+    Path(target + ".stl").write_bytes(rib(target))
 for name, x, target, colour in [
     ("black", 124, "ECC", "black"),
     ("left", 116, "ECC2", "black"),
@@ -50,5 +53,6 @@ from pathlib import Path
 bundle = {p.stem: p.read_text() for p in Path.cwd().glob("ECC*.json")}
 bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.walls")})
 bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.paths")})
+bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.rib")})
 print(json.dumps(bundle))
 '
