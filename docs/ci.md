@@ -121,7 +121,7 @@ timings as native measurements.
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
 | `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
-| `prusa-export-link` | Measure [strict upstream export link dependencies](../engines/prusaslicer/README.md#export-dependencies-link-only) from the verified stock planner; text inventory only, no exporter execution |
+| `prusa-export-link` | Verify the [export link baseline and add upstream motion units](../engines/prusaslicer/README.md#export-dependencies-link-only) to the strict WASM link; text inventory only, no exporter execution |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -198,10 +198,12 @@ proposed executable identities, not plan measurements or replay locks.
 checks and exactly two `-3` results at the MINI edge. A generic refusal,
 timeout or missing plan is not evidence of a bed-boundary check.
 
-For `prusa-export-link`, compare four input object hashes and five sorted
-symbol inventory hashes on two fresh ARM64 runners at the same SHA. Passing
-means three expected unresolved links were measured. No executable lock,
-template policy or permission to run an exporter follows from this report.
+`prusa-export-link` requires the complete #174 baseline, then compiles
+15 upstream path, motion and cooling units. Compare the 15 object hashes
+and three new inventory hashes on two fresh ARM64 runners at the same SHA.
+Passing requires actual symbol resolution and a smaller unresolved set in
+the fourth strict link. It is still an unsuccessful executable link, not
+an exporter lock, template policy or authorization to run anything.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

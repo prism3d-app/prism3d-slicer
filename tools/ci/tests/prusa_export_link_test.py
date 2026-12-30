@@ -89,3 +89,55 @@ class ExportLink(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 link.check_stages(*stages)
+
+    def test_motion_only_credits_exact_new_definitions_and_requires_net_reduction(self):
+        definitions = {f"method{i}" for i in range(50)}
+        before = definitions | {OUTPUT, "clock"}
+        after = {OUTPUT, "clock", "new_dependency"}
+        link.check_motion(before, after, definitions)
+        for invalid in (
+            (after, definitions - {"method1"}),
+            (after | {"method1"}, definitions),
+            (after | {"method1"}, definitions - {"method1"}),
+            (after | {f"extra{i}" for i in range(50)}, definitions),
+            (after - {OUTPUT}, definitions | {OUTPUT}),
+        ):
+            with self.assertRaises(ValueError):
+                link.check_motion(before, *invalid)
+
+    def test_motion_rejects_baseline_drift_before_compilation(self):
+        with patch.object(link, "baseline", return_value=(ROOT, [], set())), \
+                patch.object(link, "compile_motion") as compile_motion:
+            with self.assertRaisesRegex(ValueError, "#174"):
+                link.report()
+            compile_motion.assert_not_called()
+
+    def test_compiles_real_motion_units_with_the_existing_flags_only(self):
+        with patch.object(subprocess, "run") as run, patch.object(link, "object_hash"):
+            objects = link.compile_motion()
+        self.assertEqual(len(set(objects)), 15)
+        self.assertEqual(len(objects), run.call_count)
+        for invocation, unit, obj in zip(run.call_args_list, link.MOTION, objects):
+            self.assertEqual(invocation.args[0], [
+                "em++", "@flags", "-c", Path("src/libslic3r") / f"{unit}.cpp", "-o", obj
+            ])
+            self.assertEqual(obj.parent, link.PROBE)
+            self.assertTrue(invocation.kwargs["check"])
+
+    def test_fourth_strict_link_extends_the_whole_baseline_and_reports_deltas(self):
+        before = {OUTPUT, "motion"}
+        after = {OUTPUT, "new_dependency"}
+        compiled = [link.PROBE / "motion.o"]
+        objects = [Path("print/Print.o"), link.GENERATOR_OBJECT, *link.IO_OBJECTS]
+        with patch.object(link, "BASELINE", hashlib.sha256(b"").hexdigest()), \
+                patch.object(link, "baseline", return_value=(ROOT, objects, before)), \
+                patch.object(link, "compile_motion", return_value=compiled), \
+                patch.object(link, "probe", return_value=after) as probe, \
+                patch.object(subprocess, "check_output", return_value="motion\n"), \
+                patch.object(link, "check_motion") as check, \
+                patch.object(link, "inventory") as inventory, redirect_stdout(io.StringIO()):
+            link.report()
+        probe.assert_called_once_with(ROOT, objects + compiled)
+        check.assert_called_once_with(before, after, {"motion"})
+        self.assertEqual([call.args[1] for call in inventory.call_args_list],
+                         [{"motion"}, {"new_dependency"}, after])
