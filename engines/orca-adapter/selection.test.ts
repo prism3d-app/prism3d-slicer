@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { prepareRequest } from "@prism3d/slicer/protocol";
 import { sha256 } from "../../packages/protocol/wire";
-import { maxOutput, select } from "./selection";
+import { defaultOutput, maxInput, maxOutput, select } from "./selection";
 
 // Synthetic rows exercise the SDK projection. The release checks use only
 // generated, pinned catalog bytes and actual upstream presets.
@@ -22,6 +22,19 @@ test("only the verified, independently chosen row can supply the selection", asy
   await expect(select(pins, bytes.slice(1).buffer, 1)).rejects.toThrow("Unexpected catalog");
   await expect(select(pins, bytes.buffer, 2)).rejects.toThrow("Invalid host selection");
   await expect(select(pins, bytes.buffer, 0, maxOutput + 1)).rejects.toThrow("Invalid host selection");
+});
+
+test("only the host can opt in to a larger output budget, without changing the recipe", async () => {
+  const small = await select(pins, bytes.buffer, 0);
+  const large = await select(pins, bytes.buffer, 0, maxOutput);
+  expect(small.description.maxOutputBytes).toBe(defaultOutput);
+  expect(large.description.maxOutputBytes).toBe(160 * 1024 ** 2);
+  expect(small.description.maxInputBytes).toBe(maxInput);
+  expect(large.description.selection).toEqual(small.description.selection);
+  expect(maxInput).toBe(4096 * 36);
+  for (const limit of [0, -1, 1.5, Infinity, NaN]) {
+    await expect(select(pins, bytes.buffer, 0, limit)).rejects.toThrow("Invalid host selection");
+  }
 });
 
 test("layer override is typed and changes the recipe, never the target or placement", async () => {

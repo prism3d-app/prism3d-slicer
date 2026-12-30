@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { binaryStl, fixtures } from "../../qualification/resources/fixtures.mjs";
+import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
+import { inspectOutput } from "../../qualification/resources/full/check.mjs";
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -28,7 +29,7 @@ function channel() {
 }
 
 const move = x => [1,0,0,x, 0,1,0,0, 0,0,1,0];
-const { box, nine } = fixtures();
+const { box, nine, wide } = scaleFixtures();
 const base = { index: 0, points: Array.from(box), transforms: [move(0)] };
 const fixturesByName = {
   original: {},
@@ -40,20 +41,21 @@ const fixturesByName = {
   fine: { layer: 0.10 },
 };
 
-function placedDigest({ points, transforms }) {
+function placedDigest(points, m) {
   const mesh = new Float32Array(points);
-  const m = transforms[0];
   return hash(binaryStl(mesh.map((_, i) => {
     const j = i - i % 3, k = (i % 3) * 4;
     return mesh[j]*m[k] + mesh[j+1]*m[k+1] + mesh[j+2]*m[k+2] + m[k+3];
   })));
 }
 
-async function refusals(job, length) {
+async function refusals(job, results) {
   const rejected = {};
   const matrix = [
-    ["nine", { points: Array.from(nine) }, "limit", false],
-    ["nine-fine", { points: Array.from(nine), layer: 0.10 }, "limit", false],
+    ["over-input", { points: Array.from(nine).concat(...Array(6).fill(Array.from(box))) }, "limit", false],
+    ["over-expanded", { points: Array.from(wide), transforms: [move(0), move(30)] }, "limit", true],
+    ["nine-fine", { points: Array.from(nine), layer: 0.10 }, "limit", true],
+    ["nine-scaled", { points: Array.from(nine), transforms: [[1,0,0,0, 0,1,0,0, 0,0,2,0]] }, "limit", true],
     ["unknown", { mode: "unsupported" }, "unsupported-setting", false],
     ["paint", { mode: "paint" }, "unsupported-feature", false],
     ["outside-height", { layer: 0.24 }, "invalid-setting", false],
@@ -65,7 +67,9 @@ async function refusals(job, length) {
     ["partial", { transforms: [move(0), move(500)] }, "native", true],
     ["floating", { transforms: [[1,0,0,0, 0,1,0,0, 0,0,1,1]] }, "native", true],
     ["many", { transforms: Array(17).fill(move(0)) }, "limit", true],
-    ["small", { limit: length - 1 }, "limit", true],
+    ["small", { limit: results.original.result.output.bytes - 1 }, "limit", true],
+    ["pair-short", { ...fixturesByName.pair, limit: results.pair.result.output.bytes - 1 }, "limit", true],
+    ["pair-stop", { ...fixturesByName.pair, mode: "cancel" }, "cancelled", true],
     ["stop", { mode: "cancel" }, "cancelled", true],
   ];
   for (const [name, options, failure, loaded] of matrix) {
@@ -74,7 +78,12 @@ async function refusals(job, length) {
     assert.equal(row.loaded, loaded, name);
     assert.equal(row.gcode, undefined);
     if (!loaded) assert.deepEqual(row.events, []);
-    rejected[name] = { failure, loaded };
+    if (name.startsWith("nine-")) {
+      assert.equal(row.evidence.scratchBytes, 0);
+      assert.deepEqual(row.events, []);
+    }
+    if (failure === "cancelled") assert.ok(row.events.at(-1).percent >= 40 && row.events.at(-1).percent < 100);
+    rejected[name] = { failure, loaded, evidence: row.evidence };
   }
   return rejected;
 }
@@ -107,11 +116,81 @@ function completed(name, row) {
   }
 }
 
+// The SDK validates the recipe and raw bytes and the consumer re-hashes
+// its actual Blob. Normalize in the page, not across the debugger channel.
+async function invoke(page, example) {
+  const handle = await page.evaluateHandle(([pins, input]) => window.attempt(pins, input), [pins, example]);
+  try {
+    const downloaded = await handle.evaluate(row => row.output !== undefined);
+    const inspection = downloaded ? await handle.evaluate(inspectOutput) : null;
+    const row = await handle.jsonValue();
+    if (inspection) Object.assign(row, inspection);
+    return row;
+  } finally {
+    await handle.dispose();
+  }
+}
+
+async function capacity(job, points, layers) {
+  const name = layers === 700 ? "nine" : "wide";
+  const example = { points: Array.from(points), bulk: true, limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
+  const first = await job(name, example);
+  checkBulk(first, layers);
+  const limit = first.result.output.bytes, scratchLimit = first.evidence.scratchBytes;
+  const exact = { ...example, limit, scratchLimit };
+  const boundaries = layers === 5 ? await limits(job, exact) : await deadline(job, points);
+  const repeat = await job(name, exact);
+  checkBulk(repeat, layers);
+  assert.deepEqual(repeat.result.recipe, first.result.recipe);
+  assert.deepEqual(repeat.estimates, first.estimates);
+  assert.equal(repeat.digest, first.digest);
+  assert.equal(repeat.result.output.bytes, limit);
+  assert.equal(repeat.evidence.settings, first.evidence.settings);
+  assert.equal(repeat.evidence.scratchBytes, scratchLimit);
+  return { first, repeat, boundaries };
+}
+
+async function deadline(job, points) {
+  // Exercise the real SDK watchdog, not a synthetic refusal or shorter timer.
+  const row = await job("nine-deadline", { points: Array.from(points) });
+  assert.equal(row.failure, "timeout");
+  assert.equal(row.loaded, true);
+  assert.equal(row.result, undefined);
+  assert.ok(row.elapsedMs >= 60_000);
+  assert.ok(row.events.some(e => e.op === "progress" && e.percent >= 30));
+  return { reason: row.failure, elapsedMs: row.elapsedMs, lastProgress: row.events.at(-1).percent };
+}
+
+async function limits(job, exact) {
+  const { limit, scratchLimit } = exact;
+  const short = await job("short-output", { ...exact, limit: limit - 1 });
+  assert.equal(short.failure, "limit");
+  assert.equal(short.evidence.refusedGrowth, 0);
+  assert.ok(short.evidence.postBytes > 0 && short.evidence.postBytes < limit);
+  const scratch = await job("short-scratch", { ...exact, scratchLimit: scratchLimit - 1 });
+  assert.equal(scratch.failure, "limit");
+  assert.ok(scratch.evidence.refusedGrowth > 0);
+  assert.equal(scratch.evidence.scratchBytes + scratch.evidence.refusedGrowth, scratchLimit);
+  return { output: short.evidence, scratch: scratch.evidence };
+}
+
+function checkBulk(row, layers) {
+  assert.equal(row.failure, undefined);
+  assert.equal(row.layers, layers);
+  assert.equal(row.printEnd, true);
+  assert.equal(row.events.at(-1).percent, 100);
+  assert.deepEqual(row.events.filter(e => e.op === "warning").map(e => e.code), ["orca.1000C001"]);
+  assert.ok(row.result.output.bytes > 512 * 1024);
+  assert.ok(row.evidence.capacity <= 2560 * 1024 ** 2);
+  assert.equal(row.evidence.refusedGrowth, 0);
+  assert.equal(row.evidence.postBytes, row.result.output.bytes);
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
   const closed = [], unexpected = [];
-  page.on("worker", w => closed.push(w.waitForEvent("close", { timeout: 65_000 })));
+  page.on("worker", w => closed.push(w.waitForEvent("close", { timeout: 905_000 })));
   page.on("pageerror", e => unexpected.push(e.message));
   page.on("websocket", socket => unexpected.push(socket.url()));
   page.on("console", msg => { if (msg.type() === "error") console.error(msg.text().slice(0, 180)); });
@@ -133,27 +212,31 @@ try {
   let launches = 0;
   async function job(name, options = {}) {
     const example = { ...base, ...options, name };
-    const row = await page.evaluate(([pins, input]) => window.attempt(pins, input), [pins, example]);
-    if (row.loaded || row.gcode) {
+    const start = performance.now();
+    const row = await invoke(page, example);
+    row.elapsedMs = performance.now() - start;
+    if (row.loaded || row.result) {
       launches++;
       assert.equal(closed.length, launches);
       await closed.at(-1);
       assert.equal(page.workers().length, 0);
     }
-    if (row.gcode && example.transforms.length === 1) row.placed = placedDigest(example);
+    if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
     console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
+    if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
+  const large = process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
+  const expanded = await capacity(job, wide, 5);
   for (const [name, input] of Object.entries(fixturesByName)) {
     const row = await job(name, { ...input, mode: "conformance" });
     completed(name, row);
     assert.equal(row.evidence.conformance, 1, name);
     results[name] = row;
   }
-  const length = results.original.result.output.bytes;
-  const rejected = await refusals(job, length);
+  const rejected = await refusals(job, results);
   for (const [name, input] of Object.entries(fixturesByName)) {
-    const row = await job(name, name === "original" ? { limit: length } : input);
+    const row = await job(name, { ...input, limit: results[name].result.output.bytes });
     completed(name, row);
     assert.deepEqual(row.result.recipe, results[name].result.recipe);
     assert.deepEqual(row.estimates, results[name].estimates);
@@ -166,7 +249,7 @@ try {
   const peak = await memory("peak");
   assert.ok(peak > 0 && peak <= await memory("max"));
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
-  console.log(JSON.stringify({ pins, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected }));
+  console.log(JSON.stringify({ pins, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();
