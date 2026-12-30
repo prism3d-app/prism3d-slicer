@@ -58,10 +58,11 @@ def score(points, start, seam, uncertainty):
     priority = 0
     for got, want in zip(circle(start, delta / length), points, strict=True):
         for a, b in ((got.real, want.real), (got.imag, want.imag)):
-            if f"{a:g}" != f"{b:g}":
-                if not float(f"{a - bound:g}") <= b <= float(f"{a + bound:g}"):
-                    return math.inf
-                priority = max(priority, abs(a - b))
+            if f"{a:g}" == f"{b:g}":
+                continue
+            if not float(f"{a - bound:g}") <= b <= float(f"{a + bound:g}"):
+                return math.inf
+            priority = max(priority, abs(a - b))
     return priority
 
 
