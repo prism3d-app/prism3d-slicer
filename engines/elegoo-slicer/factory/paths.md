@@ -116,16 +116,16 @@ approach closed at `X133.241 Y128.573 Z0.8`, then travelled level to
 
 The [tests](../../../tools/ci/tests/elegoo_paths_test.py) include the eight
 logged commands with a synthetic preceding endpoint, and a separate
-synthetic plate. The four lifts per Carbon 2 plate are an expectation,
-not a successful new ARM replay. On failure the comparator reports the
+synthetic plate. The [subsequent ARM replay][replay] reproduced all
+eight cases including four lifts per Carbon 2 plate. On failure the comparator reports the
 first differing projected command or event, or up to ten recent XY
 lines for an approach, not a full export.
 
 ## Startup, layer events and motion accounting
 
 The [schedule check](schedule.py) runs **in addition to**, not inside,
-the hashed projection. These are expectations to test with `--paths`,
-not new native replay results. No source executable or output pin changes.
+the hashed projection. The [ARM replay][replay] verified these checks
+without changing any source executable or output pin.
 
 - The first model header supplies the first non-support PLA tool. The
   [Carbon][cc] and [Carbon 2][cc2] start templates load it with `M6211 A1
@@ -147,7 +147,7 @@ not new native replay results. No source executable or output pin changes.
   separating XY and XYZ travel, extrusion, wipe XY, Z-only moves, arc
   lifts, E-only moves and feed settings. These are **release** counts:
   for example, the original [Carbon](../ECC.json) and
-  [Carbon 2](../ECC2.json) reports imply 408 and 3,382 lines per bed,
+  [Carbon 2](../ECC2.json) boxes gave 408 and 3,382 lines per bed,
   not that many independently generated matches.
 - In the absolute XYZ, relative E fixture, require **every positive-E
   XY move** between startup and shutdown to appear in the source projection
@@ -159,8 +159,44 @@ not new native replay results. No source executable or output pin changes.
   spelling exactly; no coordinate rounding or numeric tolerance.
 
 This checks the return to print height, not the height, clearance or
-speed of each intervening move. A count of wipes or service moves is
-not a comparison of their coordinates. No firmware macros are simulated.
+speed of each intervening move. No firmware macros are simulated.
+
+## Travel out of the outer wall
+
+The [departure check](departure.py) predicts the G1 commands and wipe
+markers **between the fourth wall edge and the next feature tag**.
+It uses the ordered source wall, first fill destination and scheduled Z.
+It does not copy a wipe from the release or add lines to the trace hash.
+These are new `--paths` expectations, not part of [the earlier run][replay].
+
+1. Measure XY travel from the clipped endpoint **before** any wipe.
+   [Shorter than 0.8 mm][travel] means direct XY at `F30000`, without
+   retract, wipe or hop. This is the rib-to-gap control. Longer moves
+   from an external perimeter require retraction even on Carbon with
+   reduced infill retraction.
+2. For each box, [store the loop forward][loop] and [replace its start][wipe]
+   with the clipped endpoint. Move 1.2 mm along the line from there
+   to the **first** extrusion endpoint, not horizontally along the seam.
+   Refuse a wipe that would reach another segment. This uses the printed
+   source coordinates of the fixed rectangles, not a general reconstruction
+   of sub-micron geometry. Format XYZ to three places and E to five with
+   the [writer's rounding and zero stripping][axis], then compare text
+   exactly.
+3. The [machine][machine] specifies 0.8 mm retraction, 30 mm/s retract
+   and restart and 0% requested before wipe. The [process][process]
+   sets wipe speed to 100% of 500 mm/s. [Rate limiting][split-retract]
+   moves `30 × 1.2 / 500 = 0.072` mm of filament during the wipe, so
+   retract `0.728` mm first. Predict the wipe feed and XY/E, hop to the
+   first fill point at Z + 0.4, [descend and restart][restart] with
+   `E.8 F1800`. Only the incoming feed is read from the CLI to model
+   [duplicate F suppression][cooling]; this does not predict wall cooling.
+
+The offline tests independently recover the two saved first wipes:
+`X130.45 Y131.617 E-.072` on Carbon and `X122.45 Y130.117 E-.072`
+on Carbon 2. Expect five wipe/hop transitions per box and five direct
+ones per rib, in print order on both beds. Each hop destination already
+belongs to the pinned projection. This does not reconstruct wipes between
+fill lines, at layer changes, at the tower or at the end of a plate.
 
 ## Gap and scheduling counterexample
 
@@ -262,7 +298,7 @@ hashes. Same one-job and container limits as the wall probe.
   `ToolOrdering(Print)` or `Print::apply/process/export_gcode` lifecycle.
   Apart from the approach shape, arrival XY and print-height checks,
   no comparison of object entry or wall-to-wall travel. No comparison of object exit,
-  retraction and wipes, cooling, general arc fitting, service moves,
+  other retractions and wipes, cooling, general arc fitting, service moves,
   other macros, standalone speeds,
   time or mass estimates. The release controls still pin these outputs.
   No printable artifact, browser qualification, publication or enablement.
@@ -283,6 +319,12 @@ hashes. Same one-job and container limits as the wall probe.
 [process]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/process/fdm_process_elegoo_common.json
 [cc2-process]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/process/ECC2/0.20mm%20Standard%20%40Elegoo%20CC2%200.4%20nozzle.json
 [machine]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/fdm_elegoo_3dp_001_common.json
+[replay]: https://github.com/prism3d-app/prism3d-slicer/actions/runs/52754949965/job/163281060836
+[loop]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6047-L6063
+[wipe]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L451-L501
+[split-retract]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L322-L371
+[restart]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L1034-L1092
+[cooling]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/CoolingBuffer.cpp#L901-L974
 [segments]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L849-L899
 [angle]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintConfig.cpp#L5310-L5317
 [radians]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Extruder.cpp#L215-L218

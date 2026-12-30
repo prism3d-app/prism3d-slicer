@@ -12,8 +12,9 @@ also slices the same STLs and reproduces 36 Carbon and 72 Carbon 2
 wall extrusion commands per bed. [Scheduled paths](factory/paths.md)
 extend this to all five layers of solid fill, fill widths and travels,
 and Carbon 2 tower and filament changes. Separate checks compare wall
-arrival XY with each source loop's fixed seam, check startup and layer
-events, and track Z at model and tower extrusions. A narrow rib tests gap
+arrival XY with each source loop's fixed seam, reconstruct the outer-wall
+departure into fill, check startup and layer events, and track Z at
+model and tower extrusions. A narrow rib tests gap
 extrusion and a different first tool. These are not complete exports. Do not use
 these results as an approved reference, package, print file or fallback.
 

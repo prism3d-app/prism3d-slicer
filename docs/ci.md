@@ -100,6 +100,7 @@ timings as native measurements.
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `prusa-optimized-build` | Apply the pinned SDK's [post-link optimizer](../engines/prusaslicer/README.md#optimized-planner-build-only) to the verified Prusa planner and print a proposed digest only |
 | `prusa-optimized` | Require the [reviewed optimized planner](../engines/prusaslicer/README.md#optimized-planner-replay) and replay the same native and browser checks, including the five expected refusals and seven-pass watchdog |
+| `prusa-compiler-build` | Compile the [Prusa planner C++ units](../engines/prusaslicer/README.md#compiler-optimization-build-only) at `-O2` with the original `-O0` link and propose a digest without running it |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -112,6 +113,10 @@ from two fresh runners at the same commit. This dispatch neither updates
 a lock nor runs the new module. `prusa` continues to use only the
 original pin. `prusa-optimized` requires the separate reviewed pin and
 does not retry with the original planner on any failure.
+
+`prusa-compiler-build` is separate from both. Compare the final
+`plan-compiler.wasm` SHA-256 lines from two fresh jobs at the same
+commit before considering a diagnostic lock. It has no replay mode.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

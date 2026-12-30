@@ -20,7 +20,7 @@ trap 'exit 1' INT TERM
 curl -fsSL --proto '=https' https://codeload.github.com/elegooofficial/ElegooSlicer/tar.gz/3f1042e9e44c4ad10a721d7c9432c8fe15205202 -o "$stage/source.tar.gz"
 curl -fsSL --proto '=https' https://github.com/elegooofficial/ElegooSlicer/releases/download/v1.5.3.5/ElegooSlicer_Linux_V1.5.3.5.AppImage -o "$stage/elegoo.AppImage"
 cp fixtures.py capture.py release.sha256 profiles.sha256 factory/check.py \
-    factory/schedule.py factory/spiral.py factory/pins.json "$stage/"
+    factory/departure.py factory/schedule.py factory/spiral.py factory/pins.json "$stage/"
 docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f Dockerfile "$stage"
 input=/dev/null
 if test "$script" = check.py; then
