@@ -10,9 +10,10 @@ from itertools import pairwise
 from pathlib import Path
 
 if __package__:
-    from . import schedule
+    from . import schedule, spiral
 else:
     import schedule
+    import spiral
 
 
 def pinned(data, expected):
@@ -247,7 +248,7 @@ def travel_position(line):
 def approach(moves, kind):
     """A slope may precede the final G1 at the same height."""
     if len(moves) not in (1, 2):
-        raise ValueError(f"expected direct or sloped {kind} arrival: {moves}")
+        raise ValueError(f"expected direct or sloped {kind} arrival")
     xy, z = travel_position(moves[-1])
     if kind == "wall" and z:
         raise ValueError(f"unexpected {kind} arrival: {moves[-1]}")
@@ -258,10 +259,19 @@ def approach(moves, kind):
     return kind, xy
 
 
-def wall_arrival(before, kind):
+def last_xy(body, default):
+    return next((s for s in reversed(body.splitlines()) if xy_move(s)), default)
+
+
+def wall_arrival(before, kind, z, previous):
     """Travel precedes the destination TYPE."""
     moves = [line for line in outside_wipes(before) if xy_move(line)]
-    if kind == "wall":
+    if kind == "layer" and previous is not None:
+        # A layer-change wipe moves the start after the ;Z: tag.
+        wiped, _, travel = before.rpartition(";WIPE_END")
+        spiral.check(moves, z, last_xy(wiped, previous), travel)
+        return approach(moves[-1:], "spiral")
+    elif kind == "wall":
         # Four inner edges, then one short move. Do not lose a detour or
         # accept an entry embedded in the middle of the preceding loop.
         if len(moves) != 5 or any(" E" not in line for line in moves[:4]):
@@ -270,7 +280,17 @@ def wall_arrival(before, kind):
     return approach(moves, kind)
 
 
-def release_model(model, tool, z, entry, arrivals):
+def arrival(before, kind, z, previous, tool):
+    try:
+        return wall_arrival(before, kind, z, previous)
+    except ValueError as error:
+        moves = [s[:96] for s in before.splitlines() if xy_move(s)]
+        raise ValueError(
+            f"{tool} Z{z} {kind}: {str(error)[:180]}; last XY: {moves[-10:]}"
+        ) from None
+
+
+def release_model(model, tool, z, entry, arrivals, previous=None):
     """One uninterrupted model run. Wall completeness is also checked per tool."""
     if re.search(r"(?m)^T\d+$", model):
         raise ValueError("unexpected tool change outside tower")
@@ -278,7 +298,8 @@ def release_model(model, tool, z, entry, arrivals):
     for before, section in pairwise(model.split(";TYPE:")):
         role, body = section.split("\n", 1)
         if role in ("Inner wall", "Outer wall"):
-            arrivals.append(wall_arrival(before, "wall" if started else entry))
+            kind = "wall" if started else entry
+            arrivals.append(arrival(before, kind, z, previous, tool))
             if not started:
                 yield f"{tool} Z{z}"
                 started = True
@@ -295,19 +316,22 @@ def release_model(model, tool, z, entry, arrivals):
         yield from model_moves(body, role)
 
 
-def release_paths(body, arrivals):
+def release_paths(target, body, arrivals):
     start, *layers = body.split(";Z:")
     *_, tool = re.findall(r"(?m)^T\d+$", start)
+    previous = None
     for layer in layers:
         z, body = layer.split("\n", 1)
         model, *blocks = body.split("SET_CONDITION A=WIPE_TOWER\n")
-        yield from release_model(model, tool, z, "layer", arrivals)
+        yield from release_model(model, tool, z, "layer", arrivals, previous)
         for block in blocks:
             tower, model = block.split("SET_CONDITION_END A=WIPE_TOWER\n")
             trace = tower_trace(tower)
             yield from trace
             tool = next((line for line in trace if re.fullmatch(r"T\d+", line)), tool)
             yield from release_model(model, tool, z, "tower", arrivals)
+        if target == "ECC2":
+            previous = last_xy(body, "")
 
 
 def compare_arrivals(paths, arrivals):
@@ -320,6 +344,7 @@ def compare_arrivals(paths, arrivals):
         if xy != seam:
             raise ValueError(f"{kind} arrival at {paths[i]}: expected {seam}, got {xy}")
         counts[kind] += 1
+    counts["layer"] += counts["spiral"]
     return counts
 
 
@@ -327,9 +352,8 @@ def compare_paths(target, bed, trace, data):
     actual = source_paths(trace)
     arrivals = []
     body = executable(data)
-    expected = list(release_paths(body, arrivals))
-    if not actual or actual != expected:
-        raise ValueError(f"{target} {bed}: scheduled paths differ")
+    expected = release_paths(target, body, arrivals)
+    schedule.compare_lines(f"{target} {bed}: scheduled paths differ", actual, expected)
     counts = compare_arrivals(actual, arrivals)
     summary = schedule.audit(target, actual, body)
     digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
@@ -339,6 +363,7 @@ def compare_paths(target, bed, trace, data):
         f"{actual.count('Internal solid infill')} interior and "
         f"{actual.count('Gap infill')} gap runs; wall arrival XY: "
         f"{counts['layer']} layer, {counts['tower']} tower, {counts['wall']} wall; "
+        f"{counts['spiral']} segmented layer lifts; "
         f"{summary}; not full travel/export",
         file=sys.stderr,
     )

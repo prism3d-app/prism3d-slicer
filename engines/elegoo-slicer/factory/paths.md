@@ -73,9 +73,53 @@ whole-line matches):
 | Carbon 2 rib and box | 5 | 5 | 4 |
 
 The top layer and the rib have no inner loop. Final unload has no
-following object. This does not predict seam placement, intermediate
-waypoints, Z or feedrate on approach, or the safety of the route.
-The release hashes still cover the complete commands.
+following object. These checks do not predict seam placement, feedrate,
+general approach geometry or the safety of the route. The release
+hashes still cover the complete commands.
+
+### Carbon 2: segmented layer lift
+
+The [first schedule replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52749999686/job/163264313252)
+at `1c8b8f0` reproduced both Carbon plates on both beds, then rejected
+Carbon 2 textured after the 72 wall movements. The first unexpected
+approach closed at `X133.241 Y128.573 Z0.8`, then travelled level to
+`X139.398 Y129.898 Z.8`. It wasn't a two-leg slope.
+
+- [Changing layers][layer-lift] with Auto Lift requests a spiral and sets
+  the writer's nominal Z to the **new** layer. The [common process][process]
+  uses 0.012 mm resolution and enables arcs, but the [Carbon 2 process][cc2-process]
+  disables arcs. For Carbon 2 **after the first layer** require the
+  [writer's linear substitute][segments]: `round(8 × 0.01 / 0.012) = 7`
+  rising G1 segments, including the forced return to the pre-lift XY,
+  then one horizontal G1 to the independently checked wall seam.
+  Tower returns, first entries and wall-to-wall moves cannot use this case.
+- The [machine][machine] supplies a 0.4 mm hop. The [3° default][angle]
+  is [converted to radians][radians] before the [writer][radius] takes
+  `atan`. The radius is `0.4 / (2π × atan(3π / 180))` mm. Place the
+  center to the left of the direction toward the seam and turn once
+  counterclockwise in equal angles, interpolating Z. Compare the seven
+  default-stream strings (six significant digits), then the usual
+  `GCodeFormatter` spelling for the level leg. No extrusion or extra
+  motion is allowed between these points.
+- The G-code doesn't expose the writer's full-precision start or seam.
+  Recomputing from just their printed values changes individual digits.
+  [The checker](spiral.py) requires **one** start and seam on the
+  [internal grid][grid] that reproduce **every** printed XY exactly.
+  These rectangular upper-right seams have the same inset on both axes.
+  In this coordinate range, each 0.001 mm output cell has 1,000 possible
+  0.000001 mm grid positions per axis. Subdivide the two start cells
+  and the common seam inset, using a bound on direction change only to
+  prune impossible boxes. Stop with an error if 100,000 boxes aren't
+  enough. The search doesn't identify a unique hidden start or independently
+  predict the wipe. Different plausible lifts are still distinguished by
+  the unchanged full release hashes.
+
+The [tests](../../../tools/ci/tests/elegoo_paths_test.py) include the eight
+logged commands with a synthetic preceding endpoint, and a separate
+synthetic plate. The four lifts per Carbon 2 plate are an expectation,
+not a successful new ARM replay. On failure the comparator reports the
+first differing projected command or event, or up to ten recent XY
+lines for an approach, not a full export.
 
 ## Startup, layer events and motion accounting
 
@@ -235,6 +279,15 @@ hashes. Same one-job and container limits as the wall probe.
 [entry]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6432-L6455
 [role]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6856-L6865
 [slope]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L730-L771
+[layer-lift]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L5754-L5782
+[process]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/process/fdm_process_elegoo_common.json
+[cc2-process]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/process/ECC2/0.20mm%20Standard%20%40Elegoo%20CC2%200.4%20nozzle.json
+[machine]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/fdm_elegoo_3dp_001_common.json
+[segments]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L849-L899
+[angle]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintConfig.cpp#L5310-L5317
+[radians]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Extruder.cpp#L215-L218
+[radius]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L701-L729
+[grid]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/libslic3r.h#L60-L71
 [cc]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC/Elegoo%20Centauri%20Carbon%200.4%20nozzle.json
 [cc2]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/machine/ECC2/Elegoo%20Centauri%20Carbon%202%200.4%20nozzle.json
 [prime]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L921-L952

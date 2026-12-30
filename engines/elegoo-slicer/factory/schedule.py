@@ -57,6 +57,15 @@ def schedule(target, paths):
     yield ";TYPE:Custom"
 
 
+def compare_lines(label, source, release):
+    for i, (expected, actual) in enumerate(zip_longest(source, release), 1):
+        if expected != actual:
+            raise ValueError(
+                f"{label} at {i}: expected {str(expected)[:100]!r}, "
+                f"got {str(actual)[:100]!r}"
+            )
+
+
 def check_events(target, paths, lines):
     markers = (STATS, "M6211", ";Z:", ";TYPE:Custom")
     events = (
@@ -66,9 +75,7 @@ def check_events(target, paths, lines):
         or line in EVENTS.values()
         or re.fullmatch(r"T\d+", line)
     )
-    for expected, actual in zip_longest(schedule(target, paths), events):
-        if expected != actual:
-            raise ValueError(f"print schedule: expected {expected}, got {actual}")
+    compare_lines("print schedule", schedule(target, paths), events)
 
 
 def linear_kind(axes, wiping):
@@ -112,7 +119,7 @@ def parse_axes(args):
         if word[0] in axes or not re.fullmatch(
             r"[XYZEFIJP]-?(?:\d+\.?\d*|\.\d+)", word
         ):
-            raise ValueError(f"unexpected motion word: {word}")
+            raise ValueError(f"unexpected motion word: {word[:96]}")
         axes[word[0]] = word[1:]
     return axes
 
@@ -125,7 +132,7 @@ def motion(line):
     if command in ("G0", "G91", "M82") or (
         command == "G92" and any(arg[0] in "XYZ" for arg in args)
     ):
-        raise ValueError(f"unsupported motion or mode: {line}")
+        raise ValueError(f"unsupported motion or mode: {line[:96]}")
     if command not in ("G1", "G2", "G3"):
         return None
     return command, parse_axes(args)
@@ -167,13 +174,18 @@ def plate_extrusions(lines, counts):
     """Walk the complete release, including regions skipped in the projection."""
     z = None
     for phase, layer, wiping, (command, axes), line in phases(lines):
-        kind = motion_kind(command, axes, wiping)
+        try:
+            kind = motion_kind(command, axes, wiping)
+        except ValueError as error:
+            raise ValueError(
+                f"{phase} Z{layer}: {str(error)[:96]}: {line[:96]}"
+            ) from None
         z = axes.get("Z", z)
         counts[f"{phase}.{kind}"] += 1
         if phase in ("model", "tower") and kind == "extrusion":
             if z != layer:
                 raise ValueError(
-                    f"{phase} extrusion at Z{z}, expected Z{layer}: {axes}"
+                    f"{phase} extrusion at Z{z}, expected Z{layer}: {line[:96]}"
                 )
             yield line
 
@@ -188,8 +200,6 @@ def audit(target, paths, body):
         for line in paths
         if line.startswith("G1 ") and motion_kind(*motion(line), False) == "extrusion"
     )
-    for source, release in zip_longest(expected, plate_extrusions(lines, counts)):
-        if source != release:
-            raise ValueError(f"plate extrusion: expected {source}, got {release}")
+    compare_lines("plate extrusion", expected, plate_extrusions(lines, counts))
     detail = ", ".join(f"{key}={count}" for key, count in sorted(counts.items()))
     return f"startup and layer events matched; release G1/G2/G3 ({counts.total()}): {detail}"
