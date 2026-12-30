@@ -1,0 +1,6 @@
+--- a/engine/reference.cpp
++++ b/engine/reference.cpp
+@@ -18,0 +19 @@
++#include "processor.hpp"
+@@ -103,0 +105 @@
++    std::ofstream(path + ".processor") << tower::warnings(result).dump();

@@ -3,8 +3,8 @@
 set -eu
 app=${1:?Supply the path to a local Prism3D Git checkout}
 case "$#:${2-}" in
-    1:|2:--candidate|2:--wipe|2:--channel|2:--support) ;;
-    *) echo "Usage: $0 APP [--candidate|--wipe|--channel|--support]" >&2; exit 2 ;;
+    1:|2:--candidate|2:--wipe|2:--channel|2:--support|2:--tower) ;;
+    *) echo "Usage: $0 APP [--candidate|--wipe|--channel|--support|--tower]" >&2; exit 2 ;;
 esac
 revision=e3ac339c77614f7a19626884f79b6149a4c77f83
 case "$(uname -m)" in
@@ -52,10 +52,10 @@ echo "Local evidence: $out" >&2
     --output "type=local,dest=$temp/inputs" engines/orca
 python3 -B engines/orca/native/verify.py "$temp/inputs"
 cp "$temp/inputs/original.json" "$out/"
-if [ "${2-}" = --support ]; then
+if [ "${2-}" = --support ] || [ "${2-}" = --tower ]; then
     mkdir "$out/mesh"
     python3 -B "$here/support/ledge.py" "$out/mesh/ledge.stl"
-    sh "$here/candidate/build.sh" "$out" --support
+    sh "$here/candidate/build.sh" "$out" "$2"
     cp "$out/mesh/ledge.stl" "$temp/"
     echo 'COPY ledge.stl /ledge/box.stl' >> "$temp/Dockerfile"
 elif [ "$#" = 2 ]; then
@@ -78,11 +78,14 @@ capture() {
 }
 capture > "$out/u1.json"
 ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.evidence
-if [ "${2-}" = --support ]; then
+if [ "${2-}" = --support ] || [ "${2-}" = --tower ]; then
     for fixture in unsupported tree supported dual; do
         capture "$fixture" > "$out/$fixture.cli.json"
     done
     ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.support.evidence
+    if [ "$2" = --tower ]; then
+        ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.tower.evidence
+    fi
 elif [ "$#" = 2 ]; then
     for fixture in original moved south west; do
         capture "$fixture" > "$out/$fixture.cli.json"

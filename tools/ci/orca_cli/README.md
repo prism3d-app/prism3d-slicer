@@ -14,6 +14,8 @@ The [optional `--channel` experiment](channel/results.md) retains those
 controls and tests spacing and intersection rounding independently.
 The [separate `--support` experiment](support/results.md) uses a new ledge
 to check warning delivery, two support strategies and a two-slot refusal.
+The [`--tower` replay](tower/results.md) retains that refusal and tests
+rib fillet arithmetic and processor-only warnings in separate builds.
 
 ## Result: three project vectors differ
 

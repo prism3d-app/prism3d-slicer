@@ -208,18 +208,17 @@ def compare_slice(name: str, cli: dict, native: dict, runs: list) -> dict:
     }
 
 
-def check_files(directory: Path, lock: str) -> None:
-    for row in Path(__file__).with_name(lock).read_text().splitlines():
+def check_files(directory: Path, lock: Path) -> None:
+    for row in lock.read_text().splitlines():
         expected, file = row.split()
         if hashlib.sha256((directory / file).read_bytes()).hexdigest() != expected:
             raise ValueError(f"unexpected {file}")
 
 
-def verified_inputs(root: Path) -> dict:
-    check_files(root / "mesh", "mesh.sha256")
-    check_files(root, "worker.sha256")
-    if (root / "native/native.sha256").read_bytes() != Path(__file__).with_name(
-        "native.sha256"
+def verified_build(root: Path, locks: Path) -> dict:
+    check_files(root, locks / "worker.sha256")
+    if (root / "native/native.sha256").read_bytes() != (
+        locks / "native.sha256"
     ).read_bytes():
         raise ValueError("unexpected native build")
     workers = json.loads((root / "support.json").read_bytes())
@@ -228,24 +227,32 @@ def verified_inputs(root: Path) -> dict:
     return workers
 
 
-def load(root: Path, name: str, workers: dict) -> dict:
-    base = root / "native" / name
-    native = {
+def verified_inputs(root: Path) -> dict:
+    check_files(root / "mesh", Path(__file__).with_name("mesh.sha256"))
+    return verified_build(root, Path(__file__).parent)
+
+
+def native_result(base: Path) -> dict:
+    return {
         "gcode": base.with_suffix(".gcode").read_bytes().decode(),
         "settings": base.with_suffix(".json").read_bytes().decode(),
         "statuses": json.loads(base.with_suffix(".gcode.warnings").read_bytes()),
     }
+
+
+def load(root: Path, name: str, workers: dict) -> dict:
+    native = native_result(root / "native" / name)
     cli = json.loads((root / f"{name}.cli.json").read_bytes())
     return compare_slice(name, cli, native, workers[name])
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def run_report(description, verify, compare_fixture) -> int:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("directory", type=Path)
     parser.add_argument("fixture", choices=RELEASE)
     args = parser.parse_args()
     try:
-        result = load(args.directory, args.fixture, verified_inputs(args.directory))
+        result = compare_fixture(args.directory, args.fixture, verify(args.directory))
     except (
         OSError,
         ValueError,
@@ -257,6 +264,10 @@ def main() -> int:
         parser.error(str(error))
     print(json.dumps(result, indent=2, allow_nan=False))
     return int(result["status"] == "blocked")
+
+
+def main() -> int:
+    return run_report(__doc__, verified_inputs, load)
 
 
 if __name__ == "__main__":

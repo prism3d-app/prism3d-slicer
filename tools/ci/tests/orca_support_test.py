@@ -7,7 +7,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.ci.orca_cli.support import ledge, report
+from tools.ci.orca_cli.tower import report as tower
 from tools.ci.tests.compare_orca_u1_test import control
+
+BED = {
+    "code": "1000C001",
+    "level": 3,
+    "message": "bed_temperature_too_high_than_filament",
+    "params": ["0"],
+}
 
 
 class LedgeChecks(unittest.TestCase):
@@ -154,3 +162,66 @@ class LedgeChecks(unittest.TestCase):
                 counts = report.deposits(report.plan("tree", lines))
                 self.assertEqual(counts.get("T1", {}).get("Support", 0), expected)
                 self.assertNotIn("Support", counts["T0"])
+
+    def test_processor_checks_require_exact_fields_and_used_slots(self):
+        self.assertTrue(tower.processor_matches("unsupported", [BED]))
+        for change in (
+            {"params": ["1"]},
+            {"level": 3.0},
+            {"level": 1},
+            {"message": "different"},
+            {"code": "other"},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(tower.processor_matches("tree", [BED | change]))
+        self.assertTrue(tower.processor_matches("dual", [BED | {"params": ["0", "1"]}]))
+        for params in ([], ["0"], ["1", "0"], ["0", "0"], [0, 1]):
+            with self.subTest(params=params):
+                self.assertFalse(
+                    tower.processor_matches("dual", [BED | {"params": params}])
+                )
+
+    def test_processor_and_status_events_cannot_substitute_for_each_other(self):
+        event = {"processor": BED}
+        messages = {"status": [self.message], "processor": [BED]}
+        worker = self.worker | {
+            "messages": messages,
+            "delivered": [self.message, event],
+        }
+
+        def compare(processor, repeat):
+            return tower.compare_slice(
+                "unsupported", self.cli, self.native, processor, [worker, repeat]
+            )
+
+        result = compare([BED], worker)
+        self.assertEqual(result["release"]["status"], "match")
+        self.assertTrue(result["processor"]["match"])
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(
+            result["blockers"], ["processor warnings absent from CLI receipt"]
+        )
+        for native in ([], [BED, BED]):
+            self.assertFalse(compare(native, worker)["processor"]["match"])
+        for change in (
+            {"delivered": [self.message]},
+            {"delivered": [self.message, event, event]},
+            {"delivered": [event, self.message]},
+            {"delivered": [self.message, {"processor": BED | {"level": 3.0}}]},
+            {"messages": messages | {"processor": []}},
+            {"messages": messages | {"processor": [BED, BED]}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(compare([BED], worker | change)["processor"]["match"])
+        with self.assertRaises(ValueError):
+            compare([BED], worker | {"messages": messages | {"unknown": []}})
+        shifted = self.files["gcode"].replace("X40 ", "X40.001 ", 1)
+        for change in (
+            {"gcode": shifted},
+            {"warnings": 0},
+            {"messages": messages | {"status": []}, "delivered": [event]},
+        ):
+            with self.subTest(change=change):
+                result = compare([BED], worker | change)
+                self.assertEqual(result["release"]["status"], "blocked")
+                self.assertTrue(result["processor"]["match"])
