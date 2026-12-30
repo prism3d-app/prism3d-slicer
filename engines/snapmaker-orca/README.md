@@ -233,6 +233,7 @@ sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall modu
 sh engines/snapmaker-orca/run.sh --fill     # also compare both fill boundaries per layer
 sh engines/snapmaker-orca/run.sh --scan     # also compare exterior solid patterns
 sh engines/snapmaker-orca/run.sh --draw     # trace decisions; keep the same failing scan gate
+sh engines/snapmaker-orca/run.sh --singleton-build # proposed WASM digest only
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 

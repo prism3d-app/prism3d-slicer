@@ -35,6 +35,7 @@ const commands = {
   "snapmaker-scan": "engines/snapmaker-orca/run.sh --scan",
   "snapmaker-draw-build": "engines/snapmaker-orca/run.sh --draw-build",
   "snapmaker-draw": "engines/snapmaker-orca/run.sh --draw",
+  "snapmaker-singleton-build": "engines/snapmaker-orca/run.sh --singleton-build",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -157,6 +158,14 @@ test("only the Snapmaker draw replay can launch the traced probe", () => {
   expect(qemu.if).not.toContain("snapmaker-draw-build");
   expect(replay(["snapmaker-draw-build"], short, 17).exitCode).toBe(17);
   expect(replay(["snapmaker-draw-build", "--draw"], short).exitCode).toBe(2);
+});
+
+test("Snapmaker singleton candidate only proposes a digest", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).not.toContain("snapmaker-singleton-build");
+  expect(replay(["snapmaker-singleton-build"], short, 17).exitCode).toBe(17);
+  expect(replay(["snapmaker-singleton-build", "--scan"], short).exitCode).toBe(2);
+  expect(replay(["snapmaker-singleton"], short).exitCode).toBe(2);
 });
 
 test("Snapmaker wall digest collection propagates failures without a release replay", () => {

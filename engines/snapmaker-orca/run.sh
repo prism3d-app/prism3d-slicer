@@ -6,7 +6,7 @@ engine=engines/snapmaker-orca
 case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
-    --wasm|--walls-build|--fill-build|--scan-build|--draw-build) module=project ;;
+    --wasm|--walls-build|--fill-build|--scan-build|--draw-build|--singleton-build) module=project ;;
     --walls|--fill|--scan|--draw)
         module=project
         python3 -I -c '
@@ -25,7 +25,7 @@ if sys.argv[2] == "--draw":
     require(root / "draw/draw.sha256", rb"[0-9a-f]{64}  draw-observer\n[0-9a-f]{64}  draw\.wasm\n", "draw")
 ' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build|--draw]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan|--draw-build|--draw|--singleton-build]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -64,12 +64,12 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build|--draw)
+    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan|--draw-build|--draw|--singleton-build)
         browser_target=browser
         cp "$recipe" "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
         mode=${1%-build}
-        for part in wasm walls fill scan draw; do
+        for part in wasm walls fill scan draw singleton; do
             cp -R "$engine/$part" "$stage/"
             cat "$engine/$part/Dockerfile" >> "$recipe"
             if test "$mode" = "--$part"; then break; fi
