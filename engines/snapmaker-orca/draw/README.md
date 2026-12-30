@@ -38,3 +38,52 @@ locks. Compare the `draw-observer` and `draw.wasm` hashes and sizes on
 two fresh jobs at the same SHA before considering a diagnostic lock.
 No candidate execution, AppImage acquisition, lock updates or uploads.
 This is not a change to a production engine or evidence of qualification.
+
+## Replay after review
+
+The [diagnostic lock](draw.sha256) records the matching results from
+[163400163703](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52789912620/job/163400163703)
+and [163400120007](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52789899977/job/163400120007)
+on `9fa7289feb2519e193b0b3620bd50fdfdd8b9a15`. Both verified the wall,
+fill and scan pairs, then reported 61,061,248 bytes for `draw-observer`
+and 226,172 bytes for `draw.wasm`. Neither build ran the probes.
+
+Use the [scan replay prerequisites](../scan/README.md#compare-the-locked-pair),
+including amd64 translation and frozen Bun dependencies, or dispatch
+`experiment=snapmaker-draw`:
+
+```sh
+bun test engines/snapmaker-orca/draw/compare-draw.test.mjs
+sh engines/snapmaker-orca/run.sh --draw
+```
+
+1. Keep the original native scan observer as the independent reference.
+   Run the traced native probe separately with the same presets and
+   loader and diagnostic checks. Require byte-identical geometry, project
+   and stage records and equal G-code after the existing date-only
+   normalization. Read two trace rows per exterior layer, in the fixed
+   original-then-moved plate order. Keep both release repetitions.
+2. Run the unchanged locked scan module for each of the four surfaces.
+   Require the traced baseline to reproduce its entire word stream. Use
+   a fresh worker for every invocation, including a bad trace digest
+   refusal and each isolated intervention. Require 33 closed workers.
+   No native path, preview, selected direction or cost enters a worker.
+3. Interpret the `draw` section of each `Solid scan:` record. Require one
+   region and queue entry, index zero, identical generator previews and
+   a first index draw count (`consumed`) of one on native and zero on
+   WASM. Check `first` against the actual preview selected by that count
+   plus the intervention. `costs` are low/high relative lengths. If the
+   first trial costs zero it must win immediately; otherwise inspect
+   `trials` and `selected` separately. Only the intervention may report
+   `advanced`, one per trial. Its preview and costs must not change.
+4. `interventionOrdered` compares **all** adjusted extrusion attributes,
+   path breaks and ordered XY points with the uninstrumented native run.
+   A changed first direction alone is not a causal result. Check whether
+   the intervention reproduces the native selection and complete path
+   stream in both placements and whether the tops remain unchanged.
+   Never substitute this diagnostic for the locked scan: the original
+   exact gate still fails on any mismatch, even if the intervention works.
+
+No claims about larger queues, internal infill, gap fill, browser
+classification, travel, G-code or other distributions follow. Retain
+the [diagnostic, warning and provenance blockers](../README.md).

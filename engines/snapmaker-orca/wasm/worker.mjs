@@ -19,6 +19,7 @@ function plan(api, mesh, { first, step, widths }) {
 }
 
 function modulePath(input) {
+  if (Object.hasOwn(input, "advance")) return "/draw.wasm";
   if (Object.hasOwn(input, "scan")) return "/scan.wasm";
   if (Object.hasOwn(input, "fill")) return "/fill.wasm";
   return Object.hasOwn(input, "widths") ? "/walls.wasm" : "/mesh.wasm";
@@ -55,6 +56,13 @@ function scan(api, input) {
   return { words: Array.from(new Float64Array(api.memory.buffer, api.output(), count)) };
 }
 
+function trace(api, input) {
+  if (typeof input.advance !== "boolean") throw Error("invalid draw mode");
+  const address = api.draw(Number(input.advance));
+  const result = scan(api, input);
+  return { ...result, trace: Array.from(new Float64Array(api.memory.buffer, address, 15)) };
+}
+
 function contours(api, mesh, plate) {
   const n = api.slice(mesh.length);
   if (n < 0 || n > 375) throw Error("invalid contour count");
@@ -63,6 +71,7 @@ function contours(api, mesh, plate) {
 }
 
 async function execute(api, input, path) {
+  if (path === "/draw.wasm") return trace(api, input);
   if (path === "/scan.wasm") return scan(api, input);
   const plate = Array.isArray(input) ? null : await preparePlate(input);
   const mesh = plate ? plate.input : input;

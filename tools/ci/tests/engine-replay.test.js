@@ -34,6 +34,7 @@ const commands = {
   "snapmaker-scan-build": "engines/snapmaker-orca/run.sh --scan-build",
   "snapmaker-scan": "engines/snapmaker-orca/run.sh --scan",
   "snapmaker-draw-build": "engines/snapmaker-orca/run.sh --draw-build",
+  "snapmaker-draw": "engines/snapmaker-orca/run.sh --draw",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -149,8 +150,10 @@ test("Snapmaker solid scan comparison and digest collection are distinct", () =>
   expect(replay(["snapmaker-scan-build", "--scan"], short).exitCode).toBe(2);
 });
 
-test("Snapmaker draw build does not launch the traced probe", () => {
+test("only the Snapmaker draw replay can launch the traced probe", () => {
   const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).toContain("inputs.experiment == 'snapmaker-draw'");
+  expect(replay(["snapmaker-draw"], short, 17).exitCode).toBe(17);
   expect(qemu.if).not.toContain("snapmaker-draw-build");
   expect(replay(["snapmaker-draw-build"], short, 17).exitCode).toBe(17);
   expect(replay(["snapmaker-draw-build", "--draw"], short).exitCode).toBe(2);

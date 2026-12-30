@@ -116,6 +116,7 @@ timings as native measurements.
 | `snapmaker-scan-build` | Check the previous locks and build the [solid pattern diagnostic](../engines/snapmaker-orca/scan/README.md), reporting both proposed identities without execution |
 | `snapmaker-scan` | Compare first- and last-layer solid infill paths on native-classified surfaces; include the existing mesh, wall, boundary and release controls |
 | `snapmaker-draw-build` | Build the [Snapmaker monotonic direction probes](../engines/snapmaker-orca/draw/README.md) on top of the locked scan pair; print proposed hashes and sizes only |
+| `snapmaker-draw` | Trace the native and browser singleton-region decision and run the draw intervention; retain the failing ordered scan gate |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
 For `prusa-optimized-build` compare the `plan-optimized.wasm` SHA-256

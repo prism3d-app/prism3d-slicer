@@ -116,7 +116,7 @@ export function requireOrdered(reports) {
     failures.map(report => `${report.name} layer ${report.layer}`).join(", ")}`);
 }
 
-export async function compareScan(run, pin, name, { shift, surfaces }, solid) {
+export async function compareScan(run, pin, name, { shift, surfaces }, solid, inspect) {
   assert.deepEqual(solid, {
     bottom_surface_pattern: "monotonic", top_surface_pattern: "monotonicline",
     bottom_surface_density: "100%", top_surface_density: "100%", solid_infill_direction: "45",
@@ -134,7 +134,9 @@ export async function compareScan(run, pin, name, { shift, surfaces }, solid) {
     }
     const { words, diagnostic } = await run(input, pin);
     assert.equal(diagnostic, "");
-    observations.push(scanReport(words, surface, name));
+    const report = scanReport(words, surface, name);
+    if (inspect) report.draw = await inspect(run, name, input, surface, words);
+    observations.push(report);
   }
   return observations;
 }
