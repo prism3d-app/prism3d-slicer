@@ -8,6 +8,8 @@ normalization. Neither JSON is the effective configuration in the G-code.
 For the separate `--candidate` run, see [initialized worker vs release
 slices](candidate/results.md). It keeps this settings-only refusal as a
 control and additionally checks the effective output and warnings.
+The [optional `--wipe` experiment](wipe/results.md) keeps both prior
+runs and isolates the box feed differences in Arachne width conversion.
 
 ## Result: three project vectors differ
 
