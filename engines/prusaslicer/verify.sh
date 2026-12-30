@@ -13,11 +13,24 @@ id="$tmp/image.id"
 trap cleanup EXIT
 mode=${1-}
 browser=
+arch=
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
     1:--config-wasm-build) target=config-wasm-digest ;;
     1:--stock-plan-build) target=stock-plan-digest ;;
+    1:--amd64-stock-build|1:--arm64-stock-build)
+        target=stock-plan-digest
+        arch=${mode#--}
+        arch=${arch%-stock-build}
+        host=$(uname -sm)
+        daemon=$(docker info --format '{{.OSType}}/{{.Architecture}}')
+        case "$arch:$host:$daemon" in
+            amd64:Linux\ x86_64:linux/x86_64|amd64:Linux\ x86_64:linux/amd64) ;;
+            arm64:Linux\ aarch64:linux/aarch64|arm64:Linux\ aarch64:linux/arm64) ;;
+            *) echo "Expected native Linux $arch, got $host and Docker $daemon" >&2; exit 1 ;;
+        esac
+        ;;
     1:--export-link) target=export-link ;;
     1:--config|1:--snapshot|1:--config-wasm|1:--stock-plan)
         target=config-replay
@@ -77,23 +90,55 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--stock-plan|--export-link|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--arm64-stock-build|--amd64-stock-build|--stock-plan|--export-link|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
     curl -fLsS --proto '=https' "$1" -o "$tmp/$2"
 }
+
+stock_identities() {
+    cat "$dir/stock/Dockerfile" >> "$tmp/Dockerfile"
+    export BUILDKIT_PROGRESS=plain
+    docker build --no-cache --platform "linux/$arch" --target stock-native-identities \
+        --output "type=local,dest=$tmp/native" "$tmp" >&2
+    native=$tmp/native/native.sha256
+    cat "$dir/candidate.sha256" "$dir/config/config-reference.sha256" \
+        "$dir/stock/stock-reference.sha256" > "$tmp/arm64.sha256"
+    if [ "$arch" = arm64 ]; then
+        diff -u "$tmp/arm64.sha256" "$native" >&2
+    else
+        # Only the record layout is shared across native architectures.
+        cut -d ' ' -f3 "$tmp/arm64.sha256" > "$tmp/names"
+        awk 'length($1) != 64 || $1 ~ /[^0-9a-f]/ || $0 != $1 "  " $2 {exit 1}
+             {print $2}' "$native" > "$tmp/measured"
+        diff -u "$tmp/names" "$tmp/measured" >&2
+    fi
+    docker build --no-cache --platform "linux/$arch" --target stock-wasm-identities \
+        --build-arg PLANNER_CXX_OPT=-O2 --output "type=local,dest=$tmp/modules" "$tmp" >&2
+    wasm=$tmp/modules/wasm.sha256
+    cat "$dir/wasm/plan-compiler.sha256" "$dir/config/config.sha256" \
+        "$dir/wasm/plan-singleton.sha256" "$dir/stock/plan-stock.sha256" > "$tmp/locked.sha256"
+    diff -u "$tmp/locked.sha256" "$wasm" >&2
+    cat "$native" "$wasm"
+}
+
 fetch https://codeload.github.com/prusa3d/PrusaSlicer/tar.gz/9d6d12461f0ac466fa3f923a266a6ba818ef464a source.tgz
 fetch https://deb.debian.org/debian/pool/main/s/slic3r-prusa/slic3r-prusa_2.9.8+dfsg-1.debian.tar.xz packaging.tar.xz
 fetch https://codeload.github.com/atomicobject/heatshrink/zip/refs/tags/v0.4.1 heatshrink.zip
 fetch https://codeload.github.com/prusa3d/libbgcode/zip/167c8e19a26e74de42bbb3622480ee04a9420394 bgcode.zip
 fetch https://codeload.github.com/fltk/nanosvg/zip/abcd277ea45e9098bed752cf9c6875b533c0892f nanosvg.zip
 
-python3 -B "$dir/profiles.py" "$tmp/source.tgz"
+if [ -n "$arch" ]; then
+    python3 -B "$dir/profiles.py" "$tmp/source.tgz" >&2
+else
+    python3 -B "$dir/profiles.py" "$tmp/source.tgz"
+fi
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
 if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ]; then
+    cp "$dir/build-reference.sh" "$tmp/"
     mkdir "$tmp/config"
     cp "$dir/config/observer.cpp" "$dir/config/options.hpp" "$dir/config/record.hpp" "$tmp/config/"
     if [ "$target" = config-digest ]; then
@@ -102,7 +147,8 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target"
         cat "$tmp/proposal/proposed.sha256"
         exit 0
     fi
-    cp "$dir/config/config-reference.sha256" "$dir/config/run.sh" "$tmp/"
+    cp "$dir/config/config-reference.sha256" "$tmp/"
+    if [ -z "$arch" ]; then cp "$dir/config/run.sh" "$tmp/"; fi
     if [ -n "$browser" ]; then
         cp "$dir/config/config.sha256" "$dir/config/measurements.json" "$dir/config/snapshots.json" \
             "$dir/config/browser.mjs" "$dir/config/worker.mjs" "$dir/config/verify.mjs" "$tmp/config/"
@@ -129,6 +175,10 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ] || [ "$target" = ex
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$dir"/wasm/*.sh "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
+    if [ -n "$arch" ]; then
+        stock_identities
+        exit 0
+    fi
     if [ "$target" = export-link ]; then
         cp "$dir/stock/plan-stock.sha256" "$tmp/stock/"
         cp "$dir/wasm/export_link.py" "$tmp/wasm/"
