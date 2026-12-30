@@ -66,3 +66,44 @@ need native Linux ARM64 with BuildKit/buildx and access to pinned upstream
 inputs. `verify-slic3r.sh` uses the frozen Bun install and its own pinned
 Playwright container. `verify-orca.sh` needs `shasum`, not Bun or Chromium;
 it checks the offline Node slice and both browser builds, not qualification.
+
+## On-demand ARM64 replays
+
+Use [ARM64 engine replay](../.github/workflows/engine-replay.yml) for one
+diagnostic at a time. Choose a reviewed repository branch in **Run workflow**
+or use the CLI, for example:
+
+```sh
+gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
+```
+
+Check the run's commit SHA, not just the branch name. Each dispatch gets
+a fresh native `ubuntu-24.04-arm` runner with cgroup v2 and a four-hour
+outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
+same offline fixture runners as a local replay, without changing their
+individual timeouts or memory budgets. Only the vendor release controls
+for Bambu, Snapmaker and ELEGOO use amd64 translation. Do not treat their
+timings as native measurements.
+
+| `experiment` | Evidence |
+| --- | --- |
+| `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
+| `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
+| `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
+| `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
+| `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
+| `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
+| `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
+| `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
+
+Only `orca-capacity` and `orca-tower` fetch the pinned historical Prism3D
+launcher. Keep its commit in sync with `tools/ci/orca_cli/run.sh`. The SDK
+summary uses `jq`; full reports, models and exports stay on the runner.
+There are no artifact uploads or deployment steps. A green run means the
+selected diagnostic reproduced, **not** that an engine passed qualification.
+The manual workflow neither replaces nor satisfies a required PR check.
+
+Run `bun test tools/ci/tests/engine-replay.test.js` with `jq` installed to
+exercise dispatch, report filtering and failure propagation without Docker.
+Check the workflow with `actionlint .github/workflows/engine-replay.yml` and
+the launcher with `shellcheck tools/ci/replay-engine.sh`.
