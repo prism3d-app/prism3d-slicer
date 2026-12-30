@@ -125,6 +125,56 @@ command digests without rounding, translating the output or changing any
 setting. This compares direct P1S to the pre-retarget source plate, not
 an ARM64 import of the P1S project.
 
+### H3C pair: separate the route from the timer
+
+`--core` and `--compare` run a [small C++ control](transition.py) separately
+from the pinned factory ELF. It compiles fragments of the verified processor
+with the vendor's Eigen and fast_float headers. Two findings narrow the
+[pair discrepancy](https://github.com/prism3d-app/prism3d-slicer/pull/99):
+
+- The [toolchange template][macro] ends its motion with `G387 Y295 J1`
+  then `G387 Y265 J1`. With X seeded to 0, 130.6 or 149 mm, the
+  [position reader][position] returned that same X and Y=265. The
+  [detour planner][detour] uses both coordinates to test for an intersection
+  with the expanded tower. In contrast the [timing dispatch table][dispatch]
+  has **no G387 handler**. The control registers the uppercase command keys
+  with no-op handlers in the actual [trie][trie]: G3 and T1 dispatch,
+  G387 does not. Thus a G387 Y target used for planning is not itself a
+  timed G1 move. Neither the prior printed X nor zero is a measurement of
+  where firmware leaves the head.
+- The differing `M104 I0 … N0 C` is **cooling**, not the print setpoint.
+  The [injector][inject] puts M400 before cooling and marks heating with W.
+  For a timed reheat, it chooses a move, adjusts around skippable blocks
+  and [recomputes the drop][drop] from the time between two moves. With
+  the [Basic][basic] Standard row (220 °C), [rack rate][rate] (0.8 °C/s)
+  and zero floor, the exact integer conversion gives 174 °C at 57.5 s
+  and at the float immediately below 58.75 s; **173 °C at 58.75 s**
+  and immediately below 60 s; 172 °C at 60 s. The control tests both
+  sides of all three boundaries, not a tolerance. A 1 °C difference
+  therefore need not mean a full 1.25 s difference in cooling time.
+  These are injected test times, not measured idle times or proof that
+  the release took this branch. [M73 progress][progress] also uses elapsed
+  time relative to total time, not just the rounded plate estimate.
+
+After **both** the full stream and XY extrusion pins pass, look for
+`blocked H3C pair` on stderr, once per pair replay. Compare by stream
+digest. `counts` partitions all commands into M73, M400, generated
+M104 I… N0 C/W, approach moves and everything else. `otherSha256` is a
+diagnostic for that last group only. `tower` pairs M620 Q/O of the same
+change (the start template also uses G387). It shows the last explicit
+G0–G3 XY fields before Q, the macro's G387 fields and the ordered XY
+fields after O up to, but excluding, `nextXYE`. These are command fields,
+not reconstructed modal positions. `nextXYE` is a one-based ordinal in
+the common 1,230-line sequence. `temperatures` records one-based command
+positions, preceding extrusion counts (`afterXYE`) and whether a bare
+M400 immediately precedes each injection. Compare those counts rather
+than assuming equal line numbers after a detour.
+
+The trace cannot establish the release's missing X, actual internal move
+times or causation. A controlled route change with measured injector
+inputs is still needed. Do not patch in a guessed release coordinate,
+discard progress or accept the pair on the residual hash.
+
 ### Layer and wall comparison
 
 The source report pins each object's filament and, in order, every layer's
@@ -280,6 +330,15 @@ No distribution review, WASM build or qualification is implied.
 [store]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9570-L9587
 [travel]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1195-L1225
 [position]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L3318-L3434
+[macro]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle%20template%20change_filament_gcode.json
+[detour]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L623-L750
+[dispatch]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L1702-L1785
+[trie]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L188-L231
+[inject]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L6950-L6995
+[drop]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L7077-L7105
+[basic]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/resources/profiles/BBL/filament/Bambu%20PLA%20Basic%20%40BBL%20H3C.json
+[rate]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle.json#L61-L76
+[progress]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L819-L847
 [variants]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintConfig.cpp#L10513-L10526
 [bool]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Config.hpp#L1904-L1921
 [loader]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L6771-L7139
