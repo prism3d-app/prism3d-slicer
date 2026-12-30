@@ -13,6 +13,10 @@ def pinned(data, expected):
     return json.loads(data)
 
 
+def only_in(left, right):
+    return {key: left[key] for key in left.keys() - right.keys()}
+
+
 def compare(target, source, release):
     """Exact differences between full_config(false) and the pre-plate CLI export."""
     count = {"ECC": 1, "ECC2": 2}[target]
@@ -24,13 +28,9 @@ def compare(target, source, release):
         "different_settings_to_system": [""] * (count + 2),
         "inherits_group": [""] * (count + 2),
     }
-    if source.keys() - release.keys() != factory_only.keys() or any(
-        source[key] != value for key, value in factory_only.items()
-    ):
+    if only_in(source, release) != factory_only:
         raise ValueError("unexpected factory-only settings")
-    if release.keys() - source.keys() != cli_only.keys() or any(
-        release[key] != value for key, value in cli_only.items()
-    ):
+    if only_in(release, source) != cli_only:
         raise ValueError("unexpected CLI-only settings")
     if source["filament_map"] != ["1"] * count or release["filament_map"] != ["1"]:
         raise ValueError("unexpected logical tool mapping")
@@ -55,6 +55,10 @@ def prepare(target, bundle, pins, folder):
         (folder / f"{kind}.json").write_bytes(data)
 
 
+def repeated_singleton(value, pair):
+    return isinstance(value, list) and len(value) == 1 and pair == value * 2
+
+
 def check_control(target, flat, release):
     """No lost keys. Only clearance and repeated singletons may change."""
     if (flat["extruder_clearance_radius"], release["extruder_clearance_radius"]) != (
@@ -71,8 +75,7 @@ def check_control(target, flat, release):
     if (len(added), len(repeated)) != {"ECC": (25, 0), "ECC2": (24, 59)}[target]:
         raise ValueError("unexpected control delta")
     for key in repeated:
-        value = flat[key]
-        if not isinstance(value, list) or len(value) != 1 or release[key] != value * 2:
+        if not repeated_singleton(flat[key], release[key]):
             raise ValueError(f"not an identical second value: {key}")
 
 
