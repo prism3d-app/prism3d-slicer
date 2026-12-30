@@ -59,12 +59,21 @@ series stops `--compare` before the factory-fed variant.
 `H3C pair repeat` records the variant, sample, full command and canonical
 settings digests and whether the stream was rejected. `sameCommands` and
 `sameSettings` compare with sample 1, **not** with a reference; drift
-also fails the series. `versusFirst` lists changes with different ordered
-approach fields (even at equal counts) and compares the residual digest.
-It is null without matching settings and aligned extrusion anchors.
+also fails the series. `versusFirst` and `versusReviewed` compare against
+sample 1 and the [observed release fields](reviewed.ts) respectively.
+Each is null without matching settings and aligned extrusion anchors.
+Both report changed approaches, the first divergent waypoint and its
+`nextXYE`, ordered heater changes and residual digest agreement. Event
+and waypoint indices are one-based. Heater comparison ignores command
+renumbering: compare the preceding extrusion count (`afterXYE`), filament,
+target, phase and wait flag. The first difference shows both events,
+with null for a missing side. Later unequal ordinals need not be independent
+changes after an insertion or deletion. Missing heater detail is null.
+These projections are diagnostics only, never command acceptance tests.
+
 Compare original-profile `reference` (native amd64, `bambu-release`)
 with `comparison` (translated amd64, `bambu`) separately from `factory`.
-See the [controlled route experiment](core/README.md#h3c-pair-replaying-the-first-route-decision).
+See the [native series and controlled route experiment](core/README.md#native-series-equal-counts-different-approaches).
 Three matches cannot establish determinism or qualify the result.
 
 ## What the adapter binds

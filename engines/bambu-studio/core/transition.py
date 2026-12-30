@@ -1,6 +1,7 @@
 """Small counterfactuals using the verified H3C sources, not the release ELF."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -67,7 +68,30 @@ struct WipeTowerIntegration {{
 """
 
 
-def program(vendor):
+def start_x_interval(destination_y, printed_y):
+    """Invert the right-edge crossing, holding the reconstructed box fixed."""
+    left, right = 9.939, 42.020
+    # At fixed destination Y, the entry Y decreases as the start X grows.
+    # Stay strictly inside the printed 0.001 mm bin to avoid rounding ties.
+    rise = printed_y - destination_y
+    if not 0.0005 < rise < 265 - destination_y - 0.0005:
+        raise ValueError("Not an interior crossing")
+    area = (right - left) * (265 - destination_y)
+    return left + area / (rise + 0.0005), left + area / (rise - 0.0005)
+
+
+def shared_control(crossings):
+    intervals = [start_x_interval(*pair) for pair in crossings]
+    lower = max(lo for lo, _ in intervals)
+    upper = min(hi for _, hi in intervals)
+    # Select a simple witness, not an estimate of the release process's X.
+    x = math.floor(lower) + 1
+    if x >= upper or x + 1 < upper:
+        raise ValueError("Expected one shared whole-mm control")
+    return lower, upper, x
+
+
+def program(vendor, shared_x):
     folder = vendor / "src/libslic3r/GCode"
     cpp = (folder / "GCodeProcessor.cpp").read_text()
     hpp = (folder / "GCodeProcessor.hpp").read_text()
@@ -146,6 +170,12 @@ int main() {{
     assert(approach(146, 34.38, 236.11) == " 42.020,236.110 34.380,236.110");
     assert(approach(128, 34.38, 222.91) == " 42.020,222.910 34.380,222.910");
     assert(approach(146, 17.58, 236.11) == " 42.020,242.922 42.020,244.454 9.939,244.454 9.939,236.110 17.580,236.110");
+    // Job 163264119930, sample 1: one off-bed control for every change.
+    constexpr float shared_x = {shared_x};
+    assert(approach(shared_x, 17.58, 222.91) == " 42.020,223.734 42.020,214.966 9.939,214.966 9.939,222.910 17.580,222.910");
+    assert(approach(shared_x, 34.38, 236.11) == " 42.020,236.110 34.380,236.110");
+    assert(approach(shared_x, 34.38, 222.91) == " 42.020,222.910 34.380,222.910");
+    assert(approach(shared_x, 17.58, 236.11) == " 42.020,236.676 42.020,244.454 9.939,244.454 9.939,236.110 17.580,236.110");
     for (float t : {{57.5f, 58.75f, 60.f}}) {{
         int expected = t == 57.5f ? 174 : t == 58.75f ? 173 : 172;
         assert(cooldown(std::nextafter(t, 0.f)) == expected + 1);
@@ -156,6 +186,7 @@ int main() {{
 
 
 def run(vendor):
+    lower, upper, x = shared_control([(222.910, 223.734), (236.110, 236.676)])
     with TemporaryDirectory() as scratch:
         binary = Path(scratch) / "transition"
         subprocess.run(
@@ -172,12 +203,16 @@ def run(vendor):
                 "-o",
                 binary,
             ],
-            input=program(vendor).encode(),
+            input=program(vendor, x).encode(),
             check=True,
         )
         subprocess.run([binary], check=True)
     print("H3C controls: G387 keeps X, sets Y265, no timing handler; 58.75s boundary")
     print("H3C route controls: X=0 matches 2/4/4/2/2; box centers match 5/2/2/5/5")
+    print(
+        f"H3C 25827328 route: ideal overlap ({lower:.6f}, {upper:.6f}) mm; "
+        f"off-bed X={x} matches all waypoints, not a measured position"
+    )
 
 
 if __name__ == "__main__":

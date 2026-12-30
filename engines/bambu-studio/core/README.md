@@ -258,9 +258,48 @@ reviewed waypoint, at three decimal places. Changes 2 and 6 repeat the
 same case. These are sufficient inputs, not unique solutions or readings
 of the release's memory. Neither control modifies the release or either
 command pin. It does not establish the cause of the residual or temperature
-differences, a translation effect, or firmware position. Compare the
-[fresh launches](../README.md#pair-repeatability) before drawing conclusions
-about variability within a runner. The pair remains **blocked**.
+differences, a translation effect, or firmware position.
+
+### Native series: equal counts, different approaches
+
+[Job 163264119930](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52749944021/job/163264119930)
+rejected **all three** fresh native amd64 launches. The original settings
+`d4ef9daf…`, 1,230 ordered XY extrusions and change anchors agreed. No
+change macro had an explicit X move. Sample 1 produced `25827328…`,
+then samples 2 and 3 both produced `3934eed1…`. This is variation within
+one runner without translation.
+
+Sample 1 has the same 2,769 commands **by count** and 5/2/2/5/5 approaches
+as the reviewed release. At X42.020 the first waypoint changed from
+Y234.347 to Y223.734 on changes 2 and 6, and from Y242.922 to Y236.676
+on change 5. The first changed route precedes extrusion 351. The same
+ten heater injections by count include two shifted 210 °C reheats:
+I0 after 396 → 397 XY extrusions, I1 after 823 → 825. The 2,624 other
+commands gave `bb54309f…`, not `647c9634…`. Comparing sample 2 to
+sample 1 instead, all five approaches changed and the first heater
+difference is I0 cooling after 350 (173 → 174 °C). The
+[repeat report](../README.md#pair-repeatability) distinguishes these
+comparisons, including when no launch matches the reviewed stream.
+
+**One shared control, not a measured X.** Hold the reconstructed edges
+L=9.939, R=42.020 and projection Y fixed. For a segment from (X,265)
+to (L,Y), its crossing height H at the right edge implies
+`X = L + (R-L)(265-Y)/(H-Y)`. Invert both ends of each printed H bin
+(±0.0005 mm, excluding ties) with [transition.py](transition.py):
+
+| Changes | Y | Printed H | Ideal open X interval, mm (rounded) |
+| --- | ---: | ---: | --- |
+| 2, 6 | 222.910 | 223.734 | (1647.645841, 1649.634556) |
+| 5 | 236.110 | 236.676 | (1645.985055, 1648.878151) |
+
+The only **whole** mm in the overlap is 1648. Feeding this single
+off-bed value through the verified parser and planner reproduces all
+19 waypoints at command precision, including the two direct approaches.
+The interval is for ideal lines at fixed printed geometry, not a bound
+on actual memory or machine position: input rounding and integer grid
+conversion also matter. The forward check exercises that grid. No such
+coordinate is sent to the release or to hardware. The differing residuals
+and timing remain unexplained. The pair remains **blocked**.
 
 ### Layer and wall comparison
 
