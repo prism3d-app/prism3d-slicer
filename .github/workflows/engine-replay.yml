@@ -33,6 +33,7 @@ on:
           - snapmaker-walls
           - snapmaker-fill-build
           - snapmaker-fill
+          - snapmaker-scan-build
           - elegoo
 
 permissions:
