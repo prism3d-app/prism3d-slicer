@@ -67,6 +67,19 @@ def check_project(native, export, project):
         raise ValueError(f"Unexpected 3MF settings: {differences(expected, project)}")
 
 
+def check_source_project(native, project):
+    # The source starts with a full rack, unlike the CLI settings export.
+    expected = native.copy()
+    if native["printer_model"] == "Bambu Lab H3C":
+        expected.update(
+            ams_nozzle_idx=["-1"],
+            extruder_nozzle_slot=[],
+            extruder_nozzle_stats=["Standard#9"],
+        )
+    if project != expected:
+        raise ValueError(f"Source 3MF settings: {differences(expected, project)}")
+
+
 def wall_bounds(role, block):
     # Only the four straight, positive extrusions of these boxes. The seam
     # stops short of closing the loop, so compare extrema, not path length.

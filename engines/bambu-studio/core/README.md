@@ -1,11 +1,12 @@
-# Bambu Studio source core: model layers and classic walls
+# Bambu Studio source core: factory presets through sliced 3MF
 
 **No-go for printing or qualification.** The headless ARM64 executable runs
-the official v02.09.02.65 preset, purge, model, layer and classic perimeter
-code. Its settings do not match either release replay on every key.
-`Print::process` and `store_bbs_3mf` compile, but are not linked into the
-probe. Only the separate
-[verified amd64 release](../README.md) produced G-code and sliced 3MF.
+the official v02.09.02.65 print scheduler and archive writer with the
+[adaptations below](#headless-build-boundary). It writes three local
+archives from factory selections. The H3C pair differs from the
+[verified amd64 release](../README.md) in travel and temperature commands.
+Both H3C paths still log `Invalid T command (T65535)`. Neither replay
+matches the factory settings on every key.
 
 From the repository root with native ARM64 Docker, BuildKit and curl:
 
@@ -46,8 +47,9 @@ or upload.
    require the native compatibility predicate to refuse P1S process and PLA
    on H3C, and throw through the real `slice_mesh_ex` cancellation callback.
 5. [Build a Model](mesh.cpp) per selection. Add `its_make_cube(8,8,1)` as
-   one volume per object, not imported STLs. Place instances at (124,128,0)
-   and, for the pair, (142,128,0) mm. Check the one-based part assignments
+   one volume per object, not imported STLs. Translate the vertices by
+   (124,128,0) and, for the pair, (142,128,0) mm before adding the object,
+   like the release's placed meshes. Check the one-based part assignments
    through `ModelVolume::extruder_id` and `region_config_from_model_volume`.
    Use the [static PrintObject helpers][grid] for slicing parameters and the
    height profile, then `generate_object_layers`. The five 0.2 mm intervals
@@ -60,8 +62,25 @@ or upload.
 7. Reproduce the [one-region flow setup][region] for these explicit widths
    and one nozzle diameter. Call `Flow::new_from_config_width` and
    `PerimeterGenerator::process_classic` on each layer. Require closed-loop
-   entities and no gap fill. This tests neither a `Print` lifecycle nor
-   infill, support, tool scheduling, tower, seam or G-code generation.
+   entities and no gap fill. Preserve this independent geometry control.
+8. [Slice the same model](slice.cpp). Check the build volume and all
+   printable instances, apply the plate-zero origin and index and use the
+   [CLI rack convention][rack] on a **copy** of the H3C config. For each
+   selection a separate `Print` with an exclusion rectangle inside the
+   first box must fail `validate` with a layered-print collision. Never
+   process that altered bed. Require the original to pass without warnings.
+9. Follow [the CLI][process] for BBL mode, brim inputs, `Print::process`
+   and `Print::export_gcode`, without a thumbnail callback. Check conflicts,
+   completion, moves, outside and material flags. No cache, arrangement,
+   preview, post-processing scripts or `no_check` override.
+10. Bind the [plate fields][plate] and [first-layer bounds][bounds] to
+    `PlateData` and `StoreParams` from the actual model, processor, printer
+    descriptor and print statistics. Use `PlateData::parse_filament_info`
+    and [store_bbs_3mf][store], including the model, G-code and sequence.
+    Use the processor's `initial_layer_time`, not the CLI's unreliable
+    calibration value. Value-initialize the tower record: only its bounds,
+    ID and name are supplied, not a measured area. Do not compare these
+    fields as estimates.
 
 | Printer, 0.4 mm | Machine | 0.20 mm Standard | Basic PLA | Matte PLA |
 | --- | --- | --- | --- | --- |
@@ -69,6 +88,42 @@ or upload.
 | H3C (N10) | GM060 | GP259 | GFSA00_44 / GFA00 | GFSA01_39 / GFA01 |
 
 ## Independent replay and differences
+
+### Print and export
+
+The [source reader](verify.py) and [release reader](../evidence.py) check
+the same ZIP inventory, CRCs, generator, plate, model, assignments, nozzle
+order, embedded G-code, sidecar, attribution, time and weight. Require
+complete project equality to the pinned factory JSON on P1S. For H3C
+only, require empty `extruder_nozzle_slot`, `ams_nozzle_idx=["-1"]` and
+the legacy `Standard#9` summary; retain all nine diameters and the distinct
+current summary. Compare the archived G-code to the separately written
+file byte for byte **within each execution**, not between architectures.
+
+| Synthetic case | Source processor moves | Ordered commands, source / release | Prediction, both | Weight, both |
+| --- | ---: | ---: | ---: | ---: |
+| P1S Basic | 441 | 700 / 700, same SHA-256 | 416 s | 0.17 g |
+| H3C Basic | 395 | 965 / 965, same SHA-256 | 463 s | 0.11 g |
+| H3C Basic + Matte | 1,676 | 2,770 / 2,769, **different** | 575 s | 0.60 g |
+
+Only remove comments, outer whitespace and empty lines. The [pins](../evidence.py)
+cover every ordered command, not just geometry. Pair source `4da74928…`
+and release `d9df19ef…` first differ at command 406 (one-based):
+`M73 P74 R2` vs `G1 X130.6 Y135.548 E-.57`. Travel near the tower differs,
+as do heater commands (`M104 I0 S174 N0 C` vs `M104 I0 S173 N0 C`) and
+wait placement. Both must also match all 1,230 ordered G1 lines with
+X or Y and positive E, including their internal whitespace. That subset
+does not account for the starting position of each move. Matching estimates,
+filament IDs, sequence 1/2/1/2/1/2 and nozzles 1/0/1/0/1/0 cannot excuse
+the other differences. Empty processor warning arrays do not clear the
+H3C error log. A different digest or diagnostic fails replay.
+
+The earlier instance translation produced the same wall report but
+an H3C single `G29` size of `I8.00001 J8.00001` instead of `I8 J8`.
+Placing vertices before `Model` centers the volume recovered both single
+command digests without rounding, translating the output or changing any
+setting. This compares direct P1S to the pre-retarget source plate, not
+an ARM64 import of the P1S project.
 
 ### Layer and wall comparison
 
@@ -150,19 +205,23 @@ strings exactly. The reports name every missing, extra and changed key.
 The [recipe](CMakeLists.txt) uses Debian Bookworm by digest, signed
 2026-12-20 main and security snapshots (expiry disabled for historical
 security metadata, not signature verification), pinned CA bootstrap and
-package inventory. GCC 12.2, C++17, Boost 1.81, TBB 2021.8 and Cereal
-1.3.2 are probe inputs. The expanded build uses Debian Expat and PNG
-headers and links libnoise. Qhull, Eigen, Clipper, JSON and semver come
-from the same manufacturer archive. [Verify](build.sh) the linked ELF,
-15 loader and library entries, and the combined ten serialized configurations
-and three wall reports by SHA-256. The ten configurations alone retain
+package inventory. Clang/LLD 14, C++17, Boost 1.81, TBB 2021.8 and Cereal
+1.3.2 are probe inputs. Use CGAL 5.5.1 headers from the verified Debian
+package separately to retain Boost 1.81. Qhull, Eigen, Clipper, JSON, AGG,
+GLU tessellation, miniz and semver come from the same manufacturer archive.
+[Verify](build.sh) the linked ELF, 13 loader and library entries, and the
+unchanged combined ten serialized configurations and three wall reports
+by SHA-256. The ten configurations alone retain
 the [previous digest](https://github.com/prism3d-app/prism3d-slicer/blob/ed6f40d85a26b4cfe0b4f5589542f2f4da4a0550/engines/bambu-studio/core/build.sh).
 This is not evidence of the release compiler or a complete dependency audit.
 
-Use one compile job, one CPU, 3,200 MiB RAM with no swap, 512 MiB executable
+Use one compile job, one CPU, 3,200 MiB RAM with no swap, 1 GiB executable
 tmpfs and 128 PIDs, non-root, no capabilities, no network, no host mounts,
-read-only root and a 1,200 s outer limit (45 s for the probe). Limit TBB
-to one worker. Only checked JSON crosses to the release build. The
+read-only root and a 1,200 s outer limit (45 s and an 8 MiB file cap for
+the probe). Restrict CPU affinity, TBB parallelism and the caller arena to
+one. The 512 KiB archive check happens **after** export; in-writer budgets
+and cancellation remain open. Only checked settings and geometry JSON
+cross to the release build, never the source 3MF or commands. The
 [release sandbox](../README.md#reproduce) retains separate limits.
 
 ### Headless build boundary
@@ -172,7 +231,9 @@ In the temporary build tree isolate the [STEP import tree record][tree]
 needed by `Model` and omit the declaration and body of `Model::read_from_step`.
 There is no replacement reader. `Model` defaults to no backup; preserve
 the guards in `bbs_3mf.cpp` but abort on either backup manager call from
-this path. No desktop backup service should run. Compile `PresetBundle`,
+this path. The writer stages the project config in `Model`'s backup path.
+Give it a per-case directory under `/tmp`, call the native synchronous
+cleanup on scope exit and verify removal. Compile `PresetBundle`,
 `Flow` and `TriangleMesh` intact instead of extracting fragments. Include
 `PrintObjectSlice.cpp` once to reach its file-local helper. Still extract
 the log recursion guard, `RGB2HSV` and minimum-purge helper to avoid HTTP
@@ -180,16 +241,47 @@ logging and wxWidgets. Remove these changes when upstream exposes the
 corresponding headless boundaries. Compiler warnings include deprecated
 OpenSSL MD5 calls and the fallback reference in `Config.cpp:1965`.
 
-`nm` checks both full entry points in the object files and their absence
-after section garbage collection. Forcing both as link roots against this
-source list still failed, including `Layer::make_fills`, painting
-segmentation, `GCode::collect_layers_to_print` and `mz_zip_writer_*`.
-Link and exercise those stages before claiming full print or export.
+`nm` requires the actual apply, validate, process, G-code and 3MF entry
+points after section garbage collection. Link the manufacturer's fill,
+segmentation, tower, tool ordering, G-code processor, calibration, assembly
+JSON and miniz units. No fallback for unresolved symbols. The precompiled
+`Print.hpp` excludes cereal registration, Boost log setup and CGAL units.
+
+Two additional changes in the **temporary source tree** affect behavior.
+They are not claims about how the release was compiled. Recheck and remove
+each when upstream preserves the missing value itself:
+
+- [Wipe-tower travel][travel]. The H3C toolchange template moves Y and Z
+  without specifying X. The [position parser][position] only assigns
+  axes it sees. Seed the vector with the writer's prior position before
+  parsing rather than reading an uninitialized X. With one CPU, the
+  unmodified travel path produced both 2,764 and 2,767 commands and
+  multiple tower approaches. The seed is a test assumption, **not**
+  knowledge of the physical position after firmware macros. The patched
+  path still differs from the release.
+- [Filament variant selection][variants]. Use the underlying unsigned
+  byte vector to preserve nullable booleans. The [bool accessor][bool]
+  reads through a `bool&`, including the `255` nil sentinel. In the ARM64
+  pair this turned a nil `filament_long_retractions_when_cut` into `1,1`
+  and selected `M620.11 P1 … E-18` five times. With the byte accessor
+  the same template emits the release's `P0 … E0` instead. Six exploratory
+  repeats with both changes agreed on the 2,770-command digest. That
+  does not establish general repeatability or hardware safety.
+
 Preserve [licenses, ancestry and notices](../README.md#provenance-and-outstanding-review),
-including Qhull, libnoise, Boost, libigl, Eigen, Clipper and corresponding
-source. No distribution review, WASM build or qualification is implied.
+including Qhull, libnoise, Boost, libigl, Eigen, Clipper, miniz, AGG,
+GLU, GMP and CGAL package-specific terms and corresponding source.
+No distribution review, WASM build or qualification is implied.
 
 [source]: https://github.com/bambulab/BambuStudio/tree/7aff212e8ab491fb29065973e65de5e5fe0918b8
+[process]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L8012-L8234
+[plate]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/slic3r/GUI/PartPlate.cpp#L7502-L7568
+[bounds]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9163-L9209
+[store]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9570-L9587
+[travel]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1195-L1225
+[position]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L3318-L3434
+[variants]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintConfig.cpp#L10513-L10526
+[bool]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Config.hpp#L1904-L1921
 [loader]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L6771-L7139
 [full]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L5122-L5448
 [purge]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L4494-L4599

@@ -182,7 +182,7 @@ static void check_box_settings(const PrintObjectConfig &settings)
         throw std::runtime_error("Unsupported box settings");
 }
 
-void check_model(const DynamicPrintConfig &config, const std::string &name, size_t count)
+void check_model(Model &model, const DynamicPrintConfig &config, const std::string &name, size_t count)
 {
     PrintConfig print;
     PrintObjectConfig settings;
@@ -193,11 +193,14 @@ void check_model(const DynamicPrintConfig &config, const std::string &name, size
     check_box_settings(settings);
     if (print.spiral_mode || multi_nozzle_diameter_mode_enabled(config))
         throw std::runtime_error("Unsupported print mode");
-    Model model;
     for (size_t i = 0; i < count; ++i) {
-        auto *object = model.add_object("box", "", TriangleMesh(its_make_cube(8, 8, 1)));
+        // Match the release's already-placed vertices, before Model centers
+        // the volume. A late instance translation changes the scaled bounds.
+        TriangleMesh mesh(its_make_cube(8, 8, 1));
+        mesh.translate(124 + i * 18, 128, 0);
+        auto *object = model.add_object("box", "", std::move(mesh));
         object->config.set_key_value("extruder", new ConfigOptionInt(int(i + 1)));
-        object->add_instance()->set_offset(Vec3d(124 + i * 18, 128, 0));
+        object->add_instance();
     }
     json report = json::array();
     for (size_t i = 0; i < count; ++i)

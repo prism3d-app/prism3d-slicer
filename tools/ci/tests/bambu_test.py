@@ -1,5 +1,6 @@
 """Synthetic admission controls. The isolated release replay is opt-in."""
 
+import hashlib
 import json
 import unittest
 from importlib import import_module
@@ -86,6 +87,32 @@ class Inheritance(unittest.TestCase):
 
 
 class SlicedArchive(unittest.TestCase):
+    def test_pair_subset_keeps_order_and_spacing_not_retractions_or_z(self):
+        moves = [b"G1 X3.2 E.2", b"G1  Y1   E0.1", b"G1 X3.2 E.2"]
+        excluded = [b"G1 X0 E-.1", b"G1 Z.2 E1", b"G1 X1 E0", b"G0 X4", b"G1 E1"]
+        lines = b"\n".join([moves[0], *excluded, *moves[1:]])
+        self.assertEqual(list(evidence.positive_xy(lines)), moves)
+
+    def test_matching_extrusions_cannot_mask_heater_or_travel_changes(self):
+        archive = Mock()
+        commands = b"M104 I0 S173 N0 C\nG1 X2 Y3\nG1 X4 Y5 E.2"
+        expected = hashlib.sha256(commands).hexdigest()
+        for before, after in ((b"S173", b"S174"), (b"X2", b"X1"), (b"", b"")):
+            data = b"; Legal and Compliance Notice\n" + commands.replace(before, after)
+            md5 = hashlib.md5(data, usedforsecurity=False).hexdigest().upper()
+            archive.read.side_effect = {
+                evidence.GCODE: data,
+                evidence.GCODE + ".md5": md5.encode(),
+            }.__getitem__
+            message = "Unreviewed commands" if before else "number of pair"
+            with (
+                self.subTest(before=before),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                evidence.check_commands(archive, data, expected, True)
+            with self.assertRaisesRegex(ValueError, "embedded"):
+                evidence.check_commands(archive, data + b"\n", expected, False)
+
     def test_wrong_or_missing_nozzle_and_material_assignments(self):
         sequence = {
             "sequence": [1, 2] * 3,
