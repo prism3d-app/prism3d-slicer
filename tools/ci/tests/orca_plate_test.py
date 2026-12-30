@@ -259,6 +259,7 @@ class Evidence(unittest.TestCase):
         for field, value in (
             ("digest", "c" * 64),
             ("placed", [capacity.WIDE]),
+            ("memory", None),
             ("events", []),
             ("printEnd", False),
             ("layers", 699),

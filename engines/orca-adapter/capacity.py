@@ -50,12 +50,14 @@ def measurement(row, mesh, layers, settings):
         "scratch": evidence["scratchBytes"],
         "firstPass": evidence["firstPassBytes"],
         "elapsedMs": row["elapsedMs"],
-        **({"memory": row["memory"]} if layers == 700 else {}),
+        "memory": row.get("memory"),
     }
 
 
 def plate(rows, mesh, layers, settings):
     first, repeat = rows["first"], rows["repeat"]
+    if layers == 700 and not (first.get("memory") and repeat.get("memory")):
+        raise ValueError("missing nine-knurl phase measurements")
     if (
         first["digest"] != repeat["digest"]
         or first["result"]["recipe"] != repeat["result"]["recipe"]

@@ -89,6 +89,8 @@ async function host(pins: Pins, example: Example) {
   };
 }
 
+const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
+
 async function attempt(pins: Pins, example: Example) {
   const { transforms, points, mode } = example;
   const { client, description, report, failed, close } = await host(pins, example);
@@ -101,9 +103,8 @@ async function attempt(pins: Pins, example: Example) {
   const onEvent = (event: SliceEvent) => {
     events.push(event);
     if (example.bulk && event.op === "progress") {
-      if (event.percent === 30) console.debug("orca-memory:process");
-      if (event.percent === 85) console.debug("orca-memory:export");
-      if (event.percent === 100) console.debug("orca-memory:transfer");
+      const phase = phases.get(event.percent);
+      if (phase) console.debug(`orca-memory:${phase}`);
     }
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
