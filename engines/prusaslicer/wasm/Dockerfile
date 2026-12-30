@@ -58,14 +58,97 @@ COPY wasm/pipeline.hpp include/tbb/parallel_pipeline.h
 # thumbnail header transitively includes Asio; no thread or signal API.
 RUN --network=none echo '#define TBB_VERSION_MAJOR 2021' > include/tbb/version.h && \
     echo '-Ideps/libigl -Ideps/agg -DBOOST_ASIO_DISABLE_THREADS' >> flags
-# Compile the real scheduler and its callers. Keep these unlinked objects
-# separate: unresolved dependencies must never become imports or stubs.
+# Compile the real scheduler and its callers.
 RUN --network=none mkdir print && \
     for unit in Print PrintApply PrintBase PrintObject PrintObjectSlice PrintConfig Config Model \
         PerimeterGenerator Fill/Fill SupportSpotsGenerator Support/SupportMaterial \
         Support/TreeModelVolumes Support/TreeSupport Support/OrganicSupport \
         Brim ArrangeHelper GCode/ConflictChecker GCode; do \
         em++ @flags -O0 -c "src/libslic3r/$unit.cpp" -o "print/${unit##*/}.o" || exit 1; done
+
+FROM schedule AS planner
+RUN --network=none echo '-O0 -Ideps/prusa_fdm_mixer' >> flags && \
+    printf '%s\n' '#include <libslic3r/PrintConfig.hpp>' '#include <libslic3r/ExPolygon.hpp>' > common.hpp && \
+    em++ @flags -x c++-header common.hpp -o common.pch && \
+    echo '-include-pch common.pch' >> flags
+RUN --network=none em++ @flags -c src/clipper/clipper_z.cpp src/libslic3r/BoundingBox.cpp \
+    src/libslic3r/Flow.cpp src/libslic3r/Extruder.cpp src/libslic3r/ExtrusionEntity*.cpp \
+    src/libslic3r/ExtrusionRole.cpp src/libslic3r/Surface*.cpp src/libslic3r/Layer*.cpp \
+    src/libslic3r/PrintRegion.cpp src/libslic3r/MultipleBeds.cpp src/libslic3r/BuildVolume.cpp \
+    src/libslic3r/EdgeGrid.cpp
+RUN --network=none em++ @flags -c src/libslic3r/Geometry.cpp src/libslic3r/Geometry/ConvexHull.cpp \
+    src/libslic3r/Geometry/MedialAxis.cpp src/libslic3r/Geometry/Voronoi.cpp \
+    src/libslic3r/Geometry/VoronoiOffset.cpp src/libslic3r/Geometry/VoronoiUtils.cpp \
+    src/libslic3r/Geometry/Circle.cpp src/libslic3r/ShortestPath.cpp src/libslic3r/Slicing*.cpp \
+    src/libslic3r/BridgeDetector.cpp src/libslic3r/ElephantFootCompensation.cpp \
+    src/libslic3r/MutablePolygon.cpp src/libslic3r/Algorithm/*.cpp
+RUN --network=none em++ @flags -c src/libslic3r/Arachne/*.cpp src/libslic3r/Arachne/*/*.cpp
+# Boost.QVM's runtime-index overload is not a template.
+RUN --network=none sed -i 's/::template write_element_idx(/::write_element_idx(/' include/boost/qvm/quat_traits.hpp && \
+    em++ @flags -c src/libslic3r/Fill/Fill?*.cpp src/libslic3r/InfillAboveBridges.cpp
+COPY wasm/grid.hpp include/tbb/blocked_range2d.h
+RUN --network=none for unit in src/libslic3r/Fill/Lightning/*.cpp; do \
+        em++ @flags -c "$unit" -o "Lightning${unit##*/}.o" || exit 1; done
+COPY --from=configured /usr/include/nlohmann include/nlohmann/
+# No entropy or thread-ID source. Refuse a fuzzy extrusion rather than
+# inventing random numbers or silently emitting an unfuzzed path.
+RUN --network=none sed -i '/thread_local std::random_device rd;/,/return dist(gen);/c\    throw std::runtime_error("fuzzy skin unsupported");' src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp && \
+    em++ @flags -c src/libslic3r/Support/*Common.cpp src/libslic3r/Support/SupportParameters.cpp \
+    src/libslic3r/GCode/ExtrusionProcessor.cpp src/libslic3r/GCode/ToolOrdering.cpp \
+    src/libslic3r/GCode/WipeTower.cpp src/libslic3r/TriangleSelector.cpp \
+    src/libslic3r/MultiMaterialSegmentation.cpp src/libslic3r/Feature/*/*.cpp \
+    src/libslic3r/Algorithm/LineSegmentation/LineSegmentation.cpp
+RUN --network=none em++ @flags -Ideps/glu-libtess/include -c src/libslic3r/Tesselate.cpp \
+    src/libslic3r/ObjectID.cpp src/libslic3r/CustomGCode.cpp src/libslic3r/Color.cpp \
+    src/libslic3r/Semver.cpp deps/admesh/admesh/*.cpp deps/localesutils/LocalesUtils.cpp \
+    deps/prusa_fdm_mixer/prusa_fdm_mixer.cpp && \
+    cd deps/glu-libtess && emcc -DNDEBUG -fwasm-exceptions -I. -Iinclude -c src/dict.c src/geom.c \
+        src/memalloc.c src/mesh.c src/normal.c src/priorityq.c src/render.c src/sweep.c src/tess.c \
+        src/tessmono.c ../semver/semver.c && mv *.o ../..
+
+FROM planner AS hull
+COPY qhull.zip .
+RUN --network=none echo 'a378e9a39e718e289102c20d45632f873bfdc58a7a5f924246ea4b176e185f1e  qhull.zip' | sha256sum -c - && \
+    unzip -q qhull.zip && cd qhull-8.0.2 && \
+    emcmake cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS_RELEASE="-O0 -DNDEBUG -fwasm-exceptions" \
+        -DCMAKE_CXX_FLAGS_RELEASE="-O0 -DNDEBUG -fwasm-exceptions" && \
+    cmake --build build -j1 --target qhullstatic_r qhullcpp
+
+FROM hull AS predicates
+COPY --from=configured /usr/include/CGAL include/CGAL/
+RUN --network=none em++ @flags -DCGAL_DISABLE_GMP -DCGAL_ALWAYS_ROUND_TO_NEAREST \
+    -c src/libslic3r/Geometry/VoronoiUtilsCgal.cpp
+
+FROM predicates AS process
+# Initialize placeholders against a fixed UTC epoch and no external variables.
+RUN --network=none echo '53f5c0dedef4fee3babec240f62a6ec523273dd43371da5cd196cdd3a5f36d78  src/libslic3r/PlaceholderParser.cpp' | sha256sum -c - && \
+    sed -i '/this->apply_env_variables();/d; s/^    time(\&rawtime);/    rawtime = 0;/; s/localtime(\&rawtime)/gmtime(\&rawtime)/' src/libslic3r/PlaceholderParser.cpp && \
+    em++ @flags -c src/libslic3r/PlaceholderParser.cpp
+RUN --network=none em++ @flags -c src/libslic3r/PrincipalComponents2D.cpp src/libslic3r/CustomParametersHandling.cpp
+# Use the upstream thumbnail validator without compression, and only the
+# UTF-8 and duration helpers from the desktop utility translation unit.
+RUN --network=none cd src/libslic3r && \
+    echo '503ac3fd8feee4d32d48e44e9c7553f88dd21ee45ab989b6492363ba6cd91636  GCode/Thumbnails.cpp' | sha256sum -c - && \
+    echo '15d58a8c05a819598b6a6d05d8c55c2523de44a58ed5f7d7606d4c7e9da05135  utils.cpp' | sha256sum -c - && \
+    sed -i '7,9d;16d;22d;28,134d' GCode/Thumbnails.cpp && \
+    sed -n '1,8p;19p;82p;215p;851,919p;1037,1090p;1296p' utils.cpp > portable.cpp && \
+    sed -i 's@<boost/filesystem.hpp>@<filesystem>@;s/boost::filesystem/std::filesystem/g' PrintBase.cpp && \
+    cd ../.. && mv print/ArrangeHelper.o print/GCode.o /tmp/ && \
+    em++ @flags -c src/libslic3r/portable.cpp src/libslic3r/GCode/Thumbnails.cpp && \
+    em++ @flags -c src/libslic3r/PrintBase.cpp -o print/PrintBase.o
+RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
+COPY families/slic3r/*.hpp families/slic3r/
+COPY wasm/layers.hpp wasm/mesh.hpp wasm/plan.hpp wasm/module.cpp wasm/deny.cpp wasm/offline.cpp ./
+RUN --network=none em++ @flags -DPRUSA_PLANNER -c module.cpp deny.cpp offline.cpp && \
+    em++ @flags -sASSERTIONS=0 print/*.o *.o qhull-8.0.2/build/libqhullcpp.a qhull-8.0.2/build/libqhullstatic_r.a \
+    --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
+    -Wl,--wrap=clock,--wrap=time,--wrap=__wasi_proc_exit,--wrap=__wasi_clock_time_get,--wrap=__wasi_fd_read,--wrap=__syscall_dup3 \
+    -Wl,--error-limit=0,--wrap=getenv,--wrap=__wasi_fd_write,--wrap=__wasi_fd_seek,--wrap=__wasi_fd_close \
+    -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=16777216 -sSTACK_SIZE=1048576 \
+    -sABORTING_MALLOC=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS=_input,_output,_exercise \
+    -o plan.wasm && sha256sum plan.wasm && wc -c plan.wasm && \
+    node -e 'require("assert").deepStrictEqual(WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync("plan.wasm"))), [])'
 
 FROM schedule AS module
 RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
@@ -86,8 +169,9 @@ RUN --network=none em++ @flags module.cpp deny.cpp *.o --no-entry -sSTANDALONE_W
 FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser
 WORKDIR /test
 COPY --from=module /cross/probe.wasm .
-COPY wasm/module.sha256 .
-RUN --network=none sha256sum -c module.sha256
+COPY --from=process /cross/plan.wasm .
+COPY wasm/module.sha256 wasm/plan.sha256 ./
+RUN --network=none sha256sum -c module.sha256 plan.sha256
 COPY node_modules/ node_modules/
 COPY wasm/browser.mjs wasm/worker.mjs ./
 USER pwuser

@@ -2,6 +2,8 @@
 #include <convert/convert.hpp>
 #include <libslic3r/Fill/FillRectilinear.hpp>
 #include <libslic3r/GCode/GCodeProcessor.hpp>
+#include <libslic3r/Layer.hpp>
+#include <libslic3r/Print.hpp>
 #include <libslic3r/Surface.hpp>
 #include <tbb/global_control.h>
 
@@ -44,6 +46,47 @@ void infill(const std::string &name, const prism3d::prusa::Layers &layers)
     out.close();
 }
 
+// Unlike the browser, apply the placement via the native model instance.
+void plan(const std::string &name, const indexed_triangle_set &mesh)
+{
+    Model model;
+    auto *instance = model.add_object(name.c_str(), "", TriangleMesh(mesh))->add_instance();
+    instance->set_offset(Vec3d(33, 27, 0));
+    auto config = DynamicPrintConfig::full_print_config();
+    config.option<ConfigOptionFloat>("layer_height")->value = 0.2;
+    config.option<ConfigOptionFloatOrPercent>("first_layer_height")->value = 0.2;
+    config.option<ConfigOptionFloatOrPercent>("first_layer_height")->percent = false;
+    config.normalize_fdm();
+    Print print;
+    print.set_status_callback([](const auto &) {});
+    print.apply(model, config);
+    if (print.empty() || !print.validate().empty())
+        throw std::runtime_error("invalid native plan");
+    print.process();
+    const auto &object = *print.objects().front();
+    const auto &shift = object.instances().at(0).shift;
+    std::ofstream out(name + ".plan", std::ios::binary);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    const auto word = [&](int32_t n) { out.write(reinterpret_cast<const char *>(&n), sizeof(n)); };
+    for (const auto *layer : object.layers()) {
+        word(std::lround(layer->print_z * 1000));
+        const auto &region = *layer->regions().at(0);
+        for (auto *collection : {&region.perimeters(), &region.fills()}) {
+            word(std::lround(collection->total_volume() * 1000));
+            auto paths = collection->as_polylines();
+            word(paths.size());
+            for (const auto &path : paths) {
+                word(path.points.size());
+                for (const auto &p : path.points) {
+                    word(p.x() + shift.x());
+                    word(p.y() + shift.y());
+                }
+            }
+        }
+    }
+    out.close();
+}
+
 void reference(const std::string &name, const indexed_triangle_set &mesh)
 {
     std::ofstream vertices(name + ".xyz", std::ios::binary);
@@ -70,6 +113,7 @@ void reference(const std::string &name, const indexed_triangle_set &mesh)
     });
     out.close();
     infill(name, layers);
+    plan(name, mesh);
 }
 
 void convert(const std::string &source, const std::string &target, bool encode)
@@ -90,6 +134,7 @@ void convert(const std::string &source, const std::string &target, bool encode)
 int main()
 {
     tbb::global_control serial(tbb::global_control::max_allowed_parallelism, 1);
+    thread_count = 1;
     auto box = its_make_cube(10, 8, 3);
     reference("box", box);
     reference("roof", its_make_prism(10, 8, 3));

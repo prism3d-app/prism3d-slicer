@@ -6,10 +6,11 @@ import { chromium } from "playwright";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const fixture = name => readFile(`/tmp/data/${name}`);
 const pin = (await readFile("module.sha256", "utf8")).split(" ")[0];
+const planPin = (await readFile("plan.sha256", "utf8")).split(" ")[0];
 const origin = "https://prusa.invalid";
 const capacity = 128 * 1024;
 
-async function attempt(page, op, input, limit = capacity, expectedPin = pin) {
+async function attempt(page, op, input, limit = capacity, expectedPin = op.startsWith("plan") ? planPin : pin) {
   const reply = await page.evaluate(async job => {
     const worker = new Worker("/worker.mjs", { type: "module" });
     const bytes = Uint8Array.fromBase64(job.base64);
@@ -158,6 +159,96 @@ async function geometry(page) {
   for (const name of ["box", "roof", "hollow", "islands"]) await infill(page, name);
 }
 
+// Freeze both sides of the negative controls. A changed discrepancy or
+// even an unexpected match requires review, not a broader tolerance.
+const plans = {
+  box: {
+    native: "d818861c4d7a072f9a8b355b2068ccf86fb28bc6a1f34e6d2af38a90c0b05109",
+    different: [],
+  },
+  roof: {
+    native: "019ad76977621bc2789bd1bfcd50d514fa0154515f786e6fa579640d320d2dae",
+    browser: "d28223016baccb5ebe0327566f5ce2c62cb8c31b67311304148ea67a54086232",
+    different: [1],
+  },
+  hollow: {
+    native: "a35862e32e689e8a1e31f2fb838f0d65a92b78ca176be2010c71afd9bf3515ef",
+    browser: "7fc0c7a75883d8679eedba10434061985a823608ed4fe2a2c1a96aec844e52fc",
+    different: [3, 14],
+  },
+  islands: {
+    native: "81970124c89382829588ea972f42bccff388668986718afc80d954f6f8e7e7c9",
+    browser: "760693abc7bf4d3134af3b10aa8b66b4d5eb916f3195d1851f93553b4b7a59e8",
+    different: [14, 15],
+  },
+};
+
+// 15 layers: Z in micrometres, then perimeters and fills. Each collection
+// contains its rounded volume (nL) and counted polylines in plate coordinates.
+function readPlan(bytes) {
+  let offset = 0;
+  const word = () => {
+    const value = bytes.readInt32LE(offset);
+    offset += 4;
+    return value;
+  };
+  function collection() {
+    const volume = word(), count = word(), start = offset;
+    assert.ok(count >= 0 && volume >= 0 && (count === 0) === (volume === 0));
+    for (let i = 0; i < count; ++i) {
+      const points = word();
+      assert.ok(points >= 2);
+      offset += points * 8;
+      assert.ok(offset <= bytes.length);
+    }
+    return { volume, count, paths: bytes.subarray(start, offset) };
+  }
+  const layers = Array.from({ length: 15 }, (_, i) => {
+    assert.equal(word(), 200 * (i + 1));
+    const walls = collection(), fill = collection();
+    assert.ok(walls.count > 0);
+    return { walls, fill };
+  });
+  assert.equal(offset, bytes.length);
+  return layers;
+}
+
+function comparePlans(native, browser) {
+  const different = [];
+  for (const [i, layer] of browser.entries()) {
+    const reference = native[i];
+    assert.deepEqual(layer.walls, reference.walls);
+    assert.equal(layer.fill.volume, reference.fill.volume);
+    assert.equal(layer.fill.count, reference.fill.count);
+    if (!layer.fill.paths.equals(reference.fill.paths)) different.push(i + 1);
+  }
+  return different;
+}
+
+async function planning(page) {
+  const box = await fixture("box.xyz");
+  assert.equal(await attempt(page, "plan", box, capacity, pin), "digest");
+  assert.equal(await attempt(page, "plan", box.subarray(36)), "refused");
+  const outside = Buffer.from(box);
+  for (let i = 0; i < outside.length; i += 12)
+    outside.writeFloatLE(160 + outside.readFloatLE(i), i);
+  assert.equal(await attempt(page, "plan", outside), "refused"); // extends to X203 on a 200 mm bed
+  for (const [name, expected] of Object.entries(plans)) {
+    const xyz = await fixture(`${name}.xyz`);
+    const reference = await fixture(`${name}.plan`);
+    assert.equal(hash(reference), expected.native);
+    const actual = await attempt(page, "plan", xyz);
+    if (!Buffer.isBuffer(actual)) assert.fail(`${name} plan: ${actual}`);
+    assert.equal(hash(actual), expected.browser ?? expected.native);
+    const different = comparePlans(readPlan(reference), readPlan(actual));
+    assert.deepEqual(different, expected.different);
+    const retry = await attempt(page, "plan_conformance", xyz, actual.length);
+    assert.deepEqual(retry, actual);
+    const status = different.length ? `BLOCKED: fill differs on layers ${different.join(", ")}` : "exact";
+    console.log(`${name}: Print::process ${reference.length} native / ${actual.length} wasm bytes; ${status}`);
+  }
+}
+
 function commands(text) {
   return text.split("\n").map(line => line.split(";")[0].trim()).filter(Boolean);
 }
@@ -208,6 +299,7 @@ try {
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<title>Prusa test</title>" });
       if (url.pathname === "/worker.mjs") return route.fulfill({ path: "worker.mjs", contentType: "text/javascript" });
       if (url.pathname === "/probe.wasm") return route.fulfill({ path: "probe.wasm" });
+      if (url.pathname === "/plan.wasm") return route.fulfill({ path: "plan.wasm" });
     }
     unexpected.push(url.href);
     return route.abort();
@@ -215,10 +307,11 @@ try {
   await page.goto(`${origin}/`);
   await geometry(page);
   for (const model of ["COREONEL", "MK4S", "MINIIS"]) await outputs(page, model);
+  await planning(page);
   await Promise.all(closed);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
-  console.log(`Chromium ${browser.version()} offline, ${closed.length} workers closed, module ${pin}`);
+  console.log(`Chromium ${browser.version()} offline, ${closed.length} workers closed, module ${pin}, planner ${planPin}`);
 } finally {
   await browser.close();
 }
