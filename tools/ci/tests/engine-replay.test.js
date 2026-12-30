@@ -20,6 +20,7 @@ const commands = {
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
   "prusa-optimized": "engines/prusaslicer/verify.sh --optimized",
   "prusa-compiler-build": "engines/prusaslicer/verify.sh --compiler-build",
+  "prusa-compiler": "engines/prusaslicer/verify.sh --compiler",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -106,11 +107,10 @@ test("Snapmaker wall digest collection propagates failures without a release rep
 });
 
 test("Prusa digest collection and replay are separate and propagate failures", () => {
-  for (const name of ["prusa-optimized-build", "prusa-optimized", "prusa-compiler-build"]) {
+  for (const name of ["prusa-optimized-build", "prusa-optimized", "prusa-compiler-build", "prusa-compiler"]) {
     expect(replay([name], full, 17).exitCode).toBe(17);
     expect(replay([name, "--wasm"], full).exitCode).toBe(2);
   }
-  expect(replay(["prusa-compiler"], full).exitCode).toBe(2);
 });
 
 function prusaLauncher(docker, check) {
@@ -128,7 +128,7 @@ function prusaLauncher(docker, check) {
   }
 }
 
-test("only the compiler digest target changes C++ optimization; neither digest build runs a container", () => {
+test("only the compiler proposal changes C++ optimization; neither digest build runs a container", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
@@ -149,21 +149,30 @@ echo 'proposal' > "$8/proposal/proposed.sha256"
       expect(run(flag, "--wasm").exitCode).toBe(2);
       expect(run("--wasm", flag).exitCode).toBe(2);
       expect(run("--optimized", flag).exitCode).toBe(2);
+      expect(run("--compiler", flag).exitCode).toBe(2);
     }
-    expect(run("--compiler").exitCode).toBe(2);
+    expect(run("--compiler", "--optimized").exitCode).toBe(2);
   });
 });
 
-test("Prusa requires a reviewed lock and never retries a failed optimized build with the original", () => {
+test("Prusa requires the selected lock and compiler flags, with no fallback on build failure", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
+if [ "$5" = browser-compiler ]; then
+    test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+    shift 2
+fi
 test "$6" = --iidfile
 exit 17
 `, (run, withoutLock) => {
-    const missing = withoutLock("--optimized");
-    expect(missing.exitCode).toBe(1);
-    expect(missing.stderr.toString()).toContain("Missing reviewed plan-optimized.sha256");
-    for (const [flag, image] of [["--wasm", "browser"], ["--optimized", "browser-optimized"]]) {
+    for (const mode of ["optimized", "compiler"]) {
+      const missing = withoutLock(`--${mode}`);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr.toString()).toContain(`Missing reviewed plan-${mode}.sha256`);
+    }
+    for (const [flag, image] of [
+      ["--wasm", "browser"], ["--optimized", "browser-optimized"], ["--compiler", "browser-compiler"],
+    ]) {
       const result = run(flag);
       expect(result.exitCode).toBe(17);
       expect(result.stderr.toString()).toBe(`build ${image}\n`);
