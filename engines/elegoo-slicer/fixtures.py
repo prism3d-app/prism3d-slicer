@@ -83,6 +83,7 @@ def prepare(root, out):
     pins = {}
     for path in [
         root / "profiles/BBL/cli_config.json",
+        root / "profiles/Elegoo/flush/flush_volumes.json",
         *root.glob("flush/*.txt"),
         *root.glob("info/*.json"),
     ]:

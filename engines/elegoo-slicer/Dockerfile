@@ -19,10 +19,13 @@ COPY release.sha256 profiles.sha256 fixtures.py /
 RUN --network=none --mount=type=bind,source=source.tar.gz,target=/source.tar.gz \
     cd /app && sha256sum -c /release.sha256 && \
     cd /app/resources && sha256sum -c /profiles.sha256 && \
+    (cd profiles && find Elegoo -name '*.json' -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > /catalog && \
+    echo '63bb7271dc594bafa8d1d933ded8cf2f1e5d384c039c5d9c1198ed31654a44af  /catalog' | sha256sum -c - && \
     echo '1a2786f66c7f52bc651a1a6151934905548e16f4d6fc976530fee29ad28c1163  /source.tar.gz' | sha256sum -c - && \
     mkdir /src /in && tar -C /src -xzf /source.tar.gz --strip-components=1 --wildcards \
         '*/resources/profiles/Elegoo*' '*/resources/profiles/BBL/cli_config.json' '*/resources/flush/*' '*/resources/info/*' && \
     python3 -I /fixtures.py /src/resources /in > /source.sha256 && \
+    (cd /src/resources/profiles && sha256sum --quiet -c /catalog) && \
     cmp /source.sha256 /profiles.sha256 && rm -r /src
 USER 65534:65534
 ENV LC_ALL=C HOME=/tmp
@@ -31,4 +34,4 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
     LD_LIBRARY_PATH=/app/lib/orca-runtime:/app/bin /lib64/ld-linux-x86-64.so.2 --list /app/bin/elegoo-slicer > /tmp/loader && \
     awk '/ => / {print $3} /ld-linux/ {print $1}' /tmp/loader | sort | xargs sha256sum > /tmp/libraries && \
     echo '17264c0869a9928d388d27ab83d866eb54fa4ee6bb863d4165813d0295418ddb  /tmp/libraries' | sha256sum -c -
-COPY capture.py /
+COPY capture.py check.py pins.json /

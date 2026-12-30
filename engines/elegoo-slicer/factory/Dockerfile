@@ -1,0 +1,24 @@
+FROM debian@sha256:898b9f95fe67a02cfcc6bf94ad4876c4294e434edc9052e858cb430c2af40ec5
+ADD --checksum=sha256:0d5f444f594e48c1e16a41d8fc628a09b24c658916a1274025c2330f2a802bed https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/c/ca-certificates/ca-certificates_20230311%2Bdeb12u1_all.deb /ca.deb
+RUN dpkg-deb -x /ca.deb /certs && \
+    cat /certs/usr/share/ca-certificates/mozilla/*.crt > /etc/ssl-certs.crt && \
+    rm /etc/apt/sources.list.d/debian.sources && \
+    echo 'deb https://snapshot.debian.org/archive/debian/20261220T000000Z/ bookworm main' > /etc/apt/sources.list && \
+    echo 'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261220T000000Z/ bookworm-security main' >> /etc/apt/sources.list && \
+    echo 'Acquire::https::CaInfo "/etc/ssl-certs.crt";' > /etc/apt/apt.conf.d/99cert && \
+    apt-get update -o APT::Update::Error-Mode=any && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        g++ cmake ninja-build libboost-log1.81-dev libboost-locale1.81-dev \
+        libboost-nowide1.81-dev libeigen3-dev libcereal-dev libtbb-dev python3
+RUN apt-get install -y --no-install-recommends libssl-dev libjpeg-dev
+RUN --network=none dpkg-query -W > /packages && \
+    echo '24f67accbe2b4788ebcaa3e6005dd1239d94d4529c3aa99d88f153aa610b4d9d  /packages' | sha256sum -c -
+RUN --network=none --mount=type=bind,source=source.tar.gz,target=/src.tgz \
+    echo '1a2786f66c7f52bc651a1a6151934905548e16f4d6fc976530fee29ad28c1163  /src.tgz' | sha256sum -c - && \
+    mkdir /vendor && tar -C /vendor -xzf /src.tgz --strip-components=1 --wildcards \
+        '*/src/libslic3r/*' '*/deps_src/*' '*/resources/profiles/Elegoo*' '*/version.inc' \
+        '*/src/slic3r/Utils/ColorSpaceConvert.*' '*/src/slic3r/GUI/Plater.cpp' '*/resources/flush/*'
+COPY CMakeLists.txt probe.cpp build.sh /probe/
+USER 65534:65534
+ENV LC_ALL=C HOME=/tmp
+WORKDIR /tmp
