@@ -18,6 +18,7 @@ const commands = {
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
+  "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -78,6 +79,14 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("Snapmaker wall replay requires release translation and propagates comparison failure", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).toContain("inputs.experiment == 'snapmaker-walls'");
+  expect(qemu.if).not.toContain("snapmaker-walls-build");
+  expect(replay(["snapmaker-walls"], short, 17).exitCode).toBe(17);
+  expect(replay(["snapmaker-walls", "--walls-build"], short).exitCode).toBe(2);
 });
 
 test("Snapmaker wall digest collection propagates failures without a release replay", () => {

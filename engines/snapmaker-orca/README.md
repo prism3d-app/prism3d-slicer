@@ -20,7 +20,7 @@ distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-ada
 | Same selection, ARM64 source vs factory-fed x86-64 release | Original and translated STLs, 15 layers each. Eight differences with `full_config()`, zero with CLI initialization. Only the tower changes at source `Print::apply`. | **No-go**: source processor warning `1000C001` (65 °C bed vs 45 °C PLA vitrification), CLI plate warning empty. |
 | Same selection, Linux ARM64 Flatpak | Source, packaged inputs and geometry checked. No execution, settings export or toolpath. | **No-go**. Do not launch the desktop bundle. |
 | Same Snapmaker fixtures, serial wasm32 in offline Chromium 161.0.8219.4 | [Mesh control](pipeline/README.md#browser-mesh-stage) matched all 30 native rings using native meshes and slice planes. [Raw STL replay](pipeline/README.md#raw-stl-and-layer-metadata) adds independent indexing, scheduling and layer metadata checks. | **No-go**; no browser settings resolution, `Print`, executable G-code, warnings, estimates or resource qualification. |
-| Separate [classic walls candidate](walls/README.md), same boxes | Local x86-64 cross-build in offline Chromium generated 29 closed pre-seam wall paths per placement. ARM64 pair of artifact identities and comparison with native `Print` pending. | **No-go**. Not full browser `Print`, export or native parity. |
+| Separate [classic walls candidate](walls/README.md), same boxes | Local x86-64 cross-build in offline Chromium generated 29 closed pre-seam wall paths per placement. Two ARM64 builds agreed on the artifact identities; comparison with native `Print` pending. | **No-go**. Not full browser `Print`, export or native parity. |
 | `orca` 2.5.5, same plate, Linux ARM64 vs serial wasm32 in offline Chromium 161.0.8219.4 | Frozen helper and worker both sliced. Effective config matches; six layers differ. | **No-go** for this worker. The helper is a test control, not an approved engine. |
 | Other nozzles, beds, tools, transitions, multicolor, sliced 3MF or other runtimes | Not exercised here. | Unsupported; no extrapolation. |
 
@@ -228,6 +228,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun test engines/snapmaker-orca/wasm/plate.test.mjs
 sh engines/snapmaker-orca/run.sh --wasm     # includes --project and offline Chromium layer checks
 sh engines/snapmaker-orca/run.sh --walls-build # proposed digests only, not a replay
+sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall module locks
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 

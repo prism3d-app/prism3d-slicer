@@ -100,6 +100,7 @@ timings as native measurements.
 | `prusa-optimized-build` | Apply the pinned SDK's [post-link optimizer](../engines/prusaslicer/README.md#optimized-planner-build-only) to the verified Prusa planner and print a proposed digest only |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
+| `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
 For `prusa-optimized-build` compare the `plan-optimized.wasm` SHA-256
