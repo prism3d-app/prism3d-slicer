@@ -1,0 +1,152 @@
+"""Compare a downloaded SDK plate with the independent native driver."""
+
+import hashlib
+
+from engines.orca.native.verify import MESHES
+from qualification.comparisons import gate, provenance
+from tools.ci.orca_cli.candidate.report import normalized
+
+NINE = "3786d02ed6092b6200472e7d1982a3b0c7518da3c318929d00d170f274ab6228"
+NINE_OUTPUT = "f19ce52d6a3c85b154a6a376a02e0eb78fcac07dad2ea254dfe421e82412d3c9"
+WIDE = "866c4e2c99cb3cff4da554b31315e0219438cae762993ced72e285e4030ee5db"
+WIDE_OUTPUT = "aaf9f1c8242b74b508fd31698140fdd84bcdd3f87c673b5414edf874422307d8"
+NATIVE = "e5e1ce950ab4af408482a17ace76d95644285a12157fecd76b6b8ed148ea84bd"
+
+
+def native_digest(path):
+    # The full plate has millions of lines. Only the timestamp in line
+    # two can change. Do not split or decode the rest of the file.
+    with path.open("rb") as stream:
+        first, second = stream.readline(128), stream.readline(128)
+        if first != b"; HEADER_BLOCK_START\n" or not second.endswith(b"\n"):
+            raise ValueError("incomplete native header")
+        header = first + second
+        digest = hashlib.sha256("\n".join(normalized(header.decode())).encode())
+        while block := stream.read(1024 * 1024):
+            digest.update(block)
+        return digest.hexdigest()
+
+
+def warnings(row):
+    return [e["code"] for e in row["events"] if e["op"] == "warning"]
+
+
+def measurement(row, mesh, layers, settings):
+    evidence = row["evidence"]
+    output = row["result"]["output"]
+    if row["placed"] != [mesh] or row["layers"] != layers or not row["printEnd"]:
+        raise ValueError("wrong or incomplete capacity plate")
+    if gate.sha(evidence["settings"].encode()) != settings:
+        raise ValueError("different capacity settings")
+    if warnings(row) != ["orca.1000C001"]:
+        raise ValueError("processor warning drift")
+    if evidence["postBytes"] != output["bytes"] or evidence["refusedGrowth"]:
+        raise ValueError("incomplete postprocessing")
+    gate.check_digest(row["digest"])
+    gate.check_digest(output["sha256"])
+    return {
+        "output": output,
+        "capacity": evidence["capacity"],
+        "scratch": evidence["scratchBytes"],
+        "firstPass": evidence["firstPassBytes"],
+        "elapsedMs": row["elapsedMs"],
+    }
+
+
+def plate(rows, mesh, layers, settings):
+    first, repeat = rows["first"], rows["repeat"]
+    if (
+        first["digest"] != repeat["digest"]
+        or first["result"]["recipe"] != repeat["result"]["recipe"]
+    ):
+        raise ValueError("non-repeatable plate")
+    if first["result"]["output"]["bytes"] != repeat["result"]["output"]["bytes"]:
+        raise ValueError("different export lengths")
+    return {
+        "mesh": mesh,
+        "normalized": first["digest"],
+        "recipe": first["result"]["recipe"],
+        "estimates": first["estimates"],
+        "layers": layers,
+        "warnings": warnings(first),
+        "runs": [measurement(r, mesh, layers, settings) for r in (first, repeat)],
+    }
+
+
+def native(root, name, settings, meshes):
+    base = root / name
+    if gate.sha(base.with_suffix(".json").read_bytes()) != settings:
+        raise ValueError("native settings drift")
+    for suffix, pin in meshes.items():
+        if gate.sha(base.with_suffix(suffix).read_bytes()) != pin:
+            raise ValueError("native input drift")
+    gcode = base.with_suffix(".gcode")
+    if base.with_suffix(".gcode.warnings").read_bytes() != b"1000C001\n":
+        raise ValueError("native processor warning drift")
+    return native_digest(gcode)
+
+
+def compare(root, capture, jobs, nine):
+    if provenance.pins(root / "plate.sha256") != {"native-build/reference": NATIVE}:
+        raise ValueError("unexpected reference executable")
+    boxes = {".stl": MESHES["original"], ".moved.stl": MESHES["moved"]}
+    for group in ("results", "repeat"):
+        pair = capture[group]["pair"]
+        if pair["placed"] != list(boxes.values()) or warnings(pair) != [
+            "orca.1000C001"
+        ]:
+            raise ValueError("unexpected pair placement or warning")
+    pair_digest = native(root, "pair", jobs["pair"]["settings"], boxes)
+    nine_digest = native(root, "nine", jobs["original"]["settings"], {".stl": NINE})
+    if pair_digest != jobs["pair"]["normalized"] or nine_digest != nine["normalized"]:
+        raise ValueError(
+            f"native export disagreement: pair={pair_digest}, nine={nine_digest}"
+        )
+    return {"executable": NATIVE, "pair": pair_digest, "nine": nine_digest}
+
+
+def check_boundaries(edges, control):
+    # Both one-byte-short jobs must reach the same final block. A failure
+    # while writing the first pass would not exercise either boundary.
+    output, scratch = edges["output"], edges["scratch"]
+    refused = scratch["refusedGrowth"]
+    if refused <= 0 or output["refusedGrowth"] != 0:
+        raise ValueError("wrong refusal channel")
+    for row in (output, scratch):
+        if row["firstPassBytes"] != control["firstPass"]:
+            raise ValueError("partial first pass")
+        if row["postBytes"] + refused != control["output"]["bytes"]:
+            raise ValueError("wrong final block")
+        if row["scratchBytes"] + refused != control["scratch"]:
+            raise ValueError("wrong scratch boundary")
+    return edges
+
+
+def evaluate(capture, jobs, root):
+    settings = jobs["original"]["settings"]
+    wide = plate(capture["expanded"], WIDE, 5, settings)
+    if wide["normalized"] != WIDE_OUTPUT:
+        raise ValueError("changed wide plate")
+    result = {
+        "status": "blocked",
+        "pins": capture["pins"],
+        "closed": capture["closed"],
+        "peakBytes": capture["peak"],
+        "refusals": capture["refusals"],
+        "wide": wide,
+        "oneByteShort": check_boundaries(
+            capture["expanded"]["boundaries"], wide["runs"][0]
+        ),
+        "native": None,
+    }
+    if capture["large"] is not None:
+        deadline = capture["large"]["boundaries"]
+        if deadline["reason"] != "timeout" or deadline["elapsedMs"] < 60_000:
+            raise ValueError("missing SDK deadline evidence")
+        result["deadline"] = deadline
+        nine = plate(capture["large"], NINE, 700, settings)
+        if nine["normalized"] != NINE_OUTPUT:
+            raise ValueError("changed nine-knurl export")
+        result["nine"] = nine
+        result["native"] = compare(root, capture, jobs, nine)
+    return result

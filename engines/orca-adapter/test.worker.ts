@@ -9,6 +9,7 @@ interface Start {
   pins: Pins;
   index: number;
   limit: number;
+  scratchLimit: number;
   catalog: ArrayBuffer;
   wasm: ArrayBuffer;
   evidence: MessagePort;
@@ -20,21 +21,22 @@ async function load(start: Start): Promise<Port> {
   const selected = await select(pins, catalog, index, limit);
   if (await sha256(new Uint8Array(wasm)) !== pins.wasm) throw Error("Unexpected WASM");
   const engine = await create({ wasmBinary: new Uint8Array(wasm) }) as Native;
-  const { run, scratch } = bind(engine, index);
+  const { run, scratch } = bind(engine, index, start.scratchLimit);
   return {
     ...selected,
     run(job, emit) {
       const result = run(job, emit);
       // Private test evidence, not part of the SDK contract. No user models.
-      if ("bytes" in result) {
-        const settings = engine.UTF8ToString(engine._settings());
-        const metrics = { settings, scratchBytes: scratch.scratchBytes, capacity: engine.HEAPU8.byteLength };
-        const bytes = start.conformance ? result.bytes.slice() : result.bytes;
-        const conformance = start.conformance ? engine._conformance() : null;
-        start.evidence.postMessage({ ...metrics, conformance, refusedGrowth: scratch.refusedGrowth });
-        return { ...result, bytes };
+      const metrics = { ...scratch, capacity: engine.HEAPU8.byteLength };
+      if ("failure" in result) {
+        start.evidence.postMessage(metrics);
+        return result;
       }
-      return result;
+      const settings = engine.UTF8ToString(engine._settings() >>> 0);
+      const bytes = start.conformance ? result.bytes.slice() : result.bytes;
+      const conformance = start.conformance ? engine._conformance() : null;
+      start.evidence.postMessage({ ...metrics, settings, conformance, refusedGrowth: scratch.refusedGrowth });
+      return { ...result, bytes };
     },
   };
 }

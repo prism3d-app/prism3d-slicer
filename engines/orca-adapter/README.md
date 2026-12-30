@@ -30,11 +30,18 @@ not a second invocation of the SDK as the native oracle.
 
 ```sh
 mkdir -p target
-sh engines/orca-adapter/verify.sh /path/to/prism3d > target/orca-plate-report.json
+sh engines/orca-adapter/verify.sh --capacity /path/to/prism3d > target/orca-plate-report.json
 ```
 
+`--capacity` adds a separate Linux ARM64 reference build, the two-tool
+comparison and the long nine-knurl browser run. It works without the app
+path; the path adds the four existing release and native comparisons.
+Without `--capacity`, run only the short jobs and skip the large native
+build. Allow several minutes and use warm build caches. Do not run this
+as a general file loader or on a machine short of memory.
+
 Exit zero means the **blocked** evidence reproduced. Inspect `noGo`,
-`refusals`, `jobs` and (with the app checkout) `u1.comparisons` and
+`refusals`, `jobs`, `capacity` and (with the app checkout) `u1.comparisons` and
 `u1.blocked`. Unknown drift or a missing capture fails the command.
 Only generated geometry enters the browser and native tests. Keep the
 JSON and the launcher's `target/orca-cli.*` local. No live hardware,
@@ -69,10 +76,10 @@ printer credentials, uploaded assets or third-party engine services.
    measurements; it is not an extension to protocol 1. This Emscripten
    host is **not** approved for `serial-v1`, package delivery or app use.
 4. [The port](port.ts) accepts at most 16 objects, one solid part each,
-   and 2,048 triangles total, counting repeated meshes once per instance.
+   and 4,096 triangles total, counting repeated meshes once per instance.
    Shared mesh handles remain immutable. The SDK keeps the part ID and
    uses the object ID as Orca's STL label. The [binding](binding.hpp)
-   uses the default millimetre transform exactly once, reverses winding
+   applies the default millimetre transform, reverses winding
    on reflections and refuses floating, outside or partial plates instead
    of silently changing placement. It uses Orca's STL repair path, not
    a general project importer. No modifiers, paint, local overrides,
@@ -108,7 +115,7 @@ template rights and license review. No distribution clearance inferred.
 
 ## Observed output, not supported printers
 
-Offline Linux ARM64 Chromium 161.0.8219.4. For each case compare the
+Offline Linux ARM64 Chromium 161.0.8219.4. For each case below compare the
 complete output twice, replacing **only** the generator timestamp. Raw
 hashes varied. Run the shared C++ conformance suite on the same worker
 module for each selection and geometry, including zero, half, one-byte
@@ -128,7 +135,7 @@ same-source native controls for all 790 resolved keys, 740 effective
 lines and entire normalized G-code. The [earlier six-layer failure](../../tools/ci/compare_orca_u1_trace/direction.md)
 remains a negative control: it required changes to region choice,
 crosshatch ordering, project initialization, extrusion width and
-intersection rounding, not tolerances. Neither the pair, A250 nor fine
+intersection rounding, not tolerances. Neither the A250 nor the fine
 override has an independent native result here. The pair exercised two
 PLA presets, a prime tower and 15 changes, not dissimilar polymers.
 
@@ -141,16 +148,84 @@ with its slot parameters rather than silently passing the comparison.
 No warning appeared for A250. Evaluate message applicability separately
 before offering a user-facing warning or claiming equivalence.
 
-The runner checks 15 refusals/interruption cases, including a partial
-plate, stale recipe, unsupported hooks, wrong worker, bad tool,
-cancellation during processing, an output one byte too small
-and subsequent exact-size recovery. The [nine-knurl mesh](../../qualification/resources/README.md)
-exceeds the 73,728-byte triangle input budget at **both** heights; both
-refuse before a worker is loaded. This does not claim a 700-layer slice.
-The worker starts at 256 MiB, caps WASM at 512 MiB, cumulative logical
-scratch growth at 8 MiB and final output at 512 KiB. The full suite
-closed 23 workers. A 2 GiB test container crashed during repeated jobs;
-the 4 GiB replay completed with no cgroup OOM events. Its peak includes
-the browser, Playwright and conformance retries, not just a slice.
-These observations do not constitute resource qualification. Keep
+## Capacity and recovery
+
+The [previous 2,048-triangle worker](https://github.com/prism3d-app/prism3d-slicer/pull/88)
+refused nine knurls at both heights before loading WASM. In this rebuild
+the host admits up to 147,456 bytes of unique triangle data, and the
+adapter separately checks the same budget across all expanded instances
+**before** copying to WASM. Check each placed Z against `700 × layer_height`
+before native setup. This conservative height envelope isn't a prediction
+of actual layer count, support work, or available memory. Both the
+0.10 mm job and a Z-scaled version of the 0.20 mm job refuse without
+scratch growth. Repeated handles cannot bypass the geometry ceiling.
+
+The same worker uses [segmented moves and incremental printable-area
+bounds](../../qualification/resources/export/README.md) without the
+diagnostic `postMessage` calls or the fixed test bridge. In a build-local
+copy of the [bounded writer](../../families/slic3r/bounded_output.hpp),
+[reserve](reserve.patch) on the first admitted block from the measured
+first-pass file size plus 10% (at most 1 MiB extra), capped at the host
+limit. A missing hint falls back to ordinary growth. This isn't an output
+estimate or a quota exemption. Keep the final write check and require the
+completed file length to agree. Only the SDK owns the transferable copy.
+
+| Diagnostic limit | Short controls | Expanded downloads |
+| --- | ---: | ---: |
+| Initial / maximum WASM | 256 / 2,560 MiB | same binary |
+| SDK output | 512 KiB | 160 MiB |
+| Cumulative MEMFS | 8 MiB | 320 MiB |
+| SDK deadline | 60 s | 900 s |
+
+Only the trusted replay host selects limits. The short suite includes
+the five-layer, 4,032-triangle **wide** plate with expanded budgets.
+Download its 1,345,064 bytes through the SDK, repeat with the output and
+scratch limits each one byte short, then require an exact-budget retry.
+Separately exercise stale, partially outside and unsupported jobs, and
+cancel both single- and two-tool slices during processing. Check the
+original input after each request, wait for worker closure and report
+the container peak (including Chromium and Playwright).
+
+For the **700-layer** plate, verify the downloaded Blob's length and raw
+digest in the page. Use the [existing streaming-size comparison](../../qualification/resources/full/check.mjs)
+to normalize only the timestamp before reporting the digest, not a
+149 MB string over the debugger. Exercise the real 60 s watchdog between
+the two extended runs, then require the exact output and scratch budgets
+to succeed. Heap capacity is measured separately for each run: a smaller
+reservation on the second run can change that number without changing
+any byte of the normalized result.
+
+The [native driver](reference.patch) reads the original profile chains,
+loads two separate STLs for the pair and one for the knurls, and calls
+`Print` directly. Its vector storage and G-code writer are unmodified.
+Check the placed mesh hashes, native resolved settings, processor warning
+codes and entire normalized exports. This is a source-core comparison,
+**not** an official release replay of the pair or the knurls. Do not use
+the #90 digest as the reference: #90 used the frozen profile initialization
+and arithmetic, not this candidate's #78 controls.
+
+The pair is a second test of [the #93 tower correction](../../tools/ci/orca_cli/tower/results.md),
+not the support-material fixture. The original #88 worker and the native
+driver disagreed on nine first-layer brim coordinates by 0.001 mm.
+The binary64 half-angle computation changes seven native lines; the
+[Arm polynomial](../../tools/ci/orca_cli/tower/arm_trig.hpp) changes
+the other two in WASM. Both corrected browser downloads match all 15,783
+lines of the 448,971-byte native export after timestamp normalization.
+Retain the MIT notice and the exact comparison;
+the old SDK normalized digest `beeb61d457dc431124aa26a17d74aaad9bfb3c10e597c025ca17c70c3b61e1b8`
+is not a passing alternative.
+
+The full native control produces 149,460,362 bytes at 0.20 mm. The
+[capacity check](capacity.py) requires its reviewed normalized digest,
+not just agreement between runs. Read `capacity.nine.runs` for per-run
+elapsed times, raw digests, WASM capacity and logical scratch bytes,
+`capacity.deadline` for the normal-budget interruption and
+`capacity.oneByteShort` for the two wide-plate final block refusals.
+The two native controls and the SDK separately report `1000C001`;
+the CLI warning channels still cannot establish processor parity.
+
+Neither the expanded deadline nor the 5 GiB test container is a production
+budget. The extended report attaches the failed resource evidence to the
+same candidate in the gate. Without it, the gate reports missing evidence.
+Do not substitute another worker's results. Keep
 [#1602](https://github.com/prism3d-app/prism3d/issues/1602) blocked.

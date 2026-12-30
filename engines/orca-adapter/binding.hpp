@@ -5,14 +5,15 @@
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <functional>
+#include <sys/stat.h>
 
 namespace prism3d::orca {
 
 using Json = nlohmann::json;
 using namespace prism3d::slic3r;
-constexpr size_t max_triangles = 2048;
+constexpr size_t max_triangles = 4096;
 constexpr size_t max_objects = 16;
-constexpr size_t max_bytes = 512 * 1024;
+constexpr size_t max_bytes = 160 * 1024 * 1024;
 
 struct Part {
     Geometry geometry;
@@ -33,7 +34,7 @@ inline std::string read(const std::string &path)
 {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
     const auto size = file.tellg();
-    if (size <= 0 || size > max_bytes)
+    if (size <= 0 || size > 512 * 1024)
         throw std::runtime_error("missing or oversized resource");
     std::string data(size, '\0');
     file.seekg(0);
@@ -57,9 +58,22 @@ inline std::string profile(const Json &pin)
 // the last post-processor flush and cannot survive a failed export.
 struct Capture {
     using Writer = std::function<bool(const char *, size_t)>;
-    inline static Writer current;
-    explicit Capture(Writer writer) { current = std::move(writer); }
-    ~Capture() { current = {}; }
+    inline static Capture *current = nullptr;
+    Writer write;
+    std::string first_pass;
+    size_t accepted = 0;
+
+    Capture(Writer writer, const std::string &dir)
+        : write(std::move(writer)), first_pass(dir + "/out/plate_1.gcode.tmp") { current = this; }
+    ~Capture() { current = nullptr; }
+
+    bool append(const char *data, size_t size)
+    {
+        if (!write(data, size))
+            return false;
+        accepted += size;
+        return true;
+    }
 };
 
 inline bool reflected(const std::array<double, 12> &m)
@@ -170,11 +184,11 @@ struct Binding : muon::JobReporter {
     template<class Write>
     bool export_to(Write write)
     {
-        Capture hook(write);
+        Capture hook(write, session->job_dir.path());
         try {
             auto result = session->finish();
             *input->stats = result.stats;
-            return true;
+            return boost::filesystem::file_size(result.gcode_path) == hook.accepted;
         } catch (const std::exception &) {
             // Preserve the shared writer's sticky first refusal.
             return false;
@@ -185,6 +199,21 @@ struct Binding : muon::JobReporter {
 
 bool accept_output_block(const char *data, size_t size)
 {
-    auto &write = prism3d::orca::Capture::current;
-    return write && write(data, size);
+    auto capture = prism3d::orca::Capture::current;
+    return capture && capture->append(data, size);
+}
+
+namespace prism3d::slic3r {
+// Called only on the first admitted final block. Size the reservation
+// from actual first-pass bytes, not the caller's worst-case ceiling.
+size_t plate_reserve_hint()
+{
+    auto capture = orca::Capture::current;
+    struct stat info{};
+    if (!capture || stat(capture->first_pass.c_str(), &info) || info.st_size <= 0 ||
+        info.st_size > orca::max_bytes)
+        return 0;
+    const auto size = static_cast<size_t>(info.st_size);
+    return size + std::min<size_t>(size / 10, 1024 * 1024);
+}
 }

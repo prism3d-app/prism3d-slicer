@@ -1,0 +1,58 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -786,2 +786,2 @@
+-    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != 1)
+-        fail(CLI_CONFIG_FILE_ERROR, "Expected stock U1 tower, four tools and one filament");
++    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != int(filament_jsons.size()))
++        fail(CLI_CONFIG_FILE_ERROR, "Unexpected U1 selection");
+--- a/engine/reference.cpp
++++ b/engine/reference.cpp
+@@ -68 +68 @@
+-    if (model.update_print_volume_state(muon::plate_build_volume(settings.print_config)) != 1)
++    if (model.update_print_volume_state(muon::plate_build_volume(settings.print_config)) != model.objects.size())
+@@ -73,0 +74,4 @@
++    if (settings.filament_count == 2) {
++        plate.option<ConfigOptionEnum<FilamentMapMode>>("filament_map_mode", true)->value = fmmManual;
++        plate.option<ConfigOptionInts>("filament_map", true)->values = {1, 2};
++    }
+@@ -74,0 +79,2 @@
++    for (size_t i = 0; i < print.objects().size(); ++i)
++        print.get_object(i)->set_id(i);
+@@ -82 +88 @@
+-    Model::setExtruderParams(settings.print_config, 1);
++    Model::setExtruderParams(settings.print_config, settings.filament_count);
+@@ -90,0 +97,3 @@
++    std::ofstream warnings_file(path + ".warnings");
++    for (const auto &warning : result.warnings)
++        warnings_file << warning.error_code << '\n';
+@@ -96,0 +106,3 @@
++    std::vector<std::string> slots{preset("filament/Generic PLA @U1 0.4 nozzle.json")};
++    if (name == "pair")
++        slots.push_back(preset("filament/Generic PLA High Speed @U1 0.4 nozzle.json"));
+@@ -100 +112 @@
+-        {preset("filament/Generic PLA @U1 0.4 nozzle.json")}, scratch.path());
++        slots, scratch.path());
+@@ -103 +115,4 @@
+-    muon::write_binary_stl(input, box(name == "original" ? 0 : 30));
++    if (name == "nine")
++        std::filesystem::copy_file("/nine.stl", input);
++    else
++        muon::write_binary_stl(input, box(0));
+@@ -110,0 +126,11 @@
++    if (name == "pair") {
++        model.objects.front()->config.set("extruder", 1);
++        const auto moved = base + ".moved.stl";
++        muon::write_binary_stl(moved, box(30));
++        if (!Slic3r::load_stl(moved.c_str(), &model, "box1.stl") || model.objects.size() != 2)
++            throw std::runtime_error("Failed to load second box");
++        model.add_default_instances();
++        model.objects.back()->ensure_on_bed();
++        model.objects.back()->input_file = "box1.stl";
++        model.objects.back()->config.set("extruder", 2);
++    }
+@@ -113 +139 @@
+-    if (!bytes || bytes > 512 * 1024)
++    if (!bytes || bytes > 160 * 1024 * 1024)
+@@ -120 +146 @@
+-    if (argc != 2 || (std::string(argv[1]) != "original" && std::string(argv[1]) != "moved"))
++    if (argc != 2 || (std::string(argv[1]) != "nine" && std::string(argv[1]) != "pair"))

@@ -8,11 +8,13 @@ from pathlib import Path
 from qualification.comparisons import gate, provenance, u1
 from tools.ci.orca_cli.candidate import report
 
+from . import capacity
+
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
-# These extra rows are repeatability locks, not independent references.
+# Repeatability locks. Only --capacity also compares pair to native.
 CONTROLS = {
-    "pair": "beeb61d457dc431124aa26a17d74aaad9bfb3c10e597c025ca17c70c3b61e1b8",
+    "pair": "5bf06865ee93cc482fc763ebabe17285c7017ab6325d8635bff0851cc447dd12",
     "second": "7b162e52a3a2ccae73eee6f6e8b92ab60aea1786cb8330fab25947630b5c6432",
     "fine": "92c1d22d588329be371f729a18b8a51fbbc18dfbfcab0dbdcaf07d2fa342daeb",
 }
@@ -46,14 +48,8 @@ def verify_build(capture):
     return catalog
 
 
-def check_job(row, target, pins):
-    result = row["result"]
-    output = row["gcode"].encode()
-    require(
-        result["output"] == {"sha256": gate.sha(output), "bytes": len(output)},
-        "wrong SDK artifact",
-    )
-    selected = result["recipe"]["selection"]
+def check_selection(row, target, pins):
+    selected = row["result"]["recipe"]["selection"]
     require(selected["distribution"]["commit"] == provenance.UPSTREAM, "wrong revision")
     require(selected["build"]["artifactSha256"] == pins["wasm"], "wrong worker")
     require(selected["build"]["adapterSha256"] == pins["worker"], "wrong adapter")
@@ -71,6 +67,15 @@ def check_job(row, target, pins):
         config["filament_settings_id"] == [f["id"] for f in profiles["filaments"]],
         "wrong materials",
     )
+
+
+def check_job(row, target, pins):
+    output = row["gcode"].encode()
+    require(
+        row["result"]["output"] == {"sha256": gate.sha(output), "bytes": len(output)},
+        "wrong SDK artifact",
+    )
+    check_selection(row, target, pins)
     return report.u1.digest(report.normalized(row["gcode"]))
 
 
@@ -108,7 +113,7 @@ def summarize(capture, catalog):
 
 
 def observed(case, row):
-    require(row["placed"] == case.subject.fixture_sha256, "wrong placed mesh")
+    require(row["placed"] == [case.subject.fixture_sha256], "wrong placed mesh")
     warnings = tuple(e["code"] for e in row["events"] if e["op"] == "warning")
     return gate.Capture(
         case.subject,
@@ -147,11 +152,21 @@ def references(root, name, cases):
     }
 
 
-def matrix(root, capture):
-    manifest = provenance.recipe()
-    recipe = {
+def build_inputs(manifest):
+    tower = provenance.CLI / "tower"
+    return {
         "upstream": manifest,
         "artifacts": provenance.pins(HERE / "artifacts.sha256"),
+        "tower": provenance.files(
+            tower / "fillet.patch", tower / "direction.patch", tower / "arm_trig.hpp"
+        ),
+        "memory": provenance.files(
+            Path("qualification/resources/export/segments.patch"),
+            Path("qualification/resources/export/capture.patch"),
+            Path("qualification/resources/probe/postprocess.patch"),
+            Path("qualification/resources/probe/worker.mjs"),
+            Path("families/slic3r/bounded_output.hpp"),
+        ),
         "binding": provenance.files(
             *(
                 HERE / name
@@ -161,6 +176,10 @@ def matrix(root, capture):
                     "Dockerfile.append",
                     "plate.cmake",
                     "session.patch",
+                    "reserve.patch",
+                    "reference.patch",
+                    "reference.Dockerfile",
+                    "build.sh",
                     "binding.hpp",
                     "module.cpp",
                     "port.ts",
@@ -170,6 +189,11 @@ def matrix(root, capture):
             )
         ),
     }
+
+
+def matrix(root, capture, resources):
+    manifest = provenance.recipe()
+    recipe = build_inputs(manifest)
     worker = gate.Build(
         provenance.DRIVER + " / arm64 / orca-plate-serial",
         capture["pins"]["wasm"],
@@ -195,8 +219,18 @@ def matrix(root, capture):
                 f"{key}: unexpected comparison",
             )
             comparisons[key] = row
+    # The extended test has a larger deadline and heap; it is evidence of
+    # a failed qualification, not permission to substitute those limits.
+    measured = None
+    if resources["native"] is not None:
+        measured = gate.Resources(
+            worker,
+            frozenset(c.subject for c in required.values()),
+            provenance.identity(resources),
+            passed=False,
+        )
     return {
-        **gate.assess(required, comparisons, resources=None),
+        **gate.assess(required, comparisons, resources=measured),
         "inputs": recipe,
         "comparisons": comparisons,
     }
@@ -225,6 +259,12 @@ def acquire(app):
 def main(path, app=None):
     capture = json.loads(Path(path).read_bytes())
     catalog = verify_build(capture)
+    jobs = summarize(capture, catalog)
+    for group in (capture["expanded"], capture["large"]):
+        if group is not None:
+            for key in ("first", "repeat"):
+                check_selection(group[key], catalog["targets"][0], capture["pins"])
+    resources = capacity.evaluate(capture, jobs, OUT / "reference")
     result = {
         "status": "blocked",
         "browser": capture["chromium"],
@@ -233,11 +273,14 @@ def main(path, app=None):
         "refusals": capture["refusals"],
         "noGo": [
             "U1 processor warning 1000C001 is not in the release receipt",
-            "no independent pair, fine or A250 reference here",
-            "admission and recovery controls do not constitute a resource suite",
+            "no release parity claim for the pair, knurls, fine or A250",
+            "the extended run requires a diagnostic memory budget and deadline",
         ],
-        "jobs": summarize(capture, catalog),
-        "u1": matrix(acquire(app), capture) if app else "native comparison not run",
+        "jobs": jobs,
+        "capacity": resources,
+        "u1": matrix(acquire(app), capture, resources)
+        if app
+        else "native comparison not run",
     }
     print(json.dumps(result, allow_nan=False))
 

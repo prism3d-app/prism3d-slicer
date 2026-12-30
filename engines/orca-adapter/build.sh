@@ -15,9 +15,19 @@ trap 'rm -rf "$stage"' EXIT
 cat engines/orca/Dockerfile "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
     "$hatch/Dockerfile.append" "$cli/candidate/Dockerfile.append" "$cli/wipe/Dockerfile.append" \
     "$cli/channel/Dockerfile.append" "$dir/Dockerfile.append" > "$stage/Dockerfile"
-docker buildx build --platform linux/arm64 --target plate-artifacts \
+case "${1-}" in
+    "") target=plate-artifacts; out=target/orca-adapter ;;
+    --reference)
+        target=plate-reference
+        out=target/orca-adapter/reference
+        node qualification/resources/reuse/fixtures.mjs "$stage" --full
+        cat "$dir/reference.Dockerfile" >> "$stage/Dockerfile" ;;
+    *) exit 2 ;;
+esac
+docker buildx build --platform linux/arm64 --target "$target" \
     --build-context probe="$probe" --build-context trial="$trial" --build-context hatch="$hatch" \
     --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" --build-context channel="$cli/channel" \
     --build-context family=families/slic3r --build-context scratch-guard=qualification/resources/probe \
-    --build-context adapter="$dir" --output "type=local,dest=target/orca-adapter" \
+    --build-context memory=qualification/resources/export --build-context tower="$cli/tower" \
+    --build-context meshes="$stage" --build-context adapter="$dir" --output "type=local,dest=$out" \
     -f "$stage/Dockerfile" engines/orca

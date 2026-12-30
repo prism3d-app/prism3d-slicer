@@ -43,6 +43,21 @@ bool clean()
     return !Capture::current && boost::filesystem::is_empty("/tmp/orca-engine");
 }
 
+// A work admission envelope, not a prediction of actual sliced layers.
+// Use transformed Z for every instance, including shared meshes.
+bool within_height_budget(const Plate &job)
+{
+    for (const auto &part : job.parts) {
+        const auto &g = part.geometry;
+        for (size_t i = 0; i < g.floats; i += 3) {
+            const auto z = place(g.xyz + i, g.transform)[2];
+            if (!std::isfinite(z) || z > 700 * job.layer)
+                return false;
+        }
+    }
+    return true;
+}
+
 int complete(Result result)
 {
     if (auto error = std::get_if<BindingError>(&result))
@@ -86,6 +101,8 @@ EMSCRIPTEN_KEEPALIVE int execute(size_t target, double layer, size_t limit)
         Slic3r::set_logging_level(0);
         plate.selection = target;
         plate.layer = layer;
+        if (!within_height_budget(plate))
+            return -2;
         return complete(run<Binding>(plate, limit, host));
     } catch (const std::bad_alloc &) {
         return -2;

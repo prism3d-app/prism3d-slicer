@@ -1,6 +1,7 @@
 import type { SliceEvent } from "@prism3d/slicer";
 import type { Port } from "../../families/slic3r/worker";
 import { boundScratch } from "../../qualification/resources/probe/worker.mjs";
+import { maxInput, maxScratch } from "./selection";
 
 export interface Native {
   HEAPU8: Uint8Array<ArrayBuffer>;
@@ -32,7 +33,7 @@ function stage(engine: Native, job: Job): Failure | undefined {
   const { objects, materials } = job.plate;
   if (materials.some((tool, slot) => slot !== tool)) return "unsupported";
   if (objects.length > 16) return "limit";
-  let remaining = 2048 * 36;
+  let remaining = maxInput;
   for (const object of objects) {
     const part = solid(object);
     if (!part || part.material === null) return "unsupported";
@@ -50,7 +51,8 @@ function stage(engine: Native, job: Job): Failure | undefined {
 
 function result(engine: Native, size: number, limit: number): ReturnType<Port["run"]> {
   if (size === -1) return { failure: "unsupported" };
-  const start = engine._gcode();
+  // Wasm i32 pointers above 2 GiB are negative when returned to JS.
+  const start = engine._gcode() >>> 0;
   if (size <= 0 || size > limit || !start || start + size > engine.HEAPU8.byteLength) {
     return { failure: "native" };
   }
@@ -68,10 +70,9 @@ function events(emit: (event: SliceEvent) => void) {
   };
 }
 
-export function bind(engine: Native, index: number) {
-  // Cumulative MEMFS growth, including closed and deleted files. Enough
-  // for the common suite's repeated pair exports in one disposable worker.
-  const scratch = boundScratch(engine.FS, 8 * 1024 * 1024, engine._no_space());
+export function bind(engine: Native, index: number, scratchLimit: number) {
+  if (scratchLimit > maxScratch) throw Error("Invalid scratch budget");
+  const scratch = boundScratch(engine.FS, scratchLimit, engine._no_space());
   const run: Port["run"] = (job, emit) => {
     const failure = stage(engine, job);
     if (failure) return { failure };
