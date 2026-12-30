@@ -1,4 +1,4 @@
-"""Select the frozen build and check the complete set of Actions job results."""
+"""Select the frozen proof and native comparisons, then require their results."""
 
 import json
 import os
@@ -21,18 +21,31 @@ PROOF_PATHS = (
 )
 
 
-def select(event: str, base: str, head: str) -> str:
-    """Only an unambiguous PR diff can authorize a skip."""
-    if event != "pull_request":
-        return "run"
+SHARED = (
+    "families/slic3r", ".gitattributes", "engines/.gitattributes", ".github/workflows",
+    "tools/ci/orca_gate.py", "tools/ci/native-replay.sh", "tools/ci/native_engines.py",
+)
+ENGINE_INPUTS = {
+    "orca-sdk": (
+        "engines/orca", "engines/orca-adapter", "packages", "qualification",
+        "tools/ci/compare_orca_u1*.py", "tools/ci/compare_orca_u1_trace", "tools/ci/compare_orca_u1_candidate",
+        "tools/ci/compare_orca_u1_crosshatch", "tools/ci/orca_cli",
+        "tools/ci/build-sdk-consumer.sh", "package.json", "bun.lock", "tsconfig.json",
+    ),
+    "prusa-stock": ("engines/prusaslicer",),
+}
+
+
+def changed(base: str, head: str, paths: tuple[str, ...]) -> bool:
+    """Only an unambiguous diff can authorize a skip."""
     if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)):
-        return "run"
+        return True
     try:
         shallow = subprocess.check_output(
             ["git", "rev-parse", "--is-shallow-repository"]
         )
         if shallow != b"false\n":
-            return "run"
+            return True
         # Criss-cross histories can have several equally good merge bases.
         (ancestor,) = subprocess.check_output(
             ["git", "merge-base", "--all", base, head],
@@ -42,18 +55,36 @@ def select(event: str, base: str, head: str) -> str:
         # Let Git match both sides of moves as deletion + addition. No API
         # file limit, filename parsing or dependency on the checkout's HEAD.
         diff = ["git", "diff", "--quiet", "--no-renames", ancestor, head, "--"]
-        result = subprocess.run([*diff, *PROOF_PATHS], check=False)
-        return "skip" if result.returncode == 0 else "run"
+        result = subprocess.run([*diff, *paths], check=False)
+        return result.returncode != 0
     except (OSError, subprocess.CalledProcessError, ValueError):
-        print("Cannot establish a unique PR diff; running the proof.", file=sys.stderr)
-        return "run"
+        print("Cannot establish a unique diff; running the check.", file=sys.stderr)
+        return True
+
+
+def select(event: str, base: str, head: str) -> str:
+    return "run" if event != "pull_request" or changed(base, head, PROOF_PATHS) else "skip"
+
+
+def engines(base: str, head: str) -> list[str]:
+    return [
+        name for name, paths in ENGINE_INPUTS.items()
+        if changed(base, head, (*SHARED, *paths, ":(exclude)**/*.md"))
+    ]
 
 
 def verify(event: str, needs: dict) -> None:
-    """Allow only the two intentional skips, never a missing result."""
-    proof = needs.get("plan", {}).get("outputs", {}).get("proof")
+    """Allow only selected skips, never a missing result."""
+    outputs = needs.get("plan", {}).get("outputs", {})
+    proof = outputs.get("proof")
     if proof != "run" and not (event == "pull_request" and proof == "skip"):
         raise SystemExit("Missing or invalid frozen proof selection")
+    try:
+        selected = json.loads(outputs.get("engines", ""))
+    except (TypeError, ValueError):
+        raise SystemExit("Missing native selection") from None
+    if not isinstance(selected, list) or selected != [key for key in ENGINE_INPUTS if key in selected]:
+        raise SystemExit("Invalid native selection")
     expected = {
         "plan": "success",
         "sdk": "success",
@@ -61,6 +92,7 @@ def verify(event: str, needs: dict) -> None:
         "semgrep": "success",
         "attribution": "skipped" if event == "push" else "success",
         "orca": "skipped" if proof == "skip" else "success",
+        "native": "success" if selected else "skipped",
     }
     results = {job: data.get("result") for job, data in needs.items()}
     if results != expected:
@@ -70,8 +102,9 @@ def verify(event: str, needs: dict) -> None:
 if __name__ == "__main__":
     event = os.environ["GITHUB_EVENT_NAME"]
     if sys.argv[1:] == ["select"]:
-        selection = select(event, os.getenv("BASE_SHA", ""), os.getenv("HEAD_SHA", ""))
-        print(f"proof={selection}")
+        base, head = os.getenv("BASE_SHA", ""), os.getenv("HEAD_SHA", "")
+        print(f"proof={select(event, base, head)}")
+        print(f"engines={json.dumps(engines(base, head))}")
     elif sys.argv[1:] == ["verify"]:
         verify(event, json.loads(os.environ["NEEDS"]))
     else:

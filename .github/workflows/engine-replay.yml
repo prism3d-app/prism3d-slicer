@@ -9,6 +9,8 @@ on:
         type: choice
         required: true
         options:
+          - orca-sdk-native
+          - prusa-stock-native
           - orca-sdk
           - orca-capacity
           - orca-compact-build
@@ -62,7 +64,14 @@ permissions:
   contents: read
 
 jobs:
+  native:
+    if: inputs.experiment == 'orca-sdk-native' || inputs.experiment == 'prusa-stock-native'
+    uses: ./.github/workflows/native-engines.yml
+    with:
+      engine: ${{ inputs.experiment == 'orca-sdk-native' && 'orca-sdk' || 'prusa-stock' }}
+
   replay:
+    if: inputs.experiment != 'orca-sdk-native' && inputs.experiment != 'prusa-stock-native'
     runs-on: ${{ inputs.experiment == 'bambu-release' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 240
     steps:

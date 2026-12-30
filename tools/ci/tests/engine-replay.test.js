@@ -56,7 +56,7 @@ const commands = {
 };
 
 // Exercise the real selector without Docker, vendor downloads or an app checkout.
-function replay(args, report, exit = 0) {
+function replay(args, report, exit = 0, script = "replay-engine.sh") {
   const cwd = mkdtempSync(join(tmpdir(), "replay-"));
   try {
     writeFileSync(join(cwd, "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -65,7 +65,7 @@ echo "$*" >&2
 echo "$REPORT"
 exit "$RESULT"
 `, { mode: 0o755 });
-    return Bun.spawnSync(["/bin/sh", resolve("tools/ci/replay-engine.sh"), ...args], {
+    return Bun.spawnSync(["/bin/sh", resolve("tools/ci", script), ...args], {
       cwd,
       env: { PATH: `${cwd}:${process.env.PATH}`, TMPDIR: cwd, REPORT: JSON.stringify(report), RESULT: String(exit) },
     });
@@ -102,7 +102,9 @@ const sectionReport = { ...full, variant: "sections", capacity: { ...full.capaci
 test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
-  expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(Object.keys(commands).sort());
+  expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(
+    [...Object.keys(commands), "orca-sdk-native", "prusa-stock-native"].sort(),
+  );
   for (const [name, command] of Object.entries(commands)) {
     const report = name.endsWith("-capacity") ? full : short;
     const variant = { "orca-compact-capacity": "compact", "orca-extent-capacity": "extent" }[name];
@@ -126,6 +128,50 @@ test("each manual option dispatches exactly its fixed experiment", () => {
       });
       expect(result.stdout.toString()).not.toContain("raw capture");
     }
+  }
+});
+
+test("native replay schedules both architectures without translation, an app checkout or a worker fallback", async () => {
+  const paired = Bun.YAML.parse(await Bun.file(".github/workflows/native-engines.yml").text());
+  const ci = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text());
+  expect(ci.jobs.native.uses).toBe("./.github/workflows/native-engines.yml");
+  expect(ci.jobs.native.if).toBe("needs.plan.outputs.engines != '[]'");
+  expect(ci.jobs.native.strategy.matrix.engine).toBe("${{ fromJSON(needs.plan.outputs.engines) }}");
+  expect(ci.jobs.native.with.engine).toBe("${{ matrix.engine }}");
+  expect(ci.jobs.verify.needs).toContain("native");
+  expect(workflow.jobs.native.uses).toBe("./.github/workflows/native-engines.yml");
+  expect(workflow.jobs.native.if).toBe("inputs.experiment == 'orca-sdk-native' || inputs.experiment == 'prusa-stock-native'");
+  expect(workflow.jobs.replay.if).toBe("inputs.experiment != 'orca-sdk-native' && inputs.experiment != 'prusa-stock-native'");
+  const { build, compare } = paired.jobs;
+  expect(paired.permissions).toEqual({ contents: "read" });
+  expect(build.strategy.matrix.arch).toEqual(["amd64", "arm64"]);
+  expect(build.strategy.matrix.replica).toContain(`'workflow_dispatch' && '["first","repeat"]'`);
+  expect(build["runs-on"]).toContain("'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04'");
+  expect(build.strategy["fail-fast"]).toBe(false);
+  expect(compare.needs).toBe("build");
+  expect(compare.if).toBe("always()");
+  expect(compare.steps.at(-1).env.BUILDS).toBe("${{ needs.build.result }}");
+  expect(compare.steps.at(-1).env.RECEIPTS).toBe("${{ toJSON(needs.build.outputs) }}");
+  for (const step of build.steps) {
+    expect(step.uses ?? "").not.toContain("qemu");
+    expect(step.with?.repository).toBeUndefined();
+  }
+  for (const arch of ["amd64", "arm64"]) {
+    for (const replica of ["first", "repeat"]) {
+      const key = `${arch}_${replica}`;
+      expect(build.outputs[key]).toBe("${{ steps.measure.outputs." + key + " }}");
+    }
+    for (const [engine, command] of [
+      ["orca-sdk", "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "")],
+      ["prusa-stock", `engines/prusaslicer/verify.sh --${arch}-stock-build`],
+    ]) {
+      const result = replay([engine, arch], {}, 23, "native-replay.sh");
+      expect(result.stderr.toString().trim()).toBe(command);
+      expect(result.exitCode).toBe(23);
+    }
+  }
+  for (const args of [["orca-sdk", "other"], ["prusa-stock", "amd64", "path"], ["bambu-release", "arm64"]]) {
+    expect(replay(args, {}, 0, "native-replay.sh").exitCode).toBe(2);
   }
 });
 

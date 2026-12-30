@@ -50,10 +50,11 @@ jobs:
 
   # See docs/ci.md for the selection policy, prerequisites and measurements.
   plan:
-    name: Select frozen proof
+    name: Select frozen proof and native engines
     runs-on: ubuntu-latest
     outputs:
       proof: ${{ steps.select.outputs.proof }}
+      engines: ${{ steps.select.outputs.engines }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,8 +62,8 @@ jobs:
           persist-credentials: false
       - id: select
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -B tools/ci/orca_gate.py select >> "$GITHUB_OUTPUT"
 
   sdk:
@@ -111,10 +112,21 @@ jobs:
       - name: Verify the pinned Node and browser builds and slice the offline fixture
         run: sh tools/ci/verify-orca.sh
 
+  native:
+    needs: plan
+    if: needs.plan.outputs.engines != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJSON(needs.plan.outputs.engines) }}
+    uses: ./.github/workflows/native-engines.yml
+    with:
+      engine: ${{ matrix.engine }}
+
   verify:
     name: CI passed
     if: always()
-    needs: [attribution, semgrep, plan, sdk, adapter, orca]
+    needs: [attribution, semgrep, plan, sdk, adapter, orca, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

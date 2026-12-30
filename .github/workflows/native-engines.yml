@@ -1,0 +1,71 @@
+name: Native engine comparison
+
+on:
+  workflow_call:
+    inputs:
+      engine:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.engine }} (${{ matrix.arch }}, ${{ matrix.replica }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        replica: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["first","repeat"]' || '["first"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 240
+    outputs:
+      # Each runner sets just its own output. No workflow artifacts or build caches.
+      amd64_first: ${{ steps.measure.outputs.amd64_first }}
+      amd64_repeat: ${{ steps.measure.outputs.amd64_repeat }}
+      arm64_first: ${{ steps.measure.outputs.arm64_first }}
+      arm64_repeat: ${{ steps.measure.outputs.arm64_repeat }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check native runner and daemon
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sh tools/ci/native-platform.sh "$ARCH"
+          test "$(docker info --format '{{.CgroupVersion}}')" = 2
+          docker buildx version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - id: measure
+        env:
+          ENGINE: ${{ inputs.engine }}
+          ARCH: ${{ matrix.arch }}
+          REPLICA: ${{ matrix.replica }}
+        run: |
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          sh tools/ci/native-replay.sh "$ENGINE" "$ARCH" > "$report"
+          python3 -B -m tools.ci.native_engines record "$ENGINE" "$ARCH" "$REPLICA" < "$report"
+
+  compare:
+    name: Compare ${{ inputs.engine }} across native hosts
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          BUILDS: ${{ needs.build.result }}
+          RECEIPTS: ${{ toJSON(needs.build.outputs) }}
+        run: |
+          test "$BUILDS" = success
+          python3 -B -m tools.ci.native_engines compare
