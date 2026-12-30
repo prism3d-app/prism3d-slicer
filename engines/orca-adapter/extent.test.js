@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { bind } from "./extent";
+import { bind as sections } from "./sections";
 
 const MiB = 1024 ** 2;
 const file = name => ({ name, usedBytes: 0, contents: new Uint8Array() });
@@ -7,7 +8,7 @@ const job = { plate: { objects: [], materials: [] }, settings: { process: { laye
 
 // Stand in for the pinned MEMFS write paths. Use the actual port and
 // boundScratch, including the cached write and direct (msync) write.
-function fixture(limit, execute) {
+function fixture(limit, execute, binding = bind) {
   const memfs = {
     expandFileStorage(node, end) {
       if (node.contents.length >= end) return;
@@ -41,9 +42,23 @@ function fixture(limit, execute) {
     FS, HEAPU8: Uint8Array.of(0, 7, 8, 9), _gcode: () => 1, _grams: () => 1, _seconds: () => 1, _no_space: () => 51,
     _execute: () => execute(stream.write, memfs, FS),
   };
-  const { run, scratch } = bind(engine, 0, limit);
+  const { run, scratch } = binding(engine, 0, limit);
   return { run: () => run(job, () => {}), scratch };
 }
+
+test("the section diagnostic adds only private counters to extent results", () => {
+  const withCounters = (engine, ...args) => sections({
+    ...engine, _section_calls: () => 18, _section_checks: () => 4, _section_hits: () => 10,
+  }, ...args);
+  for (const size of [3, -2]) {
+    const baseline = fixture(MiB, () => size);
+    const candidate = fixture(MiB, () => size, withCounters);
+    expect(candidate.run()).toEqual(baseline.run());
+    expect(candidate.scratch).toEqual({
+      ...baseline.scratch, sections: { calls: 18, checks: 4, hits: 10 },
+    });
+  }
+});
 
 test("both large passes grow in place, then retire before the SDK snapshots the independent output", () => {
   const passes = [file("plate_1.gcode.tmp"), file("plate_1.gcode.tmp.postprocess")];

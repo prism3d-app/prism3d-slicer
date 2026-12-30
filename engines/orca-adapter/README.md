@@ -142,6 +142,11 @@ phase's sampled high and end readings. Run-to-run variation and a lower
 transfer high alone do not establish a speedup or a lower whole-job
 peak. No change to the **no-go**.
 
+The [exact section experiment](sections/README.md) starts from this
+checked extent worker. `sh engines/orca-adapter/build.sh --sections` is
+build-only. It proposes separate identities for a bounded Arachne cache
+and private counters; it does not select a new worker for any replay.
+
 ## Boundary
 
 1. [Build](build.sh) from the pinned [#19 inputs](../../docs/orca-wasm-smoke.md),

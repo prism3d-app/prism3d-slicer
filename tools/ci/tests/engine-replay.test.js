@@ -11,6 +11,7 @@ const commands = {
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
   "orca-extent-build": "engines/orca-adapter/extent-build.sh",
   "orca-extent-capacity": "engines/orca-adapter/verify.sh --extent --capacity target/app",
+  "orca-sections-build": "engines/orca-adapter/build.sh --sections",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
   "orca-paths": "qualification/resources/run.sh --paths",
@@ -107,6 +108,13 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("section reuse only collects proposed SDK digests", () => {
+  expect(replay(["orca-sections-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["orca-sections-build", "--capacity"], full).exitCode).toBe(2);
+  expect(replay(["orca-sections-capacity"], full).exitCode).toBe(2);
+  expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", "--sections"]).exitCode).toBe(2);
 });
 
 test("extent build and capacity are separate; equal WASM cannot substitute the compact worker", () => {

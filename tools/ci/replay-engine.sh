@@ -8,6 +8,7 @@ case "$1" in
         exec sh engines/orca-adapter/build.sh --compact
         ;;
     orca-extent-build) exec sh engines/orca-adapter/extent-build.sh ;;
+    orca-sections-build) exec sh engines/orca-adapter/build.sh --sections ;;
     orca-sdk|orca-capacity|orca-compact-capacity|orca-extent-capacity|orca-tower)
         docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
         variant=segmented
