@@ -33,6 +33,7 @@ on:
           - prusa-pattern-build
           - prusa-pattern
           - prusa-singleton-build
+          - prusa-singleton
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

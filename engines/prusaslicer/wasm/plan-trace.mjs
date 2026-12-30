@@ -3,7 +3,7 @@ import { isDeepStrictEqual as equal } from "node:util";
 
 // Fifteen Z records in µm. Keep every signed integer XY, path boundary
 // and rounded nL volume. Only the separate translation probe uses undoMm.
-function readPlan(bytes, undoMm = 0) {
+export function readPlan(bytes, undoMm = 0) {
   let offset = 0;
   const word = () => {
     const value = bytes.readInt32LE(offset);

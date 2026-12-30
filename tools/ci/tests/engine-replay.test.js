@@ -29,6 +29,7 @@ const commands = {
   "prusa-pattern-build": "engines/prusaslicer/verify.sh --pattern-build",
   "prusa-pattern": "engines/prusaslicer/verify.sh --pattern",
   "prusa-singleton-build": "engines/prusaslicer/verify.sh --singleton-build",
+  "prusa-singleton": "engines/prusaslicer/verify.sh --singleton",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -256,7 +257,8 @@ echo "$path" > "$8/$path/proposed.sha256"
   });
 });
 
-test.each(["surface", "pattern"])("%s replay runs both locked images and transfers native fixtures", pair => {
+test.each(["surface", "pattern", "singleton"])("%s replay runs both locked images and transfers native fixtures", pair => {
+  const native = pair === "singleton" ? "pattern" : pair;
   prusaLauncher(`
 case "$1" in
     build)
@@ -272,7 +274,7 @@ case "$1" in
         for image do :; done
         echo "$image" >&2
         case "$image" in
-            ${pair}-fixtures) echo fixtures ;;
+            ${native}-fixtures) echo fixtures ;;
             browser-${pair}) test "$(cat)" = fixtures ;;
             *) exit 2 ;;
         esac
@@ -283,16 +285,17 @@ esac
 `, run => {
     const result = run(`--${pair}`);
     expect(result.exitCode).toBe(0);
-    expect(result.stderr.toString()).toBe(`${pair}-fixtures\nbrowser-${pair}\n`);
+    expect(result.stderr.toString()).toBe(`${native}-fixtures\nbrowser-${pair}\n`);
   });
 });
 
-test("Prusa singleton collection has no execution mode or observer fallback", () => {
+test("Prusa singleton replay and digest collection are distinct and propagate failure", () => {
   expect(replay(["prusa-singleton-build"], full, 17).exitCode).toBe(17);
   expect(replay(["prusa-singleton-build", "--pattern"], full).exitCode).toBe(2);
-  expect(replay(["prusa-singleton"], full).exitCode).toBe(2);
+  expect(replay(["prusa-singleton"], full, 19).exitCode).toBe(19);
+  expect(replay(["prusa-singleton", "--singleton-build"], full).exitCode).toBe(2);
   prusaLauncher("exit 17", run => {
-    expect(run("--singleton").exitCode).toBe(2);
+    expect(run("--singleton", "--pattern").exitCode).toBe(2);
     expect(run("--singleton-build", "--compiler").exitCode).toBe(2);
   });
 });
@@ -327,7 +330,7 @@ echo 'proposal' > "$8/proposal/proposed.sha256"
 test("Prusa requires the selected lock and compiler flags, with no fallback on build failure", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
-if [ "$5" = browser-compiler ] || [ "$5" = browser-surface ] || [ "$5" = browser-pattern ]; then
+if [ "$5" = browser-compiler ] || [ "$5" = browser-surface ] || [ "$5" = browser-pattern ] || [ "$5" = browser-singleton ]; then
     test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
     shift 2
 fi
@@ -336,14 +339,14 @@ exit 17
 `, (run, withoutLock) => {
     expect(withoutLock("--surface").stderr.toString()).toContain("Missing reviewed surface.sha256");
     expect(withoutLock("--pattern").stderr.toString()).toContain("Missing reviewed pattern.sha256");
-    for (const mode of ["optimized", "compiler"]) {
+    for (const mode of ["optimized", "compiler", "singleton"]) {
       const missing = withoutLock(`--${mode}`);
       expect(missing.exitCode).toBe(1);
       expect(missing.stderr.toString()).toContain(`Missing reviewed plan-${mode}.sha256`);
     }
     for (const [flag, image] of [
       ["--wasm", "browser"], ["--optimized", "browser-optimized"], ["--compiler", "browser-compiler"],
-      ["--surface", "browser-surface"], ["--pattern", "browser-pattern"],
+      ["--surface", "browser-surface"], ["--pattern", "browser-pattern"], ["--singleton", "browser-singleton"],
     ]) {
       const result = run(flag);
       expect(result.exitCode).toBe(17);
