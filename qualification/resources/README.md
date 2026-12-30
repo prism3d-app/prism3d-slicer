@@ -24,6 +24,9 @@ same native file, including one-byte refusals on the full plate.
 The [move history diagnostic](history/README.md) (`--history`) keeps
 every vertex and checks per-move timing against the segmented layout
 while limiting the smaller worker to 2,047 MiB of linear memory.
+The [Arachne path experiment](paths/README.md) tests borrowing rather
+than copying junctions. `--paths-build` only prints proposed digests;
+`--paths` requires a separate reviewed lock.
 
 ## Run
 
@@ -31,7 +34,7 @@ From the repository root, use Bun 1.4.4 for the fast fixture and evidence
 checks. For the actual replay use native ARM64 Docker with BuildKit and
 cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`.
 Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full`,
-`--export` and `--history`) with no extra swap.
+`--export`, `--history` and `--paths`) with no extra swap.
 The appended diagnostic builds use Buildx with `--resource` support:
 
 ```sh
@@ -53,8 +56,8 @@ are removed.
 Read stdout as JSON lines and check the **exit status**. The two runs
 take at least two minutes together when the failures reproduce. A worker
 error, early return or missing progress is not a timeout. The six-minute
-outer guard per container (18 minutes for `--full`, 48 for `--export`
-and `--history`) is for a hung test, not an engine observation.
+outer guard per container (18 minutes for `--full`, 48 for `--export`,
+`--history` and `--paths`) is for a hung test, not an engine observation.
 
 ## What runs
 

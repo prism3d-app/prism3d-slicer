@@ -92,6 +92,7 @@ timings as native measurements.
 | `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
+| `orca-paths-build` | Build the [Arachne junction-view diagnostic](../qualification/resources/paths/README.md) from the checked compact history worker; print two proposed digests without executing the candidate |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
 | `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
@@ -109,6 +110,11 @@ Compare the four `orca-compact-build` digests from two fresh runner jobs
 at the same revision. Review the inputs and identities before proposing a
 lock in a PR. Neither run modifies the repository. Without a reviewed lock
 `orca-compact-capacity` must fail, not run the segmented worker instead.
+
+For `orca-paths-build` compare both `browser.mjs` and `browser.wasm` digests
+on two fresh runners at the same SHA. Review the inputs and digests before
+proposing a separate `paths.sha256`. This dispatch cannot run `--paths`,
+update a lock or produce any timing or native comparison evidence.
 
 Only the two capacity runs and `orca-tower` fetch the pinned historical Prism3D
 launcher. Keep its commit in sync with `tools/ci/orca_cli/run.sh`. The SDK
