@@ -57,16 +57,20 @@ class Reader:
             if kind == RELATIVE:
                 self.flag()
 
-    def option(self):
-        start = self.offset
+    def option_type(self):
         tag = self.word()
         kind = tag & ~VECTOR
-        if not FLOAT <= kind <= ENUM or tag == VECTOR | POINT3:
+        if not FLOAT <= kind <= ENUM or tag == (VECTOR | POINT3):
             raise ValueError("unknown option type")
         nullable = self.flag()
         if nullable and tag not in NULLABLE:
             raise ValueError("invalid nullable type")
-        for _ in range(self.word() if tag & VECTOR else 1):
+        return kind, nullable, self.word() if tag & VECTOR else 1
+
+    def option(self):
+        start = self.offset
+        kind, nullable, count = self.option_type()
+        for _ in range(count):
             if not self.flag():
                 self.value(kind)
             elif not nullable:
@@ -123,6 +127,14 @@ def read_row(reader, selection, binary):
     return options
 
 
+def compare_formats(reader, selection):
+    plain = read_row(reader, selection, 0)
+    binary = read_row(reader, selection, 1)
+    changed = sorted(k for k in plain.keys() | binary.keys() if plain.get(k) != binary.get(k))
+    print(f"{selection[0]} format differences={len(changed)} keys={','.join(changed[:16])}")
+    return changed == ["binary_gcode"]
+
+
 def compare(first, second):
     if max(len(first), len(second)) > LIMIT:
         raise ValueError("configuration exceeds 1 MiB")
@@ -131,17 +143,11 @@ def compare(first, second):
     reader = Reader(first)
     if reader.text() != b"prusa-config-v1" or reader.word() != 2 * len(STOCK):
         raise ValueError("unexpected configuration header")
-    unexpected = False
-    for selection in STOCK:
-        plain = read_row(reader, selection, 0)
-        binary = read_row(reader, selection, 1)
-        changed = sorted(k for k in plain.keys() | binary.keys() if plain.get(k) != binary.get(k))
-        print(f"{selection[0]} format differences={len(changed)} keys={','.join(changed[:16])}")
-        if changed != ["binary_gcode"]:
-            unexpected = True
+    # Evaluate every pair before rejecting unexpected format changes.
+    results = [compare_formats(reader, selection) for selection in STOCK]
     if reader.offset != len(first):
         raise ValueError("trailing configuration data")
-    if unexpected:
+    if not all(results):
         raise ValueError("unreviewed format differences")
     print("Six stock configurations identical across runs")
 
