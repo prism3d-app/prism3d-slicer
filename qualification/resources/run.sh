@@ -46,7 +46,8 @@ build_probe() {
     if [ "$pins" = history ] && [ "$stage" != long-oracle ]; then
         set -- "$@" --build-context records=qualification/resources/history
     fi
-    docker buildx build --quiet --platform linux/arm64 --target "$stage" \
+    # Preserve failing RUN output (including builder errors) off the JSONL stream.
+    docker buildx build --progress=plain --platform linux/arm64 --target "$stage" \
         --resource memory=4g --resource cpu-quota=200000 \
         --build-context probe=qualification/resources/probe --build-context family=families/slic3r \
         --build-context phases=qualification/resources/phases "$@" \
