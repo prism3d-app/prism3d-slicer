@@ -621,9 +621,46 @@ Read `fill outputs` for the eleven controls and five expected refusals:
   against the first strict minimum without recomputing geometry.
   No trial or orientation difference alone establishes causality.
 
+The [locked pattern replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52807555894/job/163460677719)
+verified the plan and surface suffixes and closed 107 workers. All
+21 ensuring calls matched. In all 13 monotonic calls the initial queue
+had one eligible region. The native index draw advanced the generator;
+the browser draw did not. The two planners tried opposite directions
+first. Eight calls had unequal directional costs and converged on the
+same links and paths. In five zero-cost ties, [the search stopped
+immediately](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2564-L2575)
+with opposite starts. Those were exactly the five changed first points:
+roof 1, hollow 3 and 14, islands 14 (call 0), and islands 15 (call 1).
+
+### Singleton index candidate (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --singleton-build
+```
+
+Test one intervention in a separate, **uninstrumented** WASM planner.
+The [build](wasm/Dockerfile) verifies the compiler planner, checks
+`FillRectilinear.cpp` before and after the edit and recompiles just that
+unit. The pinned [first index](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/FillRectilinear.cpp#L2432-L2441)
+is an `int` sampled by `std::uniform_int_distribution<>` before the
+orientation draw. When the queue size is one, the [candidate](wasm/singleton.hpp)
+consumes exactly one `std::mt19937_64` word and returns index zero.
+For larger queues keep the original distribution and bounds. Do not
+change the seed, orientation expression, cost comparisons, geometry or
+fixtures. The [mixed-queue test](wasm/singleton_test.cpp) compares the
+complete generator state after each index and the next orientation word.
+It does not assume that larger queues sample identically across libraries.
+
+Use the same fixed memory and link flags. Check zero imports, unchanged
+export names and kinds and distinct bytes without instantiation. Compare
+the proposed `plan-singleton.wasm` digest on two fresh ARM64 runners at
+the same commit before considering a lock. No execution or parity claim.
+A later replay must retain all five baseline refusals and observer checks,
+then compare the new complete plans against native under the same deadlines.
+
 ### Next blockers
 
-The observed plan differences remain unexplained. The comparator shares
+The singleton intervention has not established plan parity. The comparator shares
 upstream code and is not independent qualification. Still need bounded
 profile resolution, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings

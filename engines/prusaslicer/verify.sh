@@ -18,6 +18,7 @@ case "$#:${1-}" in
     1:--compiler-build) target=compiler-digest ;;
     1:--surface-build) target=surface-digest ;;
     1:--pattern-build) target=pattern-digest ;;
+    1:--singleton-build) target=singleton-digest ;;
     1:--surface|1:--pattern)
         variant=${1#--}
         target="$variant-fixtures"
@@ -40,7 +41,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -64,7 +65,8 @@ if [ "$target" != native ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build)
+            set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
     if [ "$target" = surface-digest ] || [ "$target" = pattern-digest ]; then
@@ -78,7 +80,7 @@ if [ "$target" != native ]; then
         cat "$tmp/native/proposed.sha256" "$tmp/wasm-proposal/proposed.sha256"
         exit 0
     fi
-    if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ]; then
+    if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ] || [ "$target" = singleton-digest ]; then
         docker build --platform linux/arm64 --target "$target" "$@" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
         cat "$tmp/proposal/proposed.sha256"
