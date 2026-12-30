@@ -2,14 +2,40 @@
 
 import json
 import unittest
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
 from engines.orca.native.verify import MESHES
 from qualification.snapmaker import capture, factory, pipeline, prepare
 
+diagnostics = import_module("engines.snapmaker-orca.factory.diagnostics")
+
 
 class PrintControls(unittest.TestCase):
+    def test_scheduler_notice_cannot_replace_or_hide_processor_diagnostics(self):
+        result = 'original processor warnings: [{"code":"1000C001"}]\n'
+        expected = "control\n" + result
+        notice = diagnostics.TBB_LIMIT
+        observed = "control\n" + notice + result
+        diagnostics.compare(expected, observed, 4)
+        diagnostics.compare(expected, expected, 4)
+        diagnostics.compare(expected, expected, 8)
+        for cpus, changed in (
+            (8, observed),
+            (4, observed.replace("5 workers", "6 workers")),
+            (4, observed.replace("1000C001", "other")),
+            (4, observed.replace(result, "")),
+            (4, observed.replace(notice, notice * 2)),
+            (4, notice + expected),
+            (4, observed + "unknown\n"),
+        ):
+            with (
+                self.subTest(cpus=cpus, changed=changed),
+                self.assertRaises(ValueError),
+            ):
+                diagnostics.compare(expected, changed, cpus)
+
     def test_translation_uses_the_second_fixture_and_system_presets(self):
         self.assertEqual(capture.digest(prepare.box(30)), MESHES["moved"])
         args = capture.command(Path("/tmp/moved"), "moved")

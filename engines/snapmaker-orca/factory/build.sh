@@ -30,7 +30,7 @@ probe() {
     timeout -k 2 30 "$1" > actual 2>&1 || { cat actual >&2; exit 1; }
     sed -E 's/^\[[0-9:. -]+\] \[0x[0-9a-f]+\] //' actual > normalized
     cat normalized >&2
-    diff -u expected normalized >&2
+    python3 -IB /probe/diagnostics.py expected normalized
 }
 
 ulimit -f 16384
