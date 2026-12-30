@@ -47,7 +47,7 @@ Only generated geometry enters the browser and native tests. Keep the
 JSON and the launcher's `target/orca-cli.*` local. No live hardware,
 printer credentials, uploaded assets or third-party engine services.
 
-## Opt-in compact history candidate (unmeasured)
+## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the
 [segmented lock](artifacts.sha256) and default commands unchanged. The
@@ -61,9 +61,12 @@ do not establish a memory bound or a speedup for this SDK worker.
    `catalog.json`, `plate.mjs`, `plate.wasm` and `test.worker.js` to
    stdout. It does not execute the worker, install a lock or upload
    anything. Compare independent builds at the same source revision.
-2. **Blocked pending reviewed build digests.** Only after review, supply
-   the four records in `engines/orca-adapter/compact.sha256`. Never pipe
-   a build straight into a lock. A missing or incomplete lock, the old
+2. The [compact lock](compact.sha256) records four matching digests from
+   [build one](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52672862174/job/163008080059)
+   and [build two](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52672862174/job/163052777248)
+   on separate ARM64 runners at `ccc7678fc79f4e36d76982ded2e74d139c7c4f13`.
+   The catalog matches #97; the glue, WASM and bundled worker differ.
+   Never pipe a build straight into a lock. A missing or incomplete lock, the old
    WASM identity or a different catalog stops verification before build.
    The replay rebuilds and checks all four files before running Chromium,
    then rechecks them and the captured worker, catalog and WASM identities.
