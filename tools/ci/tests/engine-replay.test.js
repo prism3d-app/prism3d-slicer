@@ -36,6 +36,7 @@ const commands = {
   "snapmaker-draw-build": "engines/snapmaker-orca/run.sh --draw-build",
   "snapmaker-draw": "engines/snapmaker-orca/run.sh --draw",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
+  "elegoo-print-build": "engines/elegoo-slicer/print/run.sh",
 };
 
 // Exercise the real selector without Docker, vendor downloads or an app checkout.
@@ -112,6 +113,15 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
   for (const args of [["--extent"], ["--extent", "--capacity"], ["--extent", "--compact", "--capacity", "APP"]]) {
     expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", ...args]).exitCode).toBe(2);
   }
+});
+
+test("ELEGOO partial link is separate from release translation and cannot request execution", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).toContain("inputs.experiment == 'elegoo'");
+  expect(qemu.if).not.toContain("elegoo-print-build");
+  expect(replay(["elegoo-print-build"], short, 17).exitCode).toBe(17);
+  expect(replay(["elegoo-print-build", "--paths"], short).exitCode).toBe(2);
+  expect(Bun.spawnSync(["sh", "engines/elegoo-slicer/print/run.sh", "--run"]).exitCode).toBe(2);
 });
 
 test("Bambu core stays independent of release translation and propagates failures", () => {

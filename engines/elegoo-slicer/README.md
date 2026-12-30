@@ -18,6 +18,10 @@ model and tower extrusions. A narrow rib tests gap
 extrusion and a different first tool. These are not complete exports. Do not use
 these results as an approved reference, package, print file or fallback.
 
+The independent [Carbon partial link](print/README.md) builds the real
+`Print` lifecycle entry points from source, without the AppImage. It
+does not link a runnable slicer or execute the candidate.
+
 | Exact target | What reproduced on both beds | Decision and remaining evidence |
 | --- | --- | --- |
 | [Centauri Carbon](ECC.json), ECC04, one black PLA | Five layers; T0 only; 402 G1, one G2, five G3; 10 wipes; no CLI warnings. 1m 50s, 222.95 mm / 0.67 g. | **No-go.** Seven source vs CLI settings differences. No safety conclusion about off-bed cleaning or end moves. No multicolour claim. |
