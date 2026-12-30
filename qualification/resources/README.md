@@ -35,7 +35,11 @@ checks. For the actual replay use native ARM64 Docker with BuildKit and
 cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`.
 Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full`,
 `--export`, `--history` and `--paths`) with no extra swap.
-The appended diagnostic builds use Buildx with `--resource` support:
+The appended diagnostic builds use Buildx with `--resource` support.
+Their temporary recipe compiles `libslic3r` with two simultaneous jobs
+instead of eight to fit the 4 GiB build step. Require the exact original
+command once, then check the same stock worker hashes before applying
+any diagnostic patches. The standalone frozen build is unchanged.
 
 ```sh
 bun test qualification/resources

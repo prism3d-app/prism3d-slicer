@@ -31,7 +31,8 @@ class ArachnePaths(unittest.TestCase):
             lock = resources / "paths/paths.sha256"
             lock.unlink(missing_ok=True)
             (root / "engines/orca").mkdir(parents=True)
-            (root / "engines/orca/Dockerfile").touch()
+            recipe = Path("engines/orca/Dockerfile")
+            shutil.copyfile(ROOT / recipe, root / recipe)
             for name in ("curl", "node"):
                 (root / name).write_text("#!/bin/sh\nexit 19\n")
                 (root / name).chmod(0o755)
@@ -45,7 +46,10 @@ case "$*" in
     *) exit 17 ;;
 esac
 for arg in "$@"; do
-    case "$arg" in type=local,dest=*) dest=${arg#type=local,dest=} ;; esac
+    case "$arg" in
+        type=local,dest=*) dest=${arg#type=local,dest=} ;;
+        */Dockerfile) cp "$arg" assembled ;;
+    esac
 done
 mkdir "$dest"
 printf glue > "$dest/browser.mjs"
@@ -70,3 +74,16 @@ printf wasm > "$dest/browser.wasm"
             )
             self.assertEqual(len((root / "calls").read_text().splitlines()), 2)
             self.assertFalse(lock.exists())
+            stock = (ROOT / recipe).read_bytes()
+            self.assertEqual((root / recipe).read_bytes(), stock)
+            core = b"cmake --build build --target libslic3r -j8"
+            expected = stock.replace(core, core[:-1] + b"2")
+            self.assertNotEqual(stock, expected)
+            self.assertTrue((root / "assembled").read_bytes().startswith(expected))
+            for changed in (stock + stock, expected):
+                (root / recipe).write_bytes(changed)
+                failed = subprocess.run(
+                    [*run, "--paths-build"], cwd=root, env=env, capture_output=True
+                )
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertEqual(failed.stdout, b"")
