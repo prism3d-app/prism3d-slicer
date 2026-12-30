@@ -79,6 +79,57 @@ and vector order without a tolerance. Of 663 source and 666 CLI keys:
   in the CLI export. [Plate setup][mapping] expands the latter to `1,1`
   in G-code. No inferred mapping to physical spools.
 
+## Export versus plate
+
+**An exported `filament_map` does not prove that the printer has those
+nozzles or that the slice used the requested mapping.** Both Centauri
+fixtures have one nozzle. On each bed, changing only `--filament-map`
+to `2` on Carbon or `1,2` on Carbon 2 puts that impossible request in
+the [pre-plate JSON][export]. There is no additional CLI or plate
+warning. The complete timestamp-normalized G-code is **identical** to
+the pinned factory-fed baseline, including `filament_map = 1` or `1,1`.
+The two PLA assignments and five changes on Carbon 2 survive. The
+[release source][mapping] extends short maps and then forces **every**
+loaded filament to nozzle 1 before `Print::apply` on a one-nozzle
+machine. This is a negative control, not a valid input to accept or
+repair silently. Reject impossible routing before relying on a slice.
+
+Two further [release controls](resolution.py) per printer and bed
+separate the project and preset effects. Start again from the verified
+system presets, not from the impossible map:
+
+| CLI input on original boxes | Differences from source `full_config(false)` | G-code change vs preceding row |
+| --- | --- | --- |
+| Original factory-fed baseline | 7 Carbon / 8 Carbon 2 | Original pins required |
+| Supply source map and both project colour defaults | 5 on each | Two added configuration lines |
+| Same, omit only three verified-empty preset conditions | 2 on each | Three deleted configuration lines |
+
+1. The source [initializes project options][project] and [resizes the
+   map][resize] to the selected filament count. The CLI gets individual
+   presets instead. Pass `--filament-colour-type 1` and
+   `--filament-multi-colour '""'` (the [singleton defaults][defaults],
+   not a second palette) with the explicit source map. Only these two
+   settings are added to G-code; the map was already correct there.
+2. In separate copies of the process and filament presets, omit
+   `compatible_printers_condition=""` from each, plus
+   `compatible_prints_condition=""` from the filament. Missing or
+   nonempty values fail this control. Keep the actual compatibility
+   lists and source compatibility checks. The [process scalar][scalar]
+   and both [filament expression groups][groups] disappear from JSON
+   and G-code. This tests presence versus empty values, not bypassing
+   a compatibility rule.
+3. Only `inherits_group` and `different_settings_to_system` remain:
+   [the CLI allocates][slots] one slot each for process, each filament
+   and printer even when all are empty. They serialize as `;;` or `;;;`
+   in G-code. [Source assembly][omit] omits all-empty groups. Neither
+   control removes these vectors or tests nonempty inheritance.
+
+`--factory`, `--walls` and `--paths` require the exact predicted JSON
+bytes and full normalized G-code in all twelve additional slices,
+including unchanged commands, estimates and baseline diagnostics.
+These comparisons do not redefine the original preset pins, establish
+multi-nozzle behavior or qualify a mapping to a device.
+
 ## Purge and positioning
 
 The [CLI calculation][calc] checks [per-printer rules][rules] before
@@ -190,6 +241,13 @@ redistribution clearance, browser comparison, publication or enablement.
 [legacy]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintConfig.cpp#L8270-L8271
 [spacing]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintConfig.cpp#L8526-L8551
 [slots]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L2812-L2816
+[export]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L5570-L5575
+[project]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PresetBundle.cpp#L397
+[resize]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PresetBundle.cpp#L3909-L3931
+[defaults]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PrintConfig.cpp#L2481-L2501
+[scalar]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L2790-L2809
+[groups]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L3254-L3269
+[omit]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/PresetBundle.cpp#L4167-L4185
 [mapping]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L6025-L6040
 [calc]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/ElegooSlicer.cpp#L3463-L3496
 [rules]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/resources/profiles/Elegoo/flush/flush_volumes.json

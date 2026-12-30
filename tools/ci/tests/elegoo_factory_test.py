@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 check = import_module("engines.elegoo-slicer.factory.check")
+resolution = import_module("engines.elegoo-slicer.factory.resolution")
 fixtures = import_module("engines.elegoo-slicer.fixtures")
 with patch.dict(sys.modules, fixtures=fixtures):
     capture = import_module("engines.elegoo-slicer.capture")
@@ -38,6 +39,86 @@ def settings(count):
         "inherits_group": [""] * (count + 2),
     }
     return source, release
+
+
+class PlateResolution(unittest.TestCase):
+    def test_missing_or_nonempty_condition_is_not_a_default(self):
+        for field in ("compatible_printers_condition", "compatible_prints_condition"):
+            preset = {
+                "compatible_printers_condition": "",
+                "compatible_prints_condition": "",
+            }
+            for value in ("printer_model == X", " ", None, [], False):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(ValueError),
+                ):
+                    resolution.omit_empty_conditions(
+                        "filament", {**preset, field: value}
+                    )
+            del preset[field]
+            with self.assertRaises(ValueError):
+                resolution.omit_empty_conditions("filament", preset)
+
+    def test_only_two_cli_slot_vectors_remain_in_the_last_project_export(self):
+        for count, requested in ((1, ["2"]), (2, ["1", "2"])):
+            source, release = settings(count)
+            project = resolution.expected_export("project", source, release)
+            self.assertEqual(
+                capture.changed(source, project), release.keys() - source.keys()
+            )
+            control = resolution.expected_export("omit-empty", source, release)
+            self.assertEqual(
+                control,
+                {
+                    **source,
+                    "inherits_group": [""] * (count + 2),
+                    "different_settings_to_system": [""] * (count + 2),
+                },
+            )
+            self.assertEqual(
+                resolution.expected_export("nozzle-2", source, release),
+                {**release, "filament_map": requested},
+            )
+
+    def test_nozzle_two_is_exported_but_must_not_reach_the_plate(self):
+        source, _ = settings(2)
+        prefix = b"T1\nM6211 T0\n; CONFIG_BLOCK_START\n"
+        conditions = (
+            b"; compatible_machine_expression_group = ;;;\n"
+            b"; compatible_printers_condition = \n"
+            b"; compatible_process_expression_group = ;\n"
+        )
+        slots = b"; different_settings_to_system = ;;;\n"
+        cooling = b"; filament_cooling_before_tower = 10,10\n; filament_map = 1,1\n"
+        end = b"; filament_multitool_ramming = 0,0\n; inherits_group = ;;;\n; CONFIG_BLOCK_END\n"
+        baseline = prefix + conditions + slots + cooling + end
+        project = (
+            slots
+            + b"; filament_colour_type = 1\n"
+            + cooling
+            + b'; filament_multi_colour = ""\n'
+            + end
+        )
+        self.assertEqual(
+            resolution.expected_gcode("nozzle-2", baseline, source), baseline
+        )
+        self.assertEqual(
+            resolution.expected_gcode("project", baseline, source),
+            prefix + conditions + project,
+        )
+        self.assertEqual(
+            resolution.expected_gcode("omit-empty", baseline, source), prefix + project
+        )
+        for bad in (b"1", b"1,2", b"2,1", b"1,1\n; filament_map = 1,1"):
+            with self.assertRaises(ValueError):
+                resolution.expected_gcode(
+                    "nozzle-2", baseline.replace(b"1,1\n", bad + b"\n"), source
+                )
+        with self.assertRaises(ValueError):
+            resolution.expected_gcode(
+                "omit-empty", baseline.replace(b";;;", b";;"), source
+            )
 
 
 class FactoryComparison(unittest.TestCase):
@@ -81,14 +162,23 @@ class FactoryComparison(unittest.TestCase):
         bundle = {"ECC_textured": raw}
         pins = {"textured": {"source": fixtures.digest(raw.encode())}}
         for kind in ("filament", "machine", "process"):
-            bundle[f"ECC_{kind}"] = "{}"
-            preset = {"type": kind}
+            preset = {}
+            if kind != "machine":
+                preset["compatible_printers_condition"] = ""
+            if kind == "filament":
+                preset["compatible_prints_condition"] = ""
+            bundle[f"ECC_{kind}"] = json.dumps(preset)
+            preset["type"] = kind
             if kind == "filament":
                 preset["filament_id"] = "inherited"
             pins[kind] = fixtures.digest(json.dumps(preset, sort_keys=True).encode())
         check.prepare("ECC", bundle, pins, root / "ok")
         data = json.loads((root / "ok/filament.json").read_bytes())
         self.assertEqual(data["filament_id"], "inherited")
+        self.assertEqual(
+            json.loads((root / "ok/filament-omit-empty.json").read_bytes()),
+            {"type": "filament", "filament_id": "inherited"},
+        )
         for key in ("ECC_textured", "ECC_machine", "ECC_process", "ECC_filament"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check.prepare("ECC", {**bundle, key: '{"x":"y"}'}, pins, root / key)
@@ -170,6 +260,37 @@ class FactoryComparison(unittest.TestCase):
         self.assertEqual(args[-2:], ["/in/ECC2/black.stl", "/in/ECC2/white.stl"])
         self.assertIn("Cool Plate", args)
         self.assertIn("--slice", args)
+
+    def test_nozzle_request_never_changes_object_or_filament_assignments(self):
+        out = Path("/tmp/out")
+        for target, valid, impossible in (("ECC", "1", "2"), ("ECC2", "1,1", "1,2")):
+            factory = capture.command(target, "cool", "factory", out)
+            i = factory.index("--filament-colour")
+            requested = factory.copy()
+            requested[i:i] = ["--filament-map", impossible]
+            self.assertEqual(
+                capture.command(target, "cool", "nozzle-2", out), requested
+            )
+            project = factory.copy()
+            project[i:i] = [
+                "--filament-map",
+                valid,
+                "--filament-colour-type",
+                "1",
+                "--filament-multi-colour",
+                '""',
+            ]
+            self.assertEqual(capture.command(target, "cool", "project", out), project)
+            for index in (2, 4):
+                project[index] = project[index].replace(
+                    "process.json", "process-omit-empty.json"
+                )
+                project[index] = project[index].replace(
+                    "filament.json", "filament-omit-empty.json"
+                )
+            self.assertEqual(
+                capture.command(target, "cool", "omit-empty", out), project
+            )
 
     def test_rib_changes_only_the_first_mesh(self):
         for target, x in (("ECC", 124), ("ECC2", 116)):

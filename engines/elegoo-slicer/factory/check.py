@@ -10,9 +10,10 @@ from itertools import pairwise
 from pathlib import Path
 
 if __package__:
-    from . import departure, schedule, spiral
+    from . import departure, resolution, schedule, spiral
 else:
     import departure
+    import resolution
     import schedule
     import spiral
 
@@ -64,6 +65,9 @@ def prepare(target, bundle, pins, folder):
         data = json.dumps(preset, sort_keys=True).encode()
         pinned(data, pins[kind])
         (folder / f"{kind}.json").write_bytes(data)
+        if kind in ("process", "filament"):
+            copy = resolution.omit_empty_conditions(kind, preset)
+            (folder / f"{kind}-omit-empty.json").write_bytes(copy)
         if target == "ECC2" and kind == "process":
             (folder / "no-slowdown.json").write_bytes(disable_slowdown(data))
 
@@ -478,6 +482,7 @@ def check_plate(target, bed, control, pins, bundle, mode):
     release = pinned(export, pins["release"])
     compare(target, source, release)
     data, delta = check_baseline(target, bed, control, pins, release)
+    resolution.replay(target, bed, source, release, data)
     if target == "ECC2":
         check_warning_controls(bed, pins, source, export, data)
     if mode in ("--walls", "--paths"):

@@ -35,7 +35,7 @@ Linux amd64 execution (tested via x86-64 translation on ARM64, Docker
 
 ```sh
 sh engines/elegoo-slicer/run.sh
-# Also build the source probe and run the factory-fed slices and warning controls:
+# Also build the source probe and run the factory, settings and warning controls:
 sh engines/elegoo-slicer/run.sh --factory
 # Include those checks and compare source-generated classic walls:
 sh engines/elegoo-slicer/run.sh --walls
@@ -111,7 +111,11 @@ ordinary offline CI test; it does not fetch or run the release.
    separately. Keep these reports as **flattened controls**, not factory
    profiles. `--factory` runs a fourth invocation per bed using the
    [actual vendor preset loader](factory/README.md), without changing the
-   earlier pins. For Carbon 2 it also runs two [warning controls](factory/README.md#carbon-2-warning-controls)
+   earlier pins. Three [settings controls](factory/README.md#export-versus-plate)
+   per printer and bed trace the seven/eight differences. **The CLI can
+   export an impossible second nozzle without a mapping warning and then
+   silently use nozzle 1.** Do not use that export as proof of routing.
+   For Carbon 2 it also runs two [warning controls](factory/README.md#carbon-2-warning-controls)
    per bed: remove one box or turn off overhang slowdown, never both.
    `--walls` compares a separate source-generated trace with the original
    factory-fed slice. `--paths` additionally compares the ordered trace
