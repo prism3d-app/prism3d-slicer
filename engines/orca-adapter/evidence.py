@@ -188,16 +188,24 @@ def build_inputs(manifest, variant, pins):
             )
         ),
     }
-    if variant in ("compact", "extent"):
+    if variant in ("compact", "extent", "sections"):
         recipe["compact"] = provenance.files(
             HERE / "compact.Dockerfile",
             HERE / "compact.py",
             HERE / "artifacts.sha256",
             Path("qualification/resources/history/history.patch"),
         )
-    if variant == "extent":
+    if variant in ("extent", "sections"):
         recipe["extent"] = provenance.files(
             HERE / "compact.sha256", HERE / "extent-build.sh", HERE / "extent.ts"
+        )
+    if variant == "sections":
+        recipe["sections"] = provenance.files(
+            HERE / "extent.sha256",
+            HERE / "sections.ts",
+            HERE / "sections/Dockerfile",
+            HERE / "sections/cache.hpp",
+            HERE / "sections/sections.patch",
         )
     return recipe
 
@@ -267,6 +275,8 @@ def acquire(app):
 
 
 def main(variant, path, app=None):
+    if variant == "sections":
+        require(app, "sections requires the release comparison")
     capture = json.loads(Path(path).read_bytes())
     pins = artifacts.reviewed(variant)
     out = OUT if variant == "segmented" else Path(f"target/orca-{variant}")

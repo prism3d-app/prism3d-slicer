@@ -16,6 +16,7 @@ on:
           - orca-extent-build
           - orca-extent-capacity
           - orca-sections-build
+          - orca-sections-capacity
           - orca-history
           - orca-paths-build
           - orca-paths

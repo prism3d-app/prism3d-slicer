@@ -189,7 +189,7 @@ class PlateProfiles(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def test_compact_requires_both_large_runs_inside_the_lower_ceiling(self):
-        for variant in ("compact", "extent"):
+        for variant in ("compact", "extent", "sections"):
             with self.assertRaisesRegex(ValueError, "native capacity"):
                 capacity.evaluate({"large": None}, {}, None, variant)
         limit = 2047 * 1024**2
@@ -220,6 +220,7 @@ class Evidence(unittest.TestCase):
             for group in ("expanded", "large")
         }
         capacity.check_compact(capture, "extent")
+        capacity.check_compact(capture, "sections")
         for group, runs in capture.items():
             for key in runs:
                 bad = deepcopy(capture)
@@ -229,6 +230,8 @@ class Evidence(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "extent scratch"),
                 ):
                     capacity.check_compact(bad, "extent")
+                with self.assertRaisesRegex(ValueError, "extent scratch"):
+                    capacity.check_compact(bad, "sections")
         for change in (
             {"releasedBytes": row["postBytes"]},
             {"firstPassBytes": 0, "releasedBytes": row["postBytes"]},
