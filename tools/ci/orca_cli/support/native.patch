@@ -1,0 +1,43 @@
+--- a/engine/reference.cpp
++++ b/engine/reference.cpp
+@@ -16,0 +17,2 @@
++#include <nlohmann/json.hpp>
++#include "ledge.hpp"
+@@ -54 +56 @@
+-    plate.option<ConfigOptionInts>("filament_map", true)->values.resize(1, 1);
++    plate.option<ConfigOptionInts>("filament_map", true)->values.resize(ledge == Ledge::Dual ? 2 : 1, 1);
+@@ -82 +84,11 @@
+-    Model::setExtruderParams(settings.print_config, 1);
++    auto observed = nlohmann::json::array();
++    print.set_status_callback([&](const PrintBase::SlicingStatus &s) {
++        if (s.warning_step != -1 && !s.text.empty())
++            observed.push_back({
++                {"text", s.text},
++                {"needSupport", s.message_type == PrintStateBase::SlicingNeedSupportOn},
++                {"nonCritical", s.warning_level == PrintStateBase::WarningLevel::NON_CRITICAL},
++                {"object", s.warning_object_id == print.objects().front()->id()}
++            });
++    });
++    Model::setExtruderParams(settings.print_config, settings.filament_count);
+@@ -90,0 +103 @@
++    std::ofstream(path + ".warnings") << observed.dump();
+@@ -96,0 +110,2 @@
++    std::vector<std::string> slots(ledge == Ledge::Dual ? 2 : 1,
++        preset("filament/Generic PLA @U1 0.4 nozzle.json"));
+@@ -100 +115 @@
+-        {preset("filament/Generic PLA @U1 0.4 nozzle.json")}, scratch.path());
++        slots, scratch.path());
+@@ -102,2 +117 @@
+-    const auto input = base + ".stl";
+-    muon::write_binary_stl(input, box(name == "original" ? 0 : 30));
++    const std::string input = "/ledge.stl";
+@@ -120,2 +134,7 @@
+-    if (argc != 2 || (std::string(argv[1]) != "original" && std::string(argv[1]) != "moved"))
+-        return 2;
++    if (argc != 2) return 2;
++    const std::string name = argv[1];
++    if (name == "unsupported") ledge = Ledge::Unsupported;
++    else if (name == "tree") ledge = Ledge::Tree;
++    else if (name == "supported") ledge = Ledge::Supported;
++    else if (name == "dual") ledge = Ledge::Dual;
++    else return 2;

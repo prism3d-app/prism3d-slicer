@@ -12,6 +12,8 @@ The [optional `--wipe` experiment](wipe/results.md) keeps both prior
 runs and isolates the box feed differences in Arachne width conversion.
 The [optional `--channel` experiment](channel/results.md) retains those
 controls and tests spacing and intersection rounding independently.
+The [separate `--support` experiment](support/results.md) uses a new ledge
+to check warning delivery, two support strategies and a two-slot refusal.
 
 ## Result: three project vectors differ
 

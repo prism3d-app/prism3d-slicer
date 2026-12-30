@@ -1,0 +1,40 @@
+--- a/engine/browser.cpp
++++ b/engine/browser.cpp
+@@ -8,0 +9,2 @@
++#include <nlohmann/json.hpp>
++#include "ledge.hpp"
+@@ -31,0 +34,10 @@
++// Only the fixed #20 mesh and pinned leaves are admitted by this harness.
++EM_JS(void, deliver, (const char *text), {
++    postMessage({warning: JSON.parse(UTF8ToString(text))});
++});
++nlohmann::json encode(const muon::EngineWarning &w)
++{
++    return {{"kind", w.kind}, {"message", w.message}, {"objects", w.objects}};
++}
++std::string returned;
++
+@@ -43 +56,4 @@
+-    void warning(const muon::EngineWarning &) override {}
++    void warning(const muon::EngineWarning &w) override
++    {
++        deliver(encode(w).dump().c_str());
++    }
+@@ -54 +70,4 @@
+-EMSCRIPTEN_KEEPALIVE size_t slice(size_t triangles)
++EMSCRIPTEN_KEEPALIVE const char *messages() { return returned.data(); }
++EMSCRIPTEN_KEEPALIVE size_t messages_size() { return returned.size(); }
++
++EMSCRIPTEN_KEEPALIVE size_t slice(size_t triangles, unsigned mode)
+@@ -56 +75 @@
+-    if (!triangles || triangles > max_triangles || !output.empty())
++    if (triangles != 20 || mode > unsigned(Ledge::Dual) || !output.empty())
+@@ -66,0 +86,3 @@
++        ledge = Ledge(mode);
++        if (ledge == Ledge::Dual)
++            job.filament_jsons.push_back(job.filament_jsons.front());
+@@ -75,0 +98,4 @@
++        auto messages = nlohmann::json::array();
++        for (const auto &w : result.warnings)
++            messages.push_back(encode(w));
++        returned = messages.dump();

@@ -8,17 +8,41 @@ hatch=tools/ci/compare_orca_u1_crosshatch
 init=tools/ci/orca_cli/candidate
 wipe=tools/ci/orca_cli/wipe
 channel=tools/ci/orca_cli/channel
+support=tools/ci/orca_cli/support
 test -f node_modules/playwright-core/package.json
 build() {
+    target=$1
+    shift
+    extra=/dev/null
+    case "$target" in
+        ledge-*) extra="$support/Dockerfile.append"
+            set -- --build-context support="$support" --build-context mesh="$out/mesh" ;;
+    esac
     cat engines/orca/Dockerfile "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
         "$hatch/Dockerfile.append" "$init/Dockerfile.append" "$wipe/Dockerfile.append" \
-        "$channel/Dockerfile.append" |
-        docker buildx build --platform linux/arm64 --target "$1" -f - \
+        "$channel/Dockerfile.append" "$extra" |
+        docker buildx build --platform linux/arm64 --target "$target" -f - "$@" \
             --build-context probe="$probe" --build-context trial="$trial" \
             --build-context hatch="$hatch" --build-context init="$init" \
             --build-context wipe="$wipe" --build-context channel="$channel" \
             --output "type=local,dest=$out" engines/orca
 }
+chromium() {
+    docker run --rm --pull never --network none --read-only -u pwuser \
+        --tmpfs /tmp:rw,size=512m --memory=2g --cpus=2 --cap-drop ALL \
+        --security-opt=no-new-privileges -v "$PWD/node_modules/playwright-core:/node_modules/playwright-core:ro" \
+        -v "$out:/input:ro" -w /input "$@" \
+        mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
+        timeout 270 node /probe/browser.cjs --candidate
+}
+if [ "${2-}" = --support ]; then
+    (cd "$out/mesh" && shasum -a 256 -c -) < "$support/mesh.sha256"
+    build ledge-browser
+    (cd "$out" && shasum -a 256 -c -) < "$support/worker.sha256"
+    chromium -v "$PWD/$support:/probe:ro" > "$out/support.json"
+    build ledge-native
+    exit 0
+fi
 build cli-evidence
 python3 -B engines/orca/native/verify.py "$out/native"
 (cd "$out/stock" && shasum -a 256 -c -) < engines/orca/browser.sha256
@@ -28,14 +52,9 @@ python3 -B engines/orca/native/verify.py "$out/native"
 
 # Keep the stock slot; run the preceding build once and the candidate twice.
 browser() {
-    docker run --rm --pull never --network none --read-only -u pwuser \
-        --tmpfs /tmp:rw,size=512m --memory=2g --cpus=2 --cap-drop ALL \
-        --security-opt=no-new-privileges -v "$PWD/node_modules/playwright-core:/node_modules/playwright-core:ro" \
-        -v "$out:/input:ro" -v "$PWD/$probe:/probe:ro" -w /input \
+    chromium -v "$PWD/$probe:/probe:ro" \
         -v "$PWD/$init/slice.mjs:/probe/slice.mjs:ro" \
-        -v "$out/$1:/input/instrumented:ro" -v "$out/$2:/input/candidate:ro" \
-        mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
-        timeout 270 node /probe/browser.cjs --candidate
+        -v "$out/$1:/input/instrumented:ro" -v "$out/$2:/input/candidate:ro"
 }
 browser ties initialized > "$out/worker.json"
 if [ "${2-}" = --wipe ] || [ "${2-}" = --channel ]; then
