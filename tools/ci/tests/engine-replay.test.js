@@ -12,6 +12,7 @@ const commands = {
   "orca-extent-build": "engines/orca-adapter/extent-build.sh",
   "orca-extent-capacity": "engines/orca-adapter/verify.sh --extent --capacity target/app",
   "orca-sections-build": "engines/orca-adapter/build.sh --sections",
+  "orca-sections-capacity": "engines/orca-adapter/verify.sh --sections --capacity target/app",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
   "orca-paths": "qualification/resources/run.sh --paths",
@@ -85,6 +86,11 @@ const full = {
   capacity: { ...short.capacity, native: { pair: "digest" } },
   u1: { status: "blocked", blocked: ["warning"], inputs: "raw capture" },
 };
+const sections = {
+  nine: { calls: 12591, checks: 18, hits: 12528, generations: 63 },
+  wide: { calls: 81, checks: 18, hits: 18, generations: 63 },
+};
+const sectionReport = { ...full, variant: "sections", capacity: { ...full.capacity, sections } };
 
 test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
@@ -93,7 +99,8 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   for (const [name, command] of Object.entries(commands)) {
     const report = name.endsWith("-capacity") ? full : short;
     const variant = { "orca-compact-capacity": "compact", "orca-extent-capacity": "extent" }[name];
-    const result = replay([name], variant ? { ...report, variant } : report);
+    const selected = name === "orca-sections-capacity" ? sectionReport : report;
+    const result = replay([name], variant ? { ...selected, variant } : selected);
     expect(result.exitCode).toBe(0);
     expect(result.stderr.toString().trim()).toBe(command);
     if (name === "orca-capacity") {
@@ -113,11 +120,19 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
 });
 
-test("section reuse only collects proposed SDK digests", () => {
+test("section replay requires its own worker, checked work and full capacity evidence", () => {
   expect(replay(["orca-sections-build"], full, 17).exitCode).toBe(17);
   expect(replay(["orca-sections-build", "--capacity"], full).exitCode).toBe(2);
-  expect(replay(["orca-sections-capacity"], full).exitCode).toBe(2);
-  expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", "--sections"]).exitCode).toBe(2);
+  const command = ["orca-sections-capacity"];
+  expect(JSON.parse(replay(command, sectionReport).stdout).sections).toEqual(sections);
+  for (const change of [
+    { variant: "extent" }, { capacity: full.capacity }, { u1: "native comparison not run" },
+    { artifacts: { ...full.artifacts, "test.worker.js": "extent" } },
+    { artifacts: { ...full.artifacts, "plate.wasm": "extent" } },
+  ]) expect(replay(command, { ...sectionReport, ...change }).exitCode).not.toBe(0);
+  expect(replay(command, sectionReport, 17).exitCode).toBe(17);
+  for (const args of [[], ["--capacity"], ["--capacity", ""], ["--extent", "--capacity", "APP"]])
+    expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", "--sections", ...args]).exitCode).toBe(2);
 });
 
 test("extent build and capacity are separate; equal WASM cannot substitute the compact worker", () => {

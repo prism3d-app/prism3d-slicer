@@ -1,4 +1,4 @@
-# Exact section reuse in the serial Orca SDK (build only)
+# Exact section reuse in the serial Orca SDK
 
 The [#139 extent SDK replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52776515514/job/163354315192)
 reduced the measured container peak, not the nine-knurl elapsed time.
@@ -82,7 +82,7 @@ output ownership or diagnostics. A change in allocation order could
 affect downstream choices. Only the exact complete-export checks can
 rule out drift on the tested plates.
 
-## Collect, don't execute
+## Build-only digest collection
 
 Use the [SDK prerequisites](../README.md#reproduce) and native ARM64
 Docker, or dispatch `orca-sections-build` on a reviewed branch:
@@ -99,8 +99,16 @@ the compact link again in the build stage, checks the pinned sources,
 header and exact patch, and rebuilds into `target/orca-sections`.
 Compare the **last four** records (`catalog.json`, `plate.mjs`,
 `plate.wasm`, `test.worker.js`) from two independent jobs at one SHA.
-Require the same catalog as extent and different Wasm and worker.
-No lock is written, and there is no execution selector in this change.
+Require the same catalog as extent and different loader, Wasm and worker.
+This command never writes a lock or runs the candidate.
+
+The [section lock](../sections.sha256) records the reviewed proposals
+from [job A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52843076221/job/163581398416)
+and [job B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52843096400/job/163581454644)
+at `2acee43f8be648eb27f876e37d219ca1c6e1a3fd`. All 12 ordered digest
+records agreed on distinct ARM64 runners. The first eight matched the
+[compact](../compact.sha256) and [extent](../extent.sha256) controls.
+This establishes build identity only, not output or performance.
 
 The synthetic [cache test](cache_test.cpp) with nine repeating inputs,
 two independent passes, distinct top/bottom policy and a single-pass
@@ -110,13 +118,41 @@ floating inputs), shift and reverse point order, and change one coordinate.
 Real prepared polygons, first-layer settings and capacities
 may differ. This is a work-count control, not browser evidence.
 
-After separate review and pinning, compare against a fresh
-`orca-extent-capacity` at the same revision. Require real checks and hits,
-repeatable counts, native settings and exact normalized exports (including
+## Capacity comparison
+
+Use `orca-extent-capacity` and `orca-sections-capacity` on fresh ARM64
+runners at the **same head SHA**, or with the [full SDK prerequisites](../README.md#reproduce):
+
+```sh
+sh engines/orca-adapter/verify.sh --extent --capacity /path/to/prism3d > target/extent.json
+sh engines/orca-adapter/verify.sh --sections --capacity /path/to/prism3d > target/sections.json
+```
+
+Both commands require the historical launcher checkout. No short section
+replay or fallback to a control. The verifier checks the four rebuilt
+artifacts before launching Chromium, then verifies the capture identities
+and includes the section inputs in `buildSha256`. Require both runs to
+exit zero with `status: blocked`, native settings and exact normalized exports (including
 the 149,460,362-byte SDK plate), warnings including `1000C001`, the
 blocked release matrix, extent retirement without scratch refunds,
 one-byte refusals, 2,047 MiB Wasm ceiling, 5 GiB container, normal
 60 s watchdog, cancellation, worker closure and exact-budget recovery.
-Report any changed refusal outcome as a failed comparison. Compare both
-`process` durations, full elapsed, peak and heap before attributing a
-benefit. No qualification, deadline change or enablement.
+Report any changed refusal outcome as a failed comparison.
+
+`capacity.sections` (`sections` in the workflow summary) records `nine`
+and `wide` after exact count agreement across each download and retry.
+Expect 12,591 and 81 calls respectively: nine islands, two passes except
+on the final layer. Every check needs two real generations. Require
+positive checks and hits for `nine`; don't impose the synthetic hit count
+or assume a hit on just five layers. All three wide export refusals
+must show the same work as their control. The interrupted 700-layer
+worker does not return counters. `generations` includes checks, initial
+encounters and bypasses. Counters are not wall times.
+
+Compare `native`, `normalized`, both `runs[].output.bytes`, scratch and
+worker identities in the workflow summaries before interpreting timing.
+For each first download and exact retry separately, subtract
+`memory.startup.endMs` from `memory.process.endMs` for observed process
+time. Compare `elapsedMs`, Wasm `capacity` and whole-container `peakBytes`
+too. Do not infer a general speedup from a single pair or a lower work
+count. No qualification, deadline change or enablement.

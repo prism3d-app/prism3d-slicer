@@ -9,14 +9,14 @@ case "$1" in
         ;;
     orca-extent-build) exec sh engines/orca-adapter/extent-build.sh ;;
     orca-sections-build) exec sh engines/orca-adapter/build.sh --sections ;;
-    orca-sdk|orca-capacity|orca-compact-capacity|orca-extent-capacity|orca-tower)
+    orca-sdk|orca-capacity|orca-compact-capacity|orca-extent-capacity|orca-sections-capacity|orca-tower)
         docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
         variant=segmented
         case "$1" in
             orca-tower) exec sh tools/ci/orca_cli/run.sh target/app --tower ;;
             orca-sdk) set -- ;;
             orca-capacity) set -- --capacity target/app ;;
-            orca-compact-capacity|orca-extent-capacity)
+            orca-compact-capacity|orca-extent-capacity|orca-sections-capacity)
                 variant=${1#orca-}
                 variant=${variant%-capacity}
                 set -- "--$variant" --capacity target/app
@@ -30,12 +30,14 @@ case "$1" in
             select(.capacity.pins.worker != null and .artifacts["test.worker.js"] == .capacity.pins.worker) |
             select(.status == "blocked" and .capacity.pins.wasm != null) |
             select($mode == "" or (.capacity.native != null and .u1.status == "blocked")) |
+            select($variant != "sections" or (.capacity.sections.nine != null and .capacity.sections.wide != null)) |
             {status, variant, buildSha256, artifacts, browser, closed, peakBytes, noGo,
              bedTriggers: (.jobs | map_values(.bedTrigger)),
              native: .capacity.native, normalized: .capacity.nine.normalized, runs: .capacity.nine.runs,
              oneByteShort: .capacity.oneByteShort,
              standard: .capacity.standard, deadline: .capacity.deadline,
-             blocked: (.u1.blocked? // null)}' "$report"
+             blocked: (.u1.blocked? // null)} +
+             (if $variant == "sections" then {sections: .capacity.sections} else {} end)' "$report"
         ;;
     orca-history) exec sh qualification/resources/run.sh --history ;;
     orca-paths-build) exec sh qualification/resources/run.sh --paths-build ;;

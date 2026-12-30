@@ -145,7 +145,8 @@ peak. No change to the **no-go**.
 The [exact section experiment](sections/README.md) starts from this
 checked extent worker. `sh engines/orca-adapter/build.sh --sections` is
 build-only. It proposes separate identities for a bounded Arachne cache
-and private counters; it does not select a new worker for any replay.
+and private counters. The [locked comparison](sections/README.md#capacity-comparison)
+requires `--sections --capacity APP`. Other replays never use the cache.
 
 ## Boundary
 

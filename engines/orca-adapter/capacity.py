@@ -135,7 +135,7 @@ def check_compact(capture, variant):
             evidence = group[key]["evidence"]
             if not 0 < evidence["capacity"] <= 2047 * 1024**2:
                 raise ValueError("unexpected compact capacity")
-            if variant == "extent":
+            if variant in ("extent", "sections"):
                 check_released(evidence)
 
 
@@ -149,6 +149,40 @@ def check_released(evidence):
         or evidence["scratchBytes"] < first + post
     ):
         raise ValueError("unexpected extent scratch accounting")
+
+
+def read_section_counts(evidence):
+    counts = evidence.get("sections")
+    if not isinstance(counts, dict) or set(counts) != {"calls", "checks", "hits"}:
+        raise ValueError("missing or unexpected section counters")
+    if any(type(n) is not int or n < 0 for n in counts.values()):
+        raise ValueError("invalid section counts")
+    return counts
+
+
+def check_section_work(counts, layers):
+    calls, checks, hits = counts["calls"], counts["checks"], counts["hits"]
+    # Nine islands with both wall passes except on the last layer. Each
+    # independent check requires two real generations, even after eviction.
+    if calls != 9 * (2 * layers - 1) or hits + 2 * checks > calls:
+        raise ValueError(f"inconsistent section work: {counts}")
+    if (hits and not checks) or (layers == 700 and not hits):
+        raise ValueError(f"missing checked section reuse: {counts}")
+    return calls - hits
+
+
+def check_sections(group, layers):
+    counts = read_section_counts(group["first"]["evidence"])
+    generations = check_section_work(counts, layers)
+    others = [group["repeat"]["evidence"]]
+    if layers == 5:
+        # These refusals happen during export, after the same perimeter work.
+        others.append(group["standard"]["evidence"])
+        others.extend(group["boundaries"][name] for name in ("output", "scratch"))
+    for evidence in others:
+        if read_section_counts(evidence) != counts:
+            raise ValueError("section counters changed across retries")
+    return {**counts, "generations": generations}
 
 
 def check_standard(name, row):
@@ -192,7 +226,7 @@ def check_wide(evidence, control):
 
 
 def evaluate(capture, jobs, root, variant):
-    if variant in ("compact", "extent"):
+    if variant in ("compact", "extent", "sections"):
         check_compact(capture, variant)
     settings = jobs["original"]["settings"]
     wide = plate(capture["expanded"], WIDE, 5, settings)
@@ -221,4 +255,9 @@ def evaluate(capture, jobs, root, variant):
             raise ValueError("changed nine-knurl export")
         result["nine"] = nine
         result["native"] = compare(root, capture, jobs, nine)
+    if variant == "sections":
+        result["sections"] = {
+            "nine": check_sections(capture["large"], 700),
+            "wide": check_sections(capture["expanded"], 5),
+        }
     return result

@@ -20,11 +20,20 @@ def read_lock(path):
     return pins
 
 
+def section_lock(*controls):
+    sections = read_lock(HERE / "sections.sha256")
+    for control in controls:
+        changed = {name for name in FILES if sections[name] != control[name]}
+        if changed != {"plate.mjs", "plate.wasm", "test.worker.js"}:
+            raise ValueError("sections must retain only the control catalog")
+    return sections
+
+
 def reviewed(variant):
     control = read_lock(HERE / "artifacts.sha256")
     if variant == "segmented":
         return control
-    if variant not in ("compact", "extent"):
+    if variant not in ("compact", "extent", "sections"):
         raise ValueError("unknown plate variant")
     candidate = read_lock(HERE / "compact.sha256")
     if candidate["catalog.json"] != control["catalog.json"]:
@@ -37,6 +46,8 @@ def reviewed(variant):
     changed = {name for name in FILES if extent[name] != candidate[name]}
     if changed != {"test.worker.js"}:
         raise ValueError("extent must change only the compact worker")
+    if variant == "sections":
+        return section_lock(control, candidate, extent)
     return extent
 
 
