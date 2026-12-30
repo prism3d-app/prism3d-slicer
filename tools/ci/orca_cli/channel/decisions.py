@@ -5,6 +5,15 @@ from fractions import Fraction
 
 from tools.ci.orca_cli.wipe.width import binary32
 
+# Join counts in length, forward contour and reverse contour order. The
+# final pass uses a different boundary from the first seven passes.
+SCORES = {
+    ("south", False): ((9, 10, 10), (10, 10, 9)),
+    ("south", True): ((10, 10, 10), (10, 10, 9)),
+    ("west", False): ((8, 10, 10), (10, 10, 10)),
+    ("west", True): ((9, 10, 10), (9, 10, 10)),
+}
+
 
 def grid(contracted: bool) -> tuple[float, float, int]:
     # These binary32 inputs have an exact product and difference in binary64.
@@ -23,17 +32,12 @@ def check_grid(lines: list[str], name: str, contracted: bool) -> None:
     rows = [line for line in lines if line.startswith(("grid ", "joins "))]
     if len(rows) != 4 * len(layers):
         raise ValueError("unexpected crosshatch pass count")
-    # Scores in length, forward contour and reverse contour order.
-    if name == "south":
-        early = (10 if contracted else 9, 10, 10)
-        last = (10, 10, 9)
-    else:
-        early = (9 if contracted else 8, 10, 10)
-        last = (9 if contracted else 10, 10, 10)
+    early, last = SCORES[name, contracted]
+    expected = grid(contracted)
     for i, layer in enumerate(layers):
         label, spacing, density, pitch = rows[4 * i].rsplit(" ", 3)
         actual = float.fromhex(spacing), float.fromhex(density), int(pitch)
-        if label != f"grid {layer}" or actual != grid(contracted):
+        if label != f"grid {layer}" or actual != expected:
             raise ValueError("unexpected crosshatch grid")
         scores = last if i == len(layers) - 1 else early
         if rows[4 * i + 1 : 4 * i + 4] != [f"joins {n}" for n in scores]:

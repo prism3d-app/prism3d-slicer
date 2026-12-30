@@ -5,6 +5,7 @@ import os
 import unittest
 from pathlib import Path
 
+from tools.ci import compare_orca_u1 as u1
 from tools.ci.orca_cli.candidate import report
 from tools.ci.orca_cli.channel.decisions import check_grid, check_west
 
@@ -34,13 +35,11 @@ class ChannelEvidence(unittest.TestCase):
 
     def matrix(self, name):
         cli = json.loads((self.root / f"{name}.cli.json").read_bytes())
+        mesh = (self.root / "channel" / f"{name}.stl").read_bytes()
         outputs = {}
         for variant in ("neither", "spacing", "clipping", "both"):
             base = self.root / "matrix" / variant / name
-            self.assertEqual(
-                base.with_suffix(".stl").read_bytes(),
-                (self.root / "channel" / f"{name}.stl").read_bytes(),
-            )
+            self.assertEqual(base.with_suffix(".stl").read_bytes(), mesh)
             self.assertEqual(
                 base.with_suffix(".json").read_bytes(), cli["settings"].encode()
             )
@@ -79,9 +78,7 @@ class ChannelEvidence(unittest.TestCase):
             ),
         ):
             with self.subTest(variant=variant):
-                self.assertEqual(report.u1.digest(outputs[variant]), digest)
-                layers, path = report.u1.layer_changes(
-                    release, report.plan(outputs[variant])
-                )
+                self.assertEqual(u1.digest(outputs[variant]), digest)
+                layers, path = u1.layer_changes(release, report.plan(outputs[variant]))
                 self.assertEqual(path["native"]["index"], first)
                 self.assertEqual([d["layer"] for d in layers if d["xyz"]], remaining)
