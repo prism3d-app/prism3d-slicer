@@ -11,8 +11,9 @@ clearance recommendation. A [source wall replay](factory/walls.md)
 also slices the same STLs and reproduces 36 Carbon and 72 Carbon 2
 wall extrusion commands per bed. [Scheduled paths](factory/paths.md)
 extend this to all five layers of solid fill, fill widths and travels,
-and Carbon 2 tower and filament changes. A narrow rib tests gap extrusion
-and a different first tool. These are not complete exports. Do not use
+and Carbon 2 tower and filament changes. A separate check compares wall
+arrival XY with each source loop's fixed seam. A narrow rib tests gap
+extrusion and a different first tool. These are not complete exports. Do not use
 these results as an approved reference, package, print file or fallback.
 
 | Exact target | What reproduced on both beds | Decision and remaining evidence |

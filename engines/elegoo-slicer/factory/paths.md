@@ -40,6 +40,42 @@ or reordering. Hash the projected lines joined and terminated by LF.
 Bed temperatures differ in the excluded startup sequence, as checked by
 the [release replay](../README.md).
 
+## Travel into walls
+
+`--paths` also checks the **destination XY** of travel into every wall.
+This is separate from the complete G1 lines and trace hashes above and
+below. The [source driver](geometry.cpp) fixes each seam at the upper
+right. A counterclockwise rectangle goes first to the upper left, then
+lower left, lower right and back up the right edge. The fourth endpoint
+is **short** of the seam because the loop is clipped. Require that shape
+and take X from the third extrusion and Y from the first, already in
+nozzle coordinates. Compare the original printed coordinate strings
+without rounding or tolerance.
+
+The [exporter][entry] travels **before** writing the destination
+[`;TYPE:` tag][role]. In the release, take the last non-wipe XY motion
+before that tag within the current layer or after `SET_CONDITION_END`
+for a tower return. Require a non-extruding G1 with both axes. A
+[sloped approach][slope] can have an earlier waypoint. Between an inner
+and outer wall require exactly four inner extrusion moves followed by
+one travel outside wipes. Match the arrivals in the same order as the
+source walls, including on the rib plate with its changed first tool.
+
+Expected XY checks per bed from the fixture geometry (not additional
+whole-line matches):
+
+| Plate | Layer entry | Return from tower | Inner to outer |
+| --- | ---: | ---: | ---: |
+| Carbon box | 5 | 0 | 4 |
+| Carbon rib | 5 | 0 | 0 |
+| Carbon 2 boxes | 5 | 5 | 8 |
+| Carbon 2 rib and box | 5 | 5 | 4 |
+
+The top layer and the rib have no inner loop. Final unload has no
+following object. This does not predict seam placement, intermediate
+waypoints, Z or feedrate on approach, or the safety of the route.
+The release hashes still cover the complete commands.
+
 ## Gap and scheduling counterexample
 
 Replace only black with a [pinned 1.25 × 8 × 1 mm rib](../fixtures.py)
@@ -138,7 +174,8 @@ hashes. Same one-job and container limits as the wall probe.
   release-only checks.
 - **Both:** fixed seams and assigned logical tools, not the complete
   `ToolOrdering(Print)` or `Print::apply/process/export_gcode` lifecycle.
-  No comparison here of object entry/exit or wall-to-wall travel,
+  Apart from arrival XY, no comparison of object entry or wall-to-wall
+  travel. No comparison of object exit,
   retraction and wipes, cooling, general arc fitting, service moves,
   other macros, standalone speeds,
   time or mass estimates. The release controls still pin these outputs.
@@ -153,6 +190,9 @@ hashes. Same one-job and container limits as the wall probe.
 [validator]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Geometry/Voronoi.cpp#L166-L178
 [chain]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6221-L6245
 [travel]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L7597-L7717
+[entry]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6432-L6455
+[role]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L6856-L6865
+[slope]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L730-L771
 [first]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L518-L580
 [costs]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrdering.cpp#L1235-L1361
 [order]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/ToolOrderUtils.cpp#L605-L780
