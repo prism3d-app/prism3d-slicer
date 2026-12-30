@@ -1,0 +1,71 @@
+#include "layers.hpp"
+#include <convert/convert.hpp>
+#include <libslic3r/GCode/GCodeProcessor.hpp>
+#include <tbb/global_control.h>
+
+#include <fstream>
+
+namespace {
+using namespace Slic3r;
+
+void reference(const std::string &name, const indexed_triangle_set &mesh)
+{
+    std::ofstream vertices(name + ".xyz", std::ios::binary);
+    vertices.exceptions(std::ios::badbit | std::ios::failbit);
+    for (const auto &face : mesh.indices)
+        for (int i = 0; i < 3; ++i)
+            vertices.write(reinterpret_cast<const char *>(mesh.vertices[face[i]].data()), 3 * sizeof(float));
+    vertices.close();
+
+    // Direct native API with indexed vertices and upstream placement.
+    // The WASM path instead receives triangle soup and uses adapter::place.
+    MeshSlicingParamsEx params;
+    params.trafo.translate(Vec3d(33, 27, 0));
+    params.closing_radius = 0.049f;
+    std::vector<float> planes;
+    for (int i = 1; i < 30; i += 2)
+        planes.push_back(float(i) / 10);
+    auto layers = slice_mesh_ex(mesh, planes, params);
+    std::ofstream out(name + ".layers", std::ios::binary);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    prism3d::prusa::export_layers(layers, [&](const char *p, size_t n) {
+        out.write(p, n);
+        return true;
+    });
+    out.close();
+}
+
+void convert(const std::string &source, const std::string &target, bool encode)
+{
+    using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
+    File input(std::fopen(source.c_str(), "rb"), std::fclose);
+    File output(std::fopen(target.c_str(), "wbx"), std::fclose);
+    if (!input || !output)
+        throw std::runtime_error("native conversion files");
+    auto status = encode
+        ? bgcode::convert::from_ascii_to_binary(*input, *output, GCodeProcessor::get_binarizer_config())
+        : bgcode::convert::from_binary_to_ascii(*input, *output, true);
+    if (std::fclose(output.release()) || status != bgcode::core::EResult::Success)
+        throw std::runtime_error("native conversion failed");
+}
+} // namespace
+
+int main()
+{
+    tbb::global_control serial(tbb::global_control::max_allowed_parallelism, 1);
+    auto box = its_make_cube(10, 8, 3);
+    reference("box", box);
+    reference("roof", its_make_prism(10, 8, 3));
+    auto cavity = its_make_cube(4, 4, 2);
+    for (auto &p : cavity.vertices)
+        p += Vec3f(3, 2, 0.5f);
+    its_flip_triangles(cavity);
+    its_merge(box, std::move(cavity));
+    reference("hollow", box);
+
+    for (std::string model : {"COREONEL", "MK4S", "MINIIS"}) {
+        convert(model + ".bgcode", model + ".decoded", false);
+        convert(model + ".gcode", model + ".encoded", true);
+        convert(model + ".encoded", model + ".roundtrip", false);
+    }
+}

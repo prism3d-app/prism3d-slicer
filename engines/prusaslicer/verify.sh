@@ -5,11 +5,17 @@ dir=engines/prusaslicer
 tmp=$(mktemp -d)
 image="prism3d-prusa-check:$(basename "$tmp" | tr '[:upper:]' '[:lower:]')"
 cleanup() {
-    if [ -f "$id" ]; then docker image rm "$image"; fi
+    if [ -f "$id" ]; then docker image rm "$image" || :; fi
+    if [ -f "$tmp/browser.id" ]; then docker image rm "$image-browser" || :; fi
     rm -rf "$tmp"
 }
 id="$tmp/image.id"
 trap cleanup EXIT
+case "${1:-}" in
+    "") target=native ;;
+    --wasm) target=fixtures ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm]" >&2; exit 2 ;;
+esac
 
 fetch() {
     curl -fLsS --proto '=https' "$1" -o "$tmp/$2"
@@ -24,7 +30,27 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
-docker build --platform linux/arm64 --iidfile "$id" -t "$image" "$tmp"
-docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
-    --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    --memory 1g --cpus 1 --pids-limit 32 "$(cat "$id")"
+if [ "$target" = fixtures ]; then
+    fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
+    mkdir "$tmp/wasm"
+    cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
+    cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
+    mkdir "$tmp/node_modules"
+    cp -R node_modules/playwright node_modules/playwright-core "$tmp/node_modules/"
+    docker build --platform linux/arm64 --target browser --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
+fi
+docker build --platform linux/arm64 --target "$target" --iidfile "$id" -t "$image" "$tmp"
+native() {
+    docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+        --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+        --memory 1g --cpus 1 --pids-limit 32 "$(cat "$id")"
+}
+if [ "$target" = native ]; then
+    native
+else
+    # Don't let a consumer's exit code mask a failed native run.
+    native > "$tmp/fixtures.tar"
+    docker run -i --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
+        --user pwuser --cap-drop ALL --security-opt no-new-privileges \
+        --memory 1g --cpus 1 --pids-limit 128 "$(cat "$tmp/browser.id")" < "$tmp/fixtures.tar"
+fi
