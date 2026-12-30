@@ -9,10 +9,11 @@ case "$target" in
         target=project
         project=/bin/observer
         project_sha=$(awk '$2 == "observer" {print $1}' /walls.sha256) ;;
-    fill)
+    fill|scan)
+        project=/bin/$target-observer
+        project_sha=$(awk -v name="$target-observer" '$2 == name {print $1}' "/$target.sha256")
         target=project
-        project=/bin/fill-observer
-        project_sha=$(awk '$2 == "fill-observer" {print $1}' /fill.sha256) ;;
+        ;;
 esac
 case "$target" in
     factory)
@@ -97,10 +98,14 @@ if sys.argv[1] == "project":
         name + suffix for name in ("original", "moved")
         for suffix in (".json", ".applied.json", ".gcode", ".contours.json")
     ]
-    if sys.argv[2] in ("/bin/observer", "/bin/fill-observer"):
-        outputs.extend(["original.walls.json", "moved.walls.json"])
-    if sys.argv[2] == "/bin/fill-observer":
-        outputs.extend(["original.fill.json", "moved.fill.json"])
+    stages = {
+        "/bin/project": (),
+        "/bin/observer": ("walls",),
+        "/bin/fill-observer": ("walls", "fill"),
+        "/bin/scan-observer": ("walls", "fill", "scan"),
+    }
+    for stage in stages[sys.argv[2]]:
+        outputs.extend([f"original.{stage}.json", f"moved.{stage}.json"])
     bundle["project"] = {k: Path("project", k).read_bytes().decode() for k in outputs}
 print(json.dumps(bundle))
 ' "$target" "$project"

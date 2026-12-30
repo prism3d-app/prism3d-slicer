@@ -21,6 +21,7 @@ distributions are informational ([SLC-0002](../../docs/adr/0002-distribution-ada
 | Same selection, Linux ARM64 Flatpak | Source, packaged inputs and geometry checked. No execution, settings export or toolpath. | **No-go**. Do not launch the desktop bundle. |
 | Same Snapmaker fixtures, serial wasm32 in offline Chromium 161.0.8219.4 | [Mesh control](pipeline/README.md#browser-mesh-stage) matched all 30 native rings using native meshes and slice planes. [Raw STL replay](pipeline/README.md#raw-stl-and-layer-metadata) adds independent indexing, scheduling and layer metadata checks. | **No-go**; no browser settings resolution, `Print`, executable G-code, warnings, estimates or resource qualification. |
 | Separate [classic walls candidate](walls/README.md), same boxes | [Hosted ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52756268081/job/163285417099) matched 29 ordered pre-seam wall paths per placement against native `Print`. [Fill boundaries](fill/README.md) are a separate experiment. | **No-go**. Not full browser `Print`, export or native parity. |
+| Same boxes, [exterior infill](scan/README.md) | [The fill run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52768825146/job/163328053468) matched both masks on all 30 layers. The separate scan comparison starts with native-classified first and last surfaces. | **No-go**. Not browser classification, internal infill or G-code. |
 | `orca` 2.5.5, same plate, Linux ARM64 vs serial wasm32 in offline Chromium 161.0.8219.4 | Frozen helper and worker both sliced. Effective config matches; six layers differ. | **No-go** for this worker. The helper is a test control, not an approved engine. |
 | Other nozzles, beds, tools, transitions, multicolor, sliced 3MF or other runtimes | Not exercised here. | Unsupported; no extrapolation. |
 
@@ -230,6 +231,7 @@ sh engines/snapmaker-orca/run.sh --wasm     # includes --project and offline Chr
 sh engines/snapmaker-orca/run.sh --walls-build # proposed digests only, not a replay
 sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall module locks
 sh engines/snapmaker-orca/run.sh --fill     # also compare both fill boundaries per layer
+sh engines/snapmaker-orca/run.sh --scan     # also compare exterior solid patterns
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
@@ -243,8 +245,8 @@ Only the summary leaves each release container. Both must match `native.json`.
 The optional [factory run](factory/README.md) repeats these controls
 before checking source-resolved inputs, output and a diagnostic variant.
 Success reproduces a **refusal**, not qualification. `--wasm`, the
-[lock-gated `--walls` replay](walls/README.md) and the [fill boundary
-comparison](fill/README.md) require the frozen Bun install and run the
+[lock-gated `--walls` replay](walls/README.md), [fill boundary
+comparison](fill/README.md) and `--scan` require the frozen Bun install and run the
 pinned Chromium image.
 No stock build, printer, account or service is required.
 

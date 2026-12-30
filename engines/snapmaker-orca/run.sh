@@ -7,7 +7,7 @@ case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
     --wasm|--walls-build|--fill-build|--scan-build) module=project ;;
-    --walls|--fill)
+    --walls|--fill|--scan)
         module=project
         python3 -I -c '
 import re, sys
@@ -17,11 +17,13 @@ def require(lock, pair, label):
     if not lock.is_file() or not re.fullmatch(pair, lock.read_bytes()):
         sys.exit(f"reviewed Snapmaker {label} digests required")
 require(root / "walls/walls.sha256", rb"[0-9a-f]{64}  observer\n[0-9a-f]{64}  walls\.wasm\n", "wall")
-if sys.argv[2] == "--fill":
+if sys.argv[2] in ("--fill", "--scan"):
     require(root / "fill/fill.sha256", rb"[0-9a-f]{64}  fill-observer\n[0-9a-f]{64}  fill\.wasm\n", "fill")
+if sys.argv[2] == "--scan":
+    require(root / "scan/scan.sha256", rb"[0-9a-f]{64}  scan-observer\n[0-9a-f]{64}  scan\.wasm\n", "scan")
 ' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build|--scan]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -50,7 +52,7 @@ cp qualification/snapmaker/capture.py qualification/snapmaker/diagnostics.py qua
 recipe="$engine/factory/Dockerfile"
 source_target=$module
 probe_mode=$module
-browser_target=browser
+browser_target=
 if test "$module" != capture; then
     cp "$engine/factory/probe.cpp" "$engine/factory/build.sh" "$stage/"
     if test "$module" = factory; then
@@ -60,7 +62,8 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build)
+    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build|--scan)
+        browser_target=browser
         cp "$recipe" "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
         mode=${1%-build}
@@ -108,7 +111,7 @@ for run in 1 2; do
     diff -u "$engine/native.json" "$stage/$run.json"
 done
 echo 'Snapmaker U1 release evidence reproduced twice (no-go)'
-if test "${1:-}" = --wasm || test "${1:-}" = --walls || test "${1:-}" = --fill; then
+if test -n "$browser_target"; then
     mkdir "$stage/node_modules"
     cp -R node_modules/playwright-core "$stage/node_modules/"
     docker build --target "$browser_target" --platform linux/arm64 --iidfile "$stage/browser" -t "$browser" "$stage"
@@ -132,16 +135,22 @@ for name, path in (("original", "in/original.stl"), ("moved", "moved.stl")):
         "markers": ["".join(lines[i:i+3]) for i, line in enumerate(lines) if line == ";LAYER_CHANGE\n"],
     }
 job = {"first": settings["initial_layer_print_height"], "step": settings["layer_height"], "plates": plates}
-if sys.argv[2] in ("--walls", "--fill"):
+if sys.argv[2] in ("--walls", "--fill", "--scan"):
     for name, plate in plates.items():
         plate["walls"] = json.loads(project[name + ".walls.json"])
     job["widths"] = [settings[k] for k in ("initial_layer_line_width", "outer_wall_line_width",
         "inner_wall_line_width", "elefant_foot_compensation", "resolution")]
-if sys.argv[2] == "--fill":
+if sys.argv[2] in ("--fill", "--scan"):
     for name, plate in plates.items():
         plate["domains"] = json.loads(project[name + ".fill.json"])
     job["fill"] = [settings[k] for k in ("internal_solid_infill_line_width",
         "infill_wall_overlap", "top_bottom_infill_wall_overlap")]
+if sys.argv[2] == "--scan":
+    for name, plate in plates.items():
+        plate["scan"] = json.loads(project[name + ".scan.json"])
+    job["solid"] = {k: settings[k] for k in ("bottom_surface_pattern", "top_surface_pattern",
+        "bottom_surface_density", "top_surface_density", "solid_infill_direction",
+        "solid_infill_rotate_template", "top_surface_line_width", "enable_arc_fitting")}
 print(json.dumps(job))
 ' "$stage" "$1" < "$input" > "$stage/plates.json"
     docker run -i --rm --pull never --platform linux/arm64 --network none --read-only \
