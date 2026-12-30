@@ -16,15 +16,16 @@ case "$#:${1-}" in
     1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
     1:--compiler-build) target=compiler-digest ;;
-    1:--optimized)
+    1:--optimized|1:--compiler)
         target=fixtures
-        browser='browser-optimized'
-        if [ ! -s "$dir/wasm/plan-optimized.sha256" ]; then
-            echo 'Missing reviewed plan-optimized.sha256; --optimized-build only proposes a digest.' >&2
+        variant=${1#--}
+        browser="browser-$variant"
+        if [ ! -s "$dir/wasm/plan-$variant.sha256" ]; then
+            echo "Missing reviewed plan-$variant.sha256; --$variant-build only proposes a digest." >&2
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -46,11 +47,12 @@ if [ "$target" != native ]; then
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
+    # Build the same C++ objects for a proposal and its pinned replay.
+    case "$1" in
+        --compiler-build|--compiler) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
+        *) set -- ;;
+    esac
     if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ]; then
-        set --
-        if [ "$target" = compiler-digest ]; then
-            set -- --build-arg PLANNER_CXX_OPT=-O2
-        fi
         docker build --platform linux/arm64 --target "$target" "$@" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
         cat "$tmp/proposal/proposed.sha256"
@@ -58,7 +60,7 @@ if [ "$target" != native ]; then
     fi
     mkdir "$tmp/node_modules"
     cp -R node_modules/playwright node_modules/playwright-core "$tmp/node_modules/"
-    docker build --platform linux/arm64 --target "$browser" --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
+    docker build --platform linux/arm64 --target "$browser" "$@" --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
 fi
 docker build --platform linux/arm64 --target "$target" --iidfile "$id" -t "$image" "$tmp"
 native() {

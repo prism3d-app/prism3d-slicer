@@ -241,6 +241,13 @@ CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeo
 
 # Each final image contains exactly one planner. Bind the same offline
 # route and worker digest check to the reviewed pair, never the proposal.
+FROM browser-base AS browser-compiler
+COPY --from=compiler /cross/plan-compiler.wasm .
+COPY wasm/plan-compiler.sha256 .
+RUN --network=none sha256sum -c plan-compiler.sha256 && \
+    ln -s plan-compiler.wasm plan.wasm && ln -s plan-compiler.sha256 plan.sha256
+USER pwuser
+
 FROM browser-base AS browser-optimized
 COPY --from=optimized /cross/plan-optimized.wasm .
 COPY wasm/plan-optimized.sha256 .

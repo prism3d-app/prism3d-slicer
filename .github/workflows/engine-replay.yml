@@ -24,6 +24,7 @@ on:
           - prusa-optimized-build
           - prusa-optimized
           - prusa-compiler-build
+          - prusa-compiler
           - snapmaker
           - snapmaker-walls-build
           - snapmaker-walls

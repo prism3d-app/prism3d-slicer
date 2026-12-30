@@ -395,7 +395,7 @@ lowering their local variables and calls to WASM.
 sh engines/prusaslicer/verify.sh --compiler-build
 ```
 
-Only `prusa-compiler-build` selects `PLANNER_CXX_OPT=-O2`. Use the [same
+`prusa-compiler-build` and its replay select `PLANNER_CXX_OPT=-O2`. Use the [same
 stages](wasm/Dockerfile) for the scheduler, planner precompiled header,
 Prusa C++ units and binding. Keep the shared geometry objects at their
 existing `-O2`, the separate Qhull and C builds unchanged and the final
@@ -408,8 +408,28 @@ instantiating it. It rejects a digest identical to either existing pin
 and exports only a proposed checksum. Compare the final `plan-compiler.wasm`
 line from two fresh ARM64 jobs at the same commit. Neither build writes
 a lock or runs the browser. Matching builds alone cannot establish
-performance or output agreement; a later reviewed replay must retain
-the [same gates](#optimized-planner-replay).
+performance or output agreement.
+
+### Compiler-optimized planner replay
+
+Two independent ARM64 builds at `36aaceefc117474d89357c47656e4f2970325ea9`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52765571448/job/163316982221),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52765572554/job/163316984117))
+produced the same 5,945,652-byte `plan-compiler.wasm` digest. The
+[compiler lock](wasm/plan-compiler.sha256) is distinct from the original
+and post-link locks.
+
+```sh
+sh engines/prusaslicer/verify.sh --compiler
+```
+
+`prusa-compiler` rebuilds the same compiler target and checks the committed
+digest before exposing the module to the unchanged worker. The browser
+image contains only this planner, with no fallback. Require the
+[same gates](#optimized-planner-replay): exact outputs including all five
+expected fill refusals, both sensitivity probes, fixed 16 MiB memory,
+seven planning passes per instance and the five-second watchdog.
+The 120-second outer guard and phase timing also stay in place.
 
 ### Next blockers
 
