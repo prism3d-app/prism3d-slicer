@@ -346,16 +346,27 @@ COPY wasm/first-choice.cpp .
 RUN --network=none em++ -std=c++17 -O0 -DNDEBUG -fwasm-exceptions first-choice.cpp -o choice.js && \
     node choice.js > /wasm-choice.txt
 
-FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser-base
+FROM mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browser-runtime
 WORKDIR /test
+COPY node_modules/ node_modules/
+COPY wasm/run-worker.mjs ./
+ENV HOME=/tmp
+
+FROM browser-runtime AS browser-config
+COPY --from=config-wasm /cross/config.wasm .
+COPY config/config.sha256 config/snapshots.json config/measurements.json ./
+COPY config/browser.mjs config/worker.mjs config/verify.mjs ./
+RUN --network=none sha256sum -c config.sha256
+USER pwuser
+CMD ["timeout", "120", "node", "browser.mjs"]
+
+FROM browser-runtime AS browser-base
 COPY --from=module /cross/probe.wasm .
 COPY wasm/module.sha256 .
 RUN --network=none sha256sum -c module.sha256
 COPY --from=native-choice /native-choice.txt .
 COPY --from=wasm-choice /wasm-choice.txt .
-COPY node_modules/ node_modules/
-COPY wasm/browser.mjs wasm/worker.mjs wasm/run-worker.mjs wasm/plan-trace.mjs ./
-ENV HOME=/tmp
+COPY wasm/browser.mjs wasm/worker.mjs wasm/plan-trace.mjs ./
 CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeout 120 node browser.mjs"]
 
 # Bind the same offline route and worker digest check to the reviewed

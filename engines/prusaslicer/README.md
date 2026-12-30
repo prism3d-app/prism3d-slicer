@@ -175,9 +175,9 @@ archive of dependencies using the same [offline link flags](wasm/link-plan.sh).
 Require zero imports and the control's export names and kinds. The build
 inspects module metadata without instantiation and exports only a proposed
 `config.wasm` checksum. Compare two fresh ARM64 builds at the same commit
-before considering a separate reviewed lock. No execution selector yet.
+before considering a separate reviewed lock.
 
-For a future locked replay, the worker must **independently verify** the
+For the locked replay, the worker must **independently verify** the
 module, the requested snapshot's complete provenance and digest, and its
 settings length and digest before copying the typed payload alone. Never
 derive the expected pins or selection from the input. The module is not
@@ -198,7 +198,41 @@ Compare **all returned bytes** with native in the subsequent replay.
 Refusals (`-1`) and output limit failures (`-2`) expose no result.
 No planning, template evaluation, printer instructions or shared ABI change.
 
-### Subsequent browser comparison
+## Configuration WASM replay
+
+```sh
+sh engines/prusaslicer/verify.sh --config-wasm
+```
+
+The [module lock](config/config.sha256) matches both builds at
+`a468ce7443c22d06a3014c4c342f6b471a1a8213`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52836693754/job/163559706561),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52836711500/job/163559765533)):
+1,363,224 bytes. The [six complete envelope pins](config/snapshots.json)
+come from the #165 replay, not the current generator or the module build.
+
+`prusa-config-wasm` requires the two native runs and all `prusa-snapshot`
+checks. Only after they pass does the launcher send the private framed
+transfer to the isolated browser container on stdin. Each pair contains a
+snapshot and the corresponding original native settings. The Node harness
+retains the latter for comparison; only the envelope enters the worker.
+No host mounts, raw logs or CI artifacts. The temporary directory, including
+the transfer, is removed on exit.
+
+The [offline harness](config/browser.mjs) serves only the test page,
+worker, verifier, two reference files and locked module. Three negative
+workers must reject snapshot damage, a format swap and a bad module pin.
+Each of six new workers [reconstructs the expected metadata](config/verify.mjs)
+from the requested ordinal and the #164 measurements, not from the supplied
+envelope. Check its exact bytes, the #165 envelope digest, typed payload
+length and digest, module digest and zero imports before use.
+
+In each verified instance, apply the payload once, require refusal with
+the opposite format ordinal, then require zero and one-byte-short limits
+to fail without stale output. Retry at the exact native length. Require
+both successful results to agree and compare every byte against the
+separate native control. Check fixed memory and termination of all nine
+workers. This is a configuration check, not a profile-aware plan or export.
 
 The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
 is to resolve and validate these three stock selections with pinned native

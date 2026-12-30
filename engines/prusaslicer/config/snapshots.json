@@ -1,0 +1,14 @@
+{
+  "COREONEL": {
+    "gcode": "62937c9eb4ad8b93fd5781669837dde5b834a535169e56e9f34f18cefd2eff65",
+    "bgcode": "4ebb310e4654c4701335075a39f960207e965c7e1c9ef8e20df53b80cb070a01"
+  },
+  "MK4S": {
+    "gcode": "15b807e4729d47d0c98610a2b8c6952e02784f564c962f8fa630afdbc2ede101",
+    "bgcode": "11131a4d413adb37155fa8a4dfaec602ccf316fb4af042d55a3bfc7e5163f7e4"
+  },
+  "MINIIS": {
+    "gcode": "5f9140c25f93e368b0d3f698da02ae7f060a210baac80881bb16ca475b9bd743",
+    "bgcode": "6744cd5b4497b1bf3cd25252c59ee5f145f704a4f0d4c4b45845bc218ec9d143"
+  }
+}

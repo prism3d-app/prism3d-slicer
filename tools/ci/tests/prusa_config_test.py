@@ -189,7 +189,9 @@ class PrusaSnapshot(unittest.TestCase):
         self.assertNotIn("PRIVATE", self.report.getvalue())
 
     def test_round_trip_one_selection_at_a_time(self):
-        snapshot.exercise(self.bundle, self.results)
+        transfer = io.BytesIO()
+        snapshot.exercise(self.bundle, self.results, transfer)
+        transfer.seek(0)
         self.assertEqual(self.report.getvalue().count("snapshotSha256="), 6)
         for row, pair in self.results.items():
             for mode, data in pair.items():
@@ -197,6 +199,10 @@ class PrusaSnapshot(unittest.TestCase):
                 self.assertLessEqual(len(packet), 32 * 1024)
                 self.assertEqual(packet.count(b"PRIVATE"), 1)
                 self.assertEqual(snapshot.select(row, mode, packet), data)
+                for frame in (packet, data):
+                    self.assertEqual(transfer.read(4), words(len(frame)))
+                    self.assertEqual(transfer.read(len(frame)), frame)
+        self.assertEqual(transfer.read(), b"")
 
     def test_reject_wrong_row_format_unknown_and_incompatible_requests(self):
         row = STOCK[1]
