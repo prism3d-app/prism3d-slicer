@@ -17,6 +17,7 @@ test("the same timed vertices must fit the worker's own linked maximum", () => {
   };
   verify("history-control", 96, 2560 * 1024 ** 2);
   verify("history", 72, 2047 * 1024 ** 2);
+  verify("paths", 72, 2047 * 1024 ** 2);
   expect(() => exportLimits("other")).toThrow();
 });
 
@@ -44,6 +45,7 @@ test("history requires the full last block to be refused at the intended write b
         scratchLimit: scratchLimit - (output ? 0 : 1),
       }, exportLimits("history"));
       checkEdge(result, "history");
+      checkEdge(result, "paths");
     };
     verify(11_155);
     expect(() => verify(11_154)).toThrow();

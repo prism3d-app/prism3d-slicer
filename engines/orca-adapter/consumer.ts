@@ -76,7 +76,7 @@ async function host(pins: Pins, example: Example) {
   };
   const client = createClient(selected.description, source);
   return {
-    client, description: selected.description, report,
+    client, description: selected.description, report, scratchLimit,
     async failed(err: unknown) {
       const reason = failure(err);
       const metrics = loaded && reason === "limit" ? await report : undefined;
@@ -93,11 +93,12 @@ const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
 
 async function attempt(pins: Pins, example: Example) {
   const { transforms, points, mode } = example;
-  const { client, description, report, failed, close } = await host(pins, example);
+  const { client, description, report, failed, close, scratchLimit } = await host(pins, example);
   const { selection } = description;
   const mesh = new Uint8Array(new Float32Array(points).buffer);
   const before = await sha256(mesh);
   const options = { meshes: new Map([["input", mesh]]), timeoutMs: example.bulk ? 900_000 : 60_000 };
+  const budget = { outputBytes: description.maxOutputBytes, scratchBytes: scratchLimit, timeoutMs: options.timeoutMs };
   const controller = new AbortController();
   const events: SliceEvent[] = [];
   const onEvent = (event: SliceEvent) => {
@@ -120,9 +121,9 @@ async function attempt(pins: Pins, example: Example) {
     const blob = done.file.download();
     done.file.dispose();
     const artifact = await download(blob, done.result.output, example.bulk);
-    return { events, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
+    return { events, budget, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
   } catch (err) {
-    return { events, ...await failed(err) };
+    return { events, budget, ...await failed(err) };
   } finally {
     close();
     if (before !== await sha256(mesh)) throw Error("Lost input");

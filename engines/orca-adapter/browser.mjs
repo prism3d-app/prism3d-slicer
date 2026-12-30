@@ -77,6 +77,7 @@ async function refusals(job, results) {
     const row = await job(name, options);
     assert.equal(row.failure, failure, name);
     assert.equal(row.loaded, loaded, name);
+    assert.equal(row.result, undefined);
     assert.equal(row.gcode, undefined);
     if (!loaded) assert.deepEqual(row.events, []);
     if (name.startsWith("nine-")) {
@@ -84,7 +85,7 @@ async function refusals(job, results) {
       assert.deepEqual(row.events, []);
     }
     if (failure === "cancelled") assert.ok(row.events.at(-1).percent >= 40 && row.events.at(-1).percent < 100);
-    rejected[name] = { failure, loaded, evidence: row.evidence };
+    rejected[name] = { failure, loaded, evidence: row.evidence, budget: row.budget };
   }
   return rejected;
 }
@@ -140,7 +141,14 @@ async function capacity(job, points, layers) {
   checkBulk(first, layers);
   const limit = first.result.output.bytes, scratchLimit = first.evidence.scratchBytes;
   const exact = { ...example, limit, scratchLimit };
-  const boundaries = layers === 5 ? await limits(job, exact) : await deadline(job, points);
+  // Same fixture and settings, with no expanded limits. Retry on a fresh worker.
+  const standard = await job(layers === 5 ? "wide-default" : "nine-deadline", {
+    points: example.points,
+  });
+  assert.equal(standard.loaded, true);
+  assert.equal(standard.result, undefined);
+  assert.equal(standard.gcode, undefined);
+  const boundaries = layers === 5 ? await limits(job, exact) : deadline(standard);
   const repeat = await job(name, exact);
   checkBulk(repeat, layers);
   assert.deepEqual(repeat.result.recipe, first.result.recipe);
@@ -149,15 +157,12 @@ async function capacity(job, points, layers) {
   assert.equal(repeat.result.output.bytes, limit);
   assert.equal(repeat.evidence.settings, first.evidence.settings);
   assert.equal(repeat.evidence.scratchBytes, scratchLimit);
-  return { first, repeat, boundaries };
+  return { first, repeat, boundaries, standard };
 }
 
-async function deadline(job, points) {
+function deadline(row) {
   // Exercise the real SDK watchdog, not a synthetic refusal or shorter timer.
-  const row = await job("nine-deadline", { points: Array.from(points) });
   assert.equal(row.failure, "timeout");
-  assert.equal(row.loaded, true);
-  assert.equal(row.result, undefined);
   assert.ok(row.elapsedMs >= 60_000);
   assert.ok(row.events.some(e => e.op === "progress" && e.percent >= 30));
   return { reason: row.failure, elapsedMs: row.elapsedMs, lastProgress: row.events.at(-1).percent };

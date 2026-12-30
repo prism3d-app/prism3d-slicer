@@ -29,9 +29,11 @@ case "$1" in
             {status, variant, buildSha256, artifacts, browser, closed, peakBytes, noGo,
              bedTriggers: (.jobs | map_values(.bedTrigger)),
              native: .capacity.native, runs: .capacity.nine.runs,
-             deadline: .capacity.deadline, blocked: (.u1.blocked? // null)}' "$report"
+             standard: .capacity.standard, deadline: .capacity.deadline,
+             blocked: (.u1.blocked? // null)}' "$report"
         ;;
     orca-history) exec sh qualification/resources/run.sh --history ;;
+    orca-paths-build) exec sh qualification/resources/run.sh --paths-build ;;
     bambu) exec sh engines/bambu-studio/run.sh --compare ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;

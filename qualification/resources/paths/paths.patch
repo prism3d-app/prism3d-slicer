@@ -1,0 +1,34 @@
+--- a/orca/src/libslic3r/Arachne/SkeletalTrapezoidation.cpp
++++ b/orca/src/libslic3r/Arachne/SkeletalTrapezoidation.cpp
+@@ -41 +41,2 @@
+ #include "diagram.hpp"
++#include "junction_view.hpp"
+@@ -1994 +1995 @@
+-            LineJunctions from_junctions = *edge_to_peak->data.getExtrusionJunctions();
++            JunctionView from_junctions(*edge_to_peak->data.getExtrusionJunctions());
+@@ -2001 +2002 @@
+-            LineJunctions to_junctions = *edge_from_peak->twin->data.getExtrusionJunctions();
++            JunctionView to_junctions(*edge_from_peak->twin->data.getExtrusionJunctions());
+@@ -2004,7 +2005 @@
+-                LineJunctions from_prev_junctions = *edge_to_peak->prev->data.getExtrusionJunctions();
+-                while (!from_junctions.empty() && !from_prev_junctions.empty() && from_junctions.back().perimeter_index <= from_prev_junctions.front().perimeter_index)
+-                {
+-                    from_junctions.pop_back();
+-                }
+-                from_junctions.reserve(from_junctions.size() + from_prev_junctions.size());
+-                from_junctions.insert(from_junctions.end(), from_prev_junctions.begin(), from_prev_junctions.end());
++                from_junctions.join(*edge_to_peak->prev->data.getExtrusionJunctions());
+@@ -2019,7 +2014 @@
+-                LineJunctions to_next_junctions = *edge_from_peak->next->twin->data.getExtrusionJunctions();
+-                while (!to_junctions.empty() && !to_next_junctions.empty() && to_junctions.back().perimeter_index <= to_next_junctions.front().perimeter_index)
+-                {
+-                    to_junctions.pop_back();
+-                }
+-                to_junctions.reserve(to_junctions.size() + to_next_junctions.size());
+-                to_junctions.insert(to_junctions.end(), to_next_junctions.begin(), to_next_junctions.end());
++                to_junctions.join(*edge_from_peak->next->twin->data.getExtrusionJunctions());
+@@ -2041,2 +2030,2 @@
+-                ExtrusionJunction& from = from_junctions[from_junctions.size() - 1 - junction_rev_idx];
+-                ExtrusionJunction& to = to_junctions[to_junctions.size() - 1 - junction_rev_idx];
++                const ExtrusionJunction& from = from_junctions[from_junctions.size() - 1 - junction_rev_idx];
++                const ExtrusionJunction& to = to_junctions[to_junctions.size() - 1 - junction_rev_idx];
