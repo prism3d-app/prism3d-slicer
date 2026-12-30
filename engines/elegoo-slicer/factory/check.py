@@ -88,15 +88,12 @@ def check_slowdown_delta(baseline, control):
         raise ValueError("unexpected overhang speed G-code delta")
 
 
-def check_warning_controls(bed, pins, source, export, data):
+def check_single_box(bed, pins):
+    """Remove only the white object and assignment, not its filament slot."""
     import capture
 
-    if source["filament_type"] != ["PLA", "PLA"] or source["enable_support"] != "0":
-        raise ValueError("expected two PLA entries and supports off")
-    root = Path("/tmp") / bed
-    # Keep both PLA entries and colours but remove the second object and assignment.
     pinned(capture.run("ECC2", bed, "one-box"), pins["release"])
-    single = root / "one-box"
+    single = Path("/tmp") / bed / "one-box"
     if capture.completed_plate(single)["triangle_count"] != 12:
         raise ValueError("expected only the black box")
     gcode, variant = capture.output((single / "plate_1.gcode").read_bytes())
@@ -108,10 +105,18 @@ def check_warning_controls(bed, pins, source, export, data):
     ):
         raise ValueError("expected only T0 and no tower")
 
+
+def check_warning_controls(bed, pins, source, export, data):
+    import capture
+
+    if source["filament_type"] != ["PLA", "PLA"] or source["enable_support"] != "0":
+        raise ValueError("expected two PLA entries and supports off")
+    check_single_box(bed, pins)
+
     # Keep both boxes, colour assignments and changes. Do not silence the baseline.
     if capture.run("ECC2", bed, "no-slowdown") != disable_slowdown(export):
         raise ValueError("unexpected overhang speed settings delta")
-    pair = root / "no-slowdown"
+    pair = Path("/tmp") / bed / "no-slowdown"
     if capture.completed_plate(pair)["triangle_count"] != 24:
         raise ValueError("expected both boxes")
     check_slowdown_delta(
@@ -445,13 +450,10 @@ def check_rib(target, bed, control, pins, bundle):
     compare_paths(target, bed + " rib", bundle[f"{target}_{bed}.rib"], data)
 
 
-def check_plate(target, bed, control, pins, bundle, mode):
+def check_baseline(target, bed, control, pins, release):
+    """Bind the factory-fed plate to its full G-code pin and flattened control."""
     import capture
 
-    source = pinned(bundle[f"{target}_{bed}"].encode(), pins["source"])
-    export = capture.run(target, bed, "factory")
-    release = pinned(export, pins["release"])
-    compare(target, source, release)
     out = Path("/tmp") / bed / "factory"
     if capture.completed_plate(out)["triangle_count"] != control["triangles"]:
         raise ValueError("different plate")
@@ -465,6 +467,17 @@ def check_plate(target, bed, control, pins, bundle, mode):
     check_control(target, flat, release)
     if data.splitlines().count(b"; extruder_clearance_radius = 68") != 1:
         raise ValueError("clearance not in G-code metadata")
+    return data, capture.changed(flat, release)
+
+
+def check_plate(target, bed, control, pins, bundle, mode):
+    import capture
+
+    source = pinned(bundle[f"{target}_{bed}"].encode(), pins["source"])
+    export = capture.run(target, bed, "factory")
+    release = pinned(export, pins["release"])
+    compare(target, source, release)
+    data, delta = check_baseline(target, bed, control, pins, release)
     if target == "ECC2":
         check_warning_controls(bed, pins, source, export, data)
     if mode in ("--walls", "--paths"):
@@ -472,7 +485,6 @@ def check_plate(target, bed, control, pins, bundle, mode):
     if mode == "--paths":
         compare_paths(target, bed, bundle[f"{target}_{bed}.paths"], data)
         check_rib(target, bed, control, pins, bundle)
-    delta = capture.changed(flat, release)
     print(
         f"{target} {bed} NO-GO: {len(delta)} changes vs flattened control; "
         f"radius 65 -> 68; factory vs CLI: {len(capture.changed(source, release))} "
