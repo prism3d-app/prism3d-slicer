@@ -2,7 +2,7 @@
 
 **Build only, no-go.** This [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 diagnostic asks which parts of the real ELEGOO Slicer 1.5.3.5 print pipeline
-can compile and link together. It produces two relocatable ARM64 objects
+can compile and link together. It produces three relocatable ARM64 objects
 with unresolved references, not a slicer executable or evidence of a completed slice.
 It does not unblock the adapter or qualify either printer.
 
@@ -12,13 +12,13 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed `isolated.o` and
+experiment runs the first command. Compare the proposed `export.o` and
 undefined-symbol SHA-256 values on **two fresh runners at the same SHA**
 before review. Neither is a trusted lock. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
-## What both objects contain
+## What all three objects contain
 
 - [The fixed entry point](carbon.cpp) selects the ECC04 machine, its
   PECC04020 process and EPLAECC filament through `PresetBundle`, sets
@@ -91,7 +91,68 @@ the same 16 lifecycle definitions and 2/1/1 call sites, strong definitions
 of all three hooks and the refusal, two calls to the refusal and no
 manager symbol or relocation. Only the three hook references may leave
 the undefined inventory, with `abort` required. Geometry, layers, tool
-ordering, G-code writing and external library references remain unresolved.
+ordering, G-code writing and external library references remain unresolved
+in this control.
+
+## Third link: G-code generation and layer filters
+
+Verify the `isolated.o` and 948-entry inventory hashes from the two
+[`f9772824` builds](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52798538376/job/163429759295)
+([second runner](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52798559752/job/163429829526))
+before requesting the `export_filters` target. Retain both earlier
+objects, synthetic backup tests, relocation counts and refusals.
+
+This group follows the manufacturer's [layer pipeline][layers], not
+the external post-processing script runner. Add ten unchanged translation
+units from the verified source:
+
+- `GCodeWriter`, `Extruder` and `GCodeReader` for writing commands,
+  tracking filament consumption and parsing lines. For example,
+  [XY extrusion][writer] updates the filament state before formatting
+  G-code; [retraction][retract] uses the same state.
+- `CoolingBuffer`, `FanMover`, `PressureEqualizer`, `SpiralVase` and
+  `AdaptivePAProcessor`, plus the latter's `AdaptivePAInterpolator` and
+  `PchipInterpolatorHelper`. [Cooling][cooling] can change feed rates
+  when the buffer flushes. Linking conditional filters does not show
+  that this particular plate would use them.
+
+The [dependency check](filters.py) compares raw global linker names
+and symbol types, not just the net size of the demangled `U` inventory.
+It includes undefined weak functions and objects (`w`, `v`), and
+reports newly required symbols separately from resolved ones. A
+reference disappearing through section collection is not a definition.
+The comparison does not measure runtime use or library availability.
+
+The local ARM64 link removed 74 entries from the undefined list and
+added seven, leaving **881 undefined** (plus the unchanged weak
+`__cxa_pure_virtual`). Of the 74, only **71 are resolved**:
+
+- 70 retained strong functions: 41 writer, 12 extruder, eight reader,
+  three cooling, two each for pressure equalization and adaptive pressure
+  advance, and one each for vase mode and fan moves.
+- One initialized data definition, `GCodeWriter::full_gcode_comment`.
+- Three other references disappear **without** a retained definition:
+  `GCodeReader::parse_file` with line offsets, `parse_file_raw` and
+  `apply_config(DynamicPrintConfig const&)`. None has a retained
+  relocation in the isolated control. Do not claim file import works.
+
+All seven new references must have retained ARM64 calls. They include
+one more manufacturer function. The cooling buffer [computes G2/G3
+duration][arc-use] using `ArcSegment::calc_arc_length`, implemented in
+[Circle.cpp][arc-definition], not linked here. Treat this as a real
+dependency; don't replace an arc with the chord between its endpoints.
+The other six are C/C++ runtime calls, not six new packages:
+
+| New reference | Example in the pinned source |
+| --- | --- |
+| `atan`, `lrint` | Writer lift radius and acceleration rounding |
+| `atof`, `strstr` | Cooling buffer position parsing and feed-rate editing |
+| `std::string::compare`, `std::istream::seekg` | Fan command recognition and adaptive pressure advance lookahead |
+
+This is not a complete exporter. Tool ordering, towers, layer geometry,
+other core definitions and the final external library link are still
+missing. No command, temperature, timing or extrusion equivalence follows
+from this diagnostic.
 
 ## Isolation and remaining work
 
@@ -115,3 +176,9 @@ still apply. No distribution, qualification or enablement.
 [volume]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Model.cpp#L1258-L1269
 [destroy]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Model.cpp#L176-L183
 [hooks]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Format/bbs_3mf.cpp#L9039-L9062
+[layers]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode.cpp#L3716-L3816
+[writer]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L933-L955
+[retract]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCodeWriter.cpp#L1004-L1049
+[cooling]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/CoolingBuffer.cpp#L316-L335
+[arc-use]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/GCode/CoolingBuffer.cpp#L439-L468
+[arc-definition]: https://github.com/elegooofficial/ElegooSlicer/blob/3f1042e9e44c4ad10a721d7c9432c8fe15205202/src/libslic3r/Circle.cpp#L624-L627

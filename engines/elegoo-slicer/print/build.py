@@ -8,16 +8,21 @@ from collections import Counter
 from pathlib import Path
 
 if __package__:
-    from . import backup
+    from . import backup, filters
 else:
     import backup
+    import filters
 
 ROOT = Path(__file__).parent
 OBJECT = Path("build/carbon.o")
 ISOLATED = Path("build/isolated.o")
+EXPORT = Path("build/export.o")
 # #152: reviewed ARM64 runs 52794079405 and 52794100356.
 CONTROL = "4d966b7146870940cab040770f7b673f576f046b361d68ad65338de9f448eaf9"
 INVENTORY = "3f19ca1ff62a7b180a840c04047c29adb8f2a71a795be959bc01430b58488459"
+# #154: reviewed ARM64 runs 52798538376 and 52798559752.
+ISOLATED_CONTROL = "127a9321c71cd5f9757cc5c1f5264ea0dba17710858b60a5cfc47bd4600b317d"
+ISOLATED_INVENTORY = "caeffed189f120b2fb07206c17587e9a5c8e6935f4b5a324726637ef8347c27e"
 ENTRIES = (
     "PresetBundle::load_vendor_configs_from_json",
     "PresetBundle::full_config",
@@ -37,6 +42,8 @@ ENTRIES = (
     "GCodeProcessor::process_elegoo_M6211",
 )
 BACKUP = {"save_object_mesh": 2, "delete_object_mesh": 1, "remove_backup": 1}
+GUARDED_ENTRIES = (*ENTRIES, *BACKUP, backup.REFUSAL)
+GUARDED_CALLS = {**BACKUP, backup.REFUSAL: 2}
 
 
 def fixture():
@@ -106,6 +113,8 @@ def inspect_object(path, required, calls):
         raise ValueError("expected an ARM64 relocatable object")
     symbols = subprocess.check_output(["nm", "-C", path], text=True)
     inspect_symbols(symbols, required)
+    if path == EXPORT:
+        filters.require_filters(symbols)
     check_calls(subprocess.check_output(["objdump", "-rC", path], text=True), calls)
     return sorted(re.findall(r"^\s+U (.+)$", symbols, re.MULTILINE))
 
@@ -124,7 +133,7 @@ def check_isolation(original, isolated):
         raise ValueError(f"unexpected unresolved delta: {removed=}, {added=}")
 
 
-def main():
+def verify_controls():
     fixture()
     subprocess.run(["cmake", "-GNinja", "-S", str(ROOT), "-B", "build"], check=True)
     subprocess.run(["cmake", "--build", "build", "-j1"], check=True)
@@ -135,11 +144,24 @@ def main():
     print("Verified control SHA-256:")
     report(OBJECT, original, hashes)
     backup.build_isolated()
-    required = (*ENTRIES, *BACKUP, backup.REFUSAL)
-    isolated = inspect_object(ISOLATED, required, {**BACKUP, backup.REFUSAL: 2})
+    isolated = inspect_object(ISOLATED, GUARDED_ENTRIES, GUARDED_CALLS)
     check_isolation(original, isolated)
+    hashes = digests(ISOLATED, isolated)
+    if hashes != (ISOLATED_CONTROL, ISOLATED_INVENTORY):
+        raise ValueError("unreviewed isolated control")
+    print("Verified isolated SHA-256:")
+    report(ISOLATED, isolated, hashes)
+
+
+def main():
+    verify_controls()
+    subprocess.run(
+        ["cmake", "--build", "build", "-j1", "--target", "export_filters"], check=True
+    )
+    exported = inspect_object(EXPORT, GUARDED_ENTRIES, GUARDED_CALLS)
+    filters.compare(ISOLATED, EXPORT)
     print("Proposed SHA-256 (build only, not reviewed):")
-    report(ISOLATED, isolated, digests(ISOLATED, isolated))
+    report(EXPORT, exported, digests(EXPORT, exported))
 
 
 if __name__ == "__main__":

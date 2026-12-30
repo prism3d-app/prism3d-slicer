@@ -36,7 +36,15 @@ add_library(lifecycle OBJECT
     ${core}/TriangleMesh.cpp ${core}/TriangleMeshSlicer.cpp
     ${core}/PresetBundle.cpp ${core}/Preset.cpp ${core}/Config.cpp ${core}/PrintConfig.cpp)
 add_library(guards OBJECT EXCLUDE_FROM_ALL backup.cpp)
-foreach(target lifecycle guards)
+# Writer, reader and the layer filters selected in GCode::process_layers.
+# No desktop post-processing script runner or substituted methods.
+add_library(gcode_io OBJECT EXCLUDE_FROM_ALL
+    ${core}/Extruder.cpp ${core}/GCodeWriter.cpp ${core}/GCodeReader.cpp
+    ${core}/GCode/CoolingBuffer.cpp ${core}/GCode/FanMover.cpp
+    ${core}/GCode/SpiralVase.cpp ${core}/GCode/PressureEqualizer.cpp
+    ${core}/GCode/AdaptivePAProcessor.cpp ${core}/GCode/AdaptivePAInterpolator.cpp
+    ${core}/GCode/PchipInterpolatorHelper.cpp)
+foreach(target lifecycle guards gcode_io)
     target_compile_definitions(${target} PRIVATE BOOST_ALL_DYN_LINK NDEBUG BBL_RELEASE_TO_PUBLIC=1
         USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -fsigned-char -ffp-contract=off)
@@ -55,3 +63,8 @@ add_custom_target(isolated
     COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o isolated.o
         $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards>
     DEPENDS lifecycle guards COMMAND_EXPAND_LISTS VERBATIM)
+
+add_custom_target(export_filters
+    COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o export.o
+        $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards> $<TARGET_OBJECTS:gcode_io>
+    DEPENDS lifecycle guards gcode_io COMMAND_EXPAND_LISTS VERBATIM)
