@@ -110,16 +110,21 @@ def diagnose(presets: dict, release: dict, control: dict, pins: dict) -> None:
     check_triangle(release, pinned(data, pins["triangle"]), log, control)
 
 
-def check_plate(log: dict, control: dict, pins: dict) -> None:
-    out = Path("/tmp/factory")
+def read_plate(out: Path, log: dict, control: dict) -> bytes:
     plate = capture.completed_plate(out)
     if plate["warning_message"] != control["plateWarning"] or log != {
         "log": control["diagnostics"],
         "dynamicRequests": control["sliceDynamicRequests"],
     }:
-        raise ValueError("unexpected factory diagnostics")
+        raise ValueError(
+            f"unexpected {out.name} diagnostics: {plate['warning_message']} {log}"
+        )
+    return (out / "plate_1.gcode").read_bytes()
+
+
+def check_plate(log: dict, control: dict, pins: dict) -> None:
     # Only byte count and hashes covering the changed metadata may differ.
-    actual = capture.output((out / "plate_1.gcode").read_bytes())
+    actual = capture.output(read_plate(Path("/tmp/factory"), log, control))
     metadata = pins["gcode"]
     if metadata.keys() != {"bytes", "normalizedSha256", "effectiveSha256"}:
         raise ValueError("unexpected G-code pin set")

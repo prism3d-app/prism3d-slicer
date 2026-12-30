@@ -7,9 +7,8 @@ case "$target" in
         elf=9da38bf75acbdb7893fd4fa3093806d797a9990752e41def937f6a3f114e0595
         closure=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2 ;;
     pipeline)
-        elf=21499f8bd646f8ec6f42392ae655091bc07a233fed826e5298b7acdbbc38390a
-        closure=b5d8c04bc0053e2562732e2661e4a721438c3574f7330f74ec175789d05eb7ff
-        cp /in/moved.stl . ;;
+        elf=8e0fa3d6fc56cff49f1f608edba76526b55f161e7a10f227a6f173ee02f29a74
+        closure=b5d8c04bc0053e2562732e2661e4a721438c3574f7330f74ec175789d05eb7ff ;;
     *) exit 2 ;;
 esac
 cp -r /probe /tmp/probe

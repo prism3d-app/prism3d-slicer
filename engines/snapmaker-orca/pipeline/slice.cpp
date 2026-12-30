@@ -64,10 +64,39 @@ void collision(const Model &model, DynamicPrintConfig config)
     std::cout << "collision control: " << error.string << std::flush;
 }
 
+json geometry(const PrintObject &object)
+{
+    json layers = json::array();
+    for (const auto *layer : object.layers()) {
+        if (layer->lslices.size() != 1 || !layer->lslices.front().holes.empty())
+            throw std::runtime_error("expected one solid island");
+        layers.push_back({{"zNm", std::llround(scale_(layer->print_z))},
+                          {"areaNm2", layer->lslices.front().area()}});
+    }
+    return layers;
+}
+
+void export_plate(Print &print, const std::string &name)
+{
+    const auto layers = geometry(*print.get_object(0));
+    GCodeProcessorResult result;
+    print.export_gcode("/tmp/" + name + ".gcode", &result, nullptr);
+    if (result.moves.empty() || result.toolpath_outside || !result.bed_match_result.match)
+        throw std::runtime_error("empty toolpath, outside or bed mismatch");
+    json warnings = json::array();
+    for (const auto &item : result.warnings)
+        warnings.push_back({{"level", item.level}, {"code", item.error_code},
+                            {"message", item.msg}, {"params", item.params}});
+    std::cout << name << " processor warnings: " << warnings << std::endl;
+    std::ofstream(name + ".json") << json{{"layers", layers}, {"moves", result.moves.size()},
+                                         {"timelapseCode", result.timelapse_warning_code},
+                                         {"warnings", warnings}};
+}
+
 void slice(const DynamicPrintConfig &config, const std::string &name, int dx)
 {
     Model model;
-    load(model, dx ? "moved.stl" : "/in/original.stl", config, dx);
+    load(model, "/in/" + name + ".stl", config, dx);
     if (!dx)
         collision(model, config);
     Print print;
@@ -84,27 +113,7 @@ void slice(const DynamicPrintConfig &config, const std::string &name, int dx)
     print.process();
     if (!print.get_conflict_string().empty())
         throw std::runtime_error(print.get_conflict_string());
-
-    const auto &object = *print.get_object(0);
-    json layers = json::array();
-    for (const auto *layer : object.layers()) {
-        if (layer->lslices.size() != 1 || !layer->lslices.front().holes.empty())
-            throw std::runtime_error("expected one solid island");
-        layers.push_back({{"zNm", std::llround(scale_(layer->print_z))},
-                          {"areaNm2", layer->lslices.front().area()}});
-    }
-    GCodeProcessorResult result;
-    print.export_gcode("/tmp/" + name + ".gcode", &result, nullptr);
-    if (result.moves.empty() || result.toolpath_outside || !result.bed_match_result.match)
-        throw std::runtime_error("empty toolpath, outside or bed mismatch");
-    json warnings = json::array();
-    for (const auto &item : result.warnings)
-        warnings.push_back({{"level", item.level}, {"code", item.error_code},
-                            {"message", item.msg}, {"params", item.params}});
-    std::cout << name << " processor warnings: " << warnings << std::endl;
-    std::ofstream(name + ".json") << json{{"layers", layers}, {"moves", result.moves.size()},
-                                         {"timelapseCode", result.timelapse_warning_code},
-                                         {"warnings", warnings}};
+    export_plate(print, name);
 }
 }
 

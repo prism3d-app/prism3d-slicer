@@ -68,6 +68,18 @@ def check_settings(source: Counter, release: Counter) -> None:
         raise ValueError("unexpected source/CLI G-code settings differences")
 
 
+def check_output(name: str, actual: dict, release: dict) -> None:
+    # The only changes are the eight settings above. Whole-file pins also
+    # check ordering, duplicate entries and everything outside the blocks.
+    expected = release | {
+        "bytes": release["bytes"] - 198,
+        "normalizedSha256": SOURCE_SHA[name],
+        "effectiveSha256": "919c8fbb85a9efcc58240cbb07e27719fc994aa30d6b6ae5fafa03014ac4ab41",
+    }
+    if actual != expected:
+        raise ValueError(f"{name} G-code differs: {factory.changed(actual, expected)}")
+
+
 def compare(name: str, bundle: dict, cli: bytes) -> None:
     source = bundle[name + ".gcode"].encode()
     release = capture.output(cli)
@@ -78,18 +90,9 @@ def compare(name: str, bundle: dict, cli: bytes) -> None:
         release,
     )
     check_settings(settings(source), settings(cli))
-    # The only changes are the eight settings above. Whole-file pins also
-    # check ordering, duplicate entries and everything outside the blocks.
-    expected = release | {
-        "bytes": release["bytes"] - 198,
-        "normalizedSha256": SOURCE_SHA[name],
-        "effectiveSha256": "919c8fbb85a9efcc58240cbb07e27719fc994aa30d6b6ae5fafa03014ac4ab41",
-    }
-    actual = capture.output(source)
-    if actual != expected:
-        raise ValueError(f"{name} G-code differs: {factory.changed(actual, expected)}")
+    check_output(name, capture.output(source), release)
     print(
-        f"U1 {name}: same executable {actual['executableSha256']}; "
+        f"U1 {name}: same executable {release['executableSha256']}; "
         "8 config differences; source processor warning 1000C001, CLI plate warning empty",
         file=sys.stderr,
     )
@@ -97,16 +100,9 @@ def compare(name: str, bundle: dict, cli: bytes) -> None:
 
 def moved_plate(presets: dict, control: dict) -> bytes:
     export, log = capture.run("moved", presets)
-    out = Path("/tmp/moved")
-    plate = capture.completed_plate(out)
     if export != Path("/tmp/factory/export.json").read_bytes():
         raise ValueError("settings changed with placement")
-    if plate["warning_message"] != control["plateWarning"] or log != {
-        "log": control["diagnostics"],
-        "dynamicRequests": control["sliceDynamicRequests"],
-    }:
-        raise ValueError("diagnostics changed with placement")
-    data = (out / "plate_1.gcode").read_bytes()
+    data = factory.read_plate(Path("/tmp/moved"), log, control)
     if capture.output(data)["normalizedSha256"] != MOVED_SHA:
         raise ValueError("unexpected translated CLI output")
     return data

@@ -73,23 +73,18 @@ class PrintControls(unittest.TestCase):
                 pipeline.check_settings(source, changed)
 
     def test_matching_estimates_cannot_mask_changed_commands(self):
-        bundle = {"original.gcode": "source", "source": "{}"}
-        bundle.update({"original.json": "{}", "original.applied.json": "{}"})
         cli = {"bytes": 70692, "estimates": {"layers": 15}, "executableSha256": "cli"}
         source = cli | {
             "bytes": 70494,
             "normalizedSha256": pipeline.SOURCE_SHA["original"],
             "effectiveSha256": "919c8fbb85a9efcc58240cbb07e27719fc994aa30d6b6ae5fafa03014ac4ab41",
-            "executableSha256": "changed",
         }
-        with (
-            patch.object(pipeline, "check_stages"),
-            patch.object(pipeline, "settings"),
-            patch.object(pipeline, "check_settings"),
-            patch.object(capture, "output", side_effect=[cli, source]),
-            self.assertRaisesRegex(ValueError, "executableSha256"),
-        ):
-            pipeline.compare("original", bundle, b"release")
+        pipeline.check_output("original", source, cli)
+        for key in ("executableSha256", "effectiveSha256", "normalizedSha256"):
+            with self.assertRaisesRegex(ValueError, key):
+                pipeline.check_output("original", source | {key: "changed"}, cli)
+        with self.assertRaisesRegex(ValueError, "normalizedSha256"):
+            pipeline.check_output("moved", source, cli)
 
     def test_moved_cli_requires_identical_export_and_diagnostics(self):
         control = {
