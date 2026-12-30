@@ -1,0 +1,147 @@
+"""Synthetic admission controls. The isolated release replay is opt-in."""
+
+import json
+import unittest
+from importlib import import_module
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
+from zipfile import ZipFile
+
+presets = import_module("engines.bambu-studio.presets")
+evidence = import_module("engines.bambu-studio.evidence")
+
+
+class Inheritance(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.folder = self.root / "profiles/BBL"
+        self.folder.mkdir(parents=True)
+        records = [
+            {"name": "base", "type": "machine", "values": [1, 2], "keep": "old"},
+            {"name": "template", "keep": "fragment", "start": "M100"},
+            {
+                "name": "leaf",
+                "type": "machine",
+                "inherits": "base",
+                "include": ["template"],
+                "values": [3],
+            },
+        ]
+        entries = []
+        for record in records:
+            name = record["name"]
+            (self.folder / name).write_text(json.dumps(record))
+            entries.append({"name": name, "sub_path": name})
+        self.folder.with_suffix(".json").write_text(
+            json.dumps({"machine_list": entries})
+        )
+        self.catalog = presets.Catalog(self.root)
+
+    def test_parent_includes_then_leaf_without_concatenating_arrays(self):
+        self.assertEqual(
+            self.catalog.resolve("machine", "leaf"),
+            {
+                "name": "leaf",
+                "type": "machine",
+                "values": [3],
+                "keep": "fragment",
+                "start": "M100",
+            },
+        )
+        self.assertEqual(len(self.catalog.inputs), 4)
+
+    def test_cycle_wrong_type_and_ambiguous_catalog(self):
+        for changes in ({"inherits": "leaf"}, {"type": "process"}, {"name": "alien"}):
+            (self.folder / "template").write_text(
+                json.dumps({"name": "template", **changes})
+            )
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.catalog.resolve("machine", "leaf")
+        rows = self.catalog.catalog["machine_list"]
+        rows.append(rows[-1])
+        with self.assertRaises(ValueError):
+            self.catalog.resolve("machine", "leaf")
+        with self.assertRaises(ValueError):
+            self.catalog.read("../outside")
+
+    def test_untrusted_or_incompatible_native_settings_are_not_executed(self):
+        preset = {
+            "type": "filament",
+            "from": "system",
+            "instantiation": "true",
+            "compatible_printers": ["H3C"],
+        }
+        presets.validate_leaf(preset, "H3C")
+        for change in (
+            {"from": "user"},
+            {"instantiation": "false"},
+            {"compatible_printers": ["P1S"]},
+            {"post_process": ["command"]},
+            {"plugins": ["external"]},
+            {"slicing_pipeline_plugin": ["hook"]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                presets.validate_leaf(preset | change, "H3C")
+
+
+class SlicedArchive(unittest.TestCase):
+    def test_wrong_or_missing_nozzle_and_material_assignments(self):
+        sequence = {
+            "sequence": [1, 2] * 3,
+            "nozzle_sequence": [1, 0] * 3,
+            "optimal_assignment": [0, 0],
+        }
+        evidence.check_sequence(sequence, True)
+        for key in sequence:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                evidence.check_sequence({**sequence, key: [1]}, True)
+        with self.assertRaises(ValueError):
+            evidence.check_sequence(sequence, False)
+
+    def test_partial_archive_and_extra_plate_are_not_results(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "test.3mf"
+        with ZipFile(path, "w") as archive:
+            archive.writestr(evidence.GCODE, "fixture")
+            archive.writestr("Metadata/plate_2.gcode", "unselected")
+        with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "inventory"):
+            evidence.check_members(archive, 1)
+
+    def test_retarget_checks_all_identity_sources(self):
+        files = {
+            "3D/3dmodel.model": b'<model><metadata name="Application">BambuStudio-test</metadata></model>',
+            "Metadata/slice_info.config": b"""<config><plate>
+                <metadata key="index" value="1"/><metadata key="outside" value="false"/>
+                <metadata key="printer_model_id" value="N10"/>
+                <metadata key="filament_maps" value="1"/>
+                <filament id="1" tray_info_idx="GFA00" color="#000000"/>
+                </plate></config>""",
+            "Metadata/model_settings.config": b"""<config><plate>
+                <metadata key="plater_id" value="1"/>
+                <metadata key="gcode_file" value="Metadata/plate_1.gcode"/>
+                <metadata key="filament_maps" value="1"/></plate>
+                <object><metadata key="extruder" value="1"/></object></config>""",
+        }
+        archive = Mock()
+        archive.read.side_effect = files.__getitem__
+
+        def verify():
+            return evidence.check_identity(
+                archive, "N10", "test", ["GFA00"], ["#000000"]
+            )
+
+        self.assertEqual(verify()["index"], "1")
+        for before, after in (
+            (b"BambuStudio-test", b"OrcaSlicer"),
+            (b"N10", b"C12"),
+            (b"plate_1.", b"plate_2."),
+            (b"GFA00", b"GFA01"),
+            (b'extruder" value="1', b'extruder" value="2'),
+            (b'outside" value="false', b'outside" value="true'),
+        ):
+            changed = {
+                key: value.replace(before, after) for key, value in files.items()
+            }
+            archive.read.side_effect = changed.__getitem__
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                verify()
