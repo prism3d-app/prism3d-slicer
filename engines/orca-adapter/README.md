@@ -242,8 +242,12 @@ completed file length to agree. Only the SDK owns the transferable copy.
 
 Only the trusted replay host selects limits. The short suite includes
 the five-layer, 4,032-triangle **wide** plate with expanded budgets.
-Download its 1,345,064 bytes through the SDK, repeat with the output and
-scratch limits each one byte short, then require an exact-budget retry.
+Download its 1,345,064 bytes through the SDK. Repeat with the unmodified
+short budget, then the output and scratch limits each one byte short,
+then require an exact-budget retry. For the short budget require a full
+first pass, bounded partial postprocessing in private scratch, no refused
+scratch growth and **no returned file**. This distinguishes a writer
+refusal from a geometry, timeout or scratch failure.
 Separately exercise stale, partially outside and unsupported jobs, and
 cancel both single- and two-tool slices during processing. Check the
 original input after each request, wait for worker closure and report
@@ -272,6 +276,21 @@ are bytes. `high.anon`, `high.file` and `high.shmem` are nearby readings,
 not an atomic partition: shared memory is included in file pages. Short
 spikes can escape sampling. These numbers include Node and Chromium;
 they are neither WASM capacity nor a per-process allocation trace.
+
+`capacity.standard` records the normal diagnostic limits and actual
+failures on this build and browser. It must not count an expanded success
+as a normal-budget success:
+
+| U1 nine-knurl mesh | Required short-budget outcome |
+| --- | --- |
+| 1 mm tall, 0.20 mm layers (`wide`) | Output limit during postprocessing |
+| 140 mm tall, 0.10 mm (`nine-fine`) | Height limit before scratch growth |
+| 140 mm tall, doubled in Z at 0.20 mm (`nine-scaled`) | Same early height refusal |
+| 140 mm tall, 0.20 mm (`nine`) | 60 s timeout; only measured with `--capacity` |
+
+All four use 4,032 triangles. Geometry admission alone cannot establish
+a supported workload. Missing cases are unmeasured, not passes. No
+product workload, other browser or execution target inherits these results.
 
 The [native driver](reference.patch) reads the original profile chains,
 loads two separate STLs for the pair and one for the knurls, and calls

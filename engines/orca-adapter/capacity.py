@@ -11,6 +11,7 @@ NINE_OUTPUT = "f19ce52d6a3c85b154a6a376a02e0eb78fcac07dad2ea254dfe421e82412d3c9"
 WIDE = "866c4e2c99cb3cff4da554b31315e0219438cae762993ced72e285e4030ee5db"
 WIDE_OUTPUT = "aaf9f1c8242b74b508fd31698140fdd84bcdd3f87c673b5414edf874422307d8"
 NATIVE = "e5e1ce950ab4af408482a17ace76d95644285a12157fecd76b6b8ed148ea84bd"
+STANDARD = {"outputBytes": 512 * 1024, "scratchBytes": 8 * 1024**2, "timeoutMs": 60_000}
 
 
 def native_digest(path):
@@ -134,6 +135,46 @@ def check_compact(capture):
                 raise ValueError("unexpected compact capacity")
 
 
+def check_standard(name, row):
+    expected = "timeout" if name == "nine" else "limit"
+    if row["budget"] != STANDARD or row["failure"] != expected or not row["loaded"]:
+        raise ValueError(f"wrong standard refusal: {name}")
+    if name in ("nine-fine", "nine-scaled") and row["evidence"]["scratchBytes"]:
+        raise ValueError(f"height refusal after scratch growth: {name}")
+    return expected
+
+
+def standard_limits(capture, wide):
+    """Separate actual short-budget refusals from successful expanded runs."""
+    cases = {
+        "wide": capture["expanded"]["standard"],
+        "nine-fine": capture["refusals"]["nine-fine"],
+        "nine-scaled": capture["refusals"]["nine-scaled"],
+    }
+    if capture["large"] is not None:
+        cases["nine"] = capture["large"]["standard"]
+    check_wide(cases["wide"]["evidence"], wide)
+    return {
+        "budget": STANDARD,
+        "failures": {name: check_standard(name, row) for name, row in cases.items()},
+        "wide": cases["wide"]["evidence"],
+    }
+
+
+def check_wide(evidence, control):
+    # The bounded writer rejects a whole block before it reaches MEMFS.
+    written = evidence["postBytes"]
+    if not 0 < written <= STANDARD["outputBytes"] < control["output"]["bytes"]:
+        raise ValueError("wrong standard output boundary")
+    if evidence["refusedGrowth"] or evidence["scratchBytes"] > STANDARD["scratchBytes"]:
+        raise ValueError("unexpected standard scratch refusal")
+    if evidence["firstPassBytes"] != control["firstPass"]:
+        raise ValueError("different standard first pass")
+    overhead = control["scratch"] - control["output"]["bytes"]
+    if evidence["scratchBytes"] - written != overhead:
+        raise ValueError("unexpected standard scratch accounting")
+
+
 def evaluate(capture, jobs, root, variant):
     if variant == "compact":
         check_compact(capture)
@@ -147,6 +188,7 @@ def evaluate(capture, jobs, root, variant):
         "closed": capture["closed"],
         "peakBytes": capture["peak"],
         "refusals": capture["refusals"],
+        "standard": standard_limits(capture, wide["runs"][0]),
         "wide": wide,
         "oneByteShort": check_boundaries(
             capture["expanded"]["boundaries"], wide["runs"][0]
