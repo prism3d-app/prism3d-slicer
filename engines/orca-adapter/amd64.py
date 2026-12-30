@@ -1,0 +1,29 @@
+"""Stage the AMD64 compiler for the plate target, never the frozen proof."""
+
+import sys
+from pathlib import Path
+
+from engines.orca.inputs import verified
+
+BASE = "ceb8972477e96662012ec8293654131deb319b1ef4f283da2e38380ee4876d73"
+# Platform leaves of the same emscripten/emsdk:6.0.10 index.
+ARM64 = "ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd"
+AMD64 = "d4d9b9a07e28f8795ebca83b4b3bf98febb65f956e1364ac32483eea3d99bd8f"
+
+
+def stage(path):
+    source = verified(path, BASE).decode()
+    deps = f"FROM emscripten/emsdk@sha256:{ARM64} AS deps\n"
+    if source.count(deps) != 1:
+        raise ValueError("unexpected frozen emsdk stage")
+    # The selected buildx worker can differ from the local Docker daemon.
+    return source.replace(
+        deps,
+        f"FROM emscripten/emsdk@sha256:{AMD64} AS deps\n"
+        "ARG BUILDPLATFORM\n"
+        'RUN --network=none test "$BUILDPLATFORM" = linux/amd64\n',
+    )
+
+
+if __name__ == "__main__":
+    sys.stdout.write(stage(Path("engines/orca/Dockerfile")))
