@@ -13,6 +13,7 @@ class Record {
     std::array<char, 16 * 1024> bytes{};
     uint32_t used = 0;
     uint32_t calls = 0;
+    bool finished = false;
 
     template<class T>
     void put(T value)
@@ -56,7 +57,11 @@ class Record {
     }
 
 public:
-    void reset() { used = calls = 0; }
+    void reset()
+    {
+        used = calls = 0;
+        finished = false;
+    }
 
     template<class Layer>
     void classified(const Layer &layer)
@@ -75,6 +80,8 @@ public:
     template<class Group, class Fill, class Params>
     void pattern(uint32_t index, const Group &group, const Fill &f, const Params &p)
     {
+        if (!used || finished)
+            throw std::logic_error("fill call outside layer");
         ++calls;
         word(index);
         word(group.region_id);
@@ -112,10 +119,39 @@ public:
         surface(group.surface);
     }
 
+    // make_fills moves each element, not the expolygons vector. Its size
+    // still gives the expected number of calls, including clipped groups
+    // with none. Require this independent end-of-loop observation.
+    template<class Groups>
+    void finish(const Groups &groups)
+    {
+        if (!used || finished)
+            throw std::logic_error("unexpected end of fill layer");
+        word(groups.size());
+        auto remaining = calls;
+        for (const auto &group : groups) {
+            const auto count = group.expolygons.size();
+            if (count > remaining)
+                throw std::logic_error("missing fill dispatch");
+            remaining -= count;
+            word(count);
+        }
+        if (remaining)
+            throw std::logic_error("extra fill dispatch");
+        finished = true;
+    }
+
+    const char *failure() const
+    {
+        if (!used)
+            return "missing classification";
+        return finished ? nullptr : "missing end of fill layer";
+    }
+
     template<class Write>
     bool emit(Write write) const
     {
-        return calls && write(reinterpret_cast<const char *>(&used), sizeof(used)) &&
+        return finished && write(reinterpret_cast<const char *>(&used), sizeof(used)) &&
                write(reinterpret_cast<const char *>(&calls), sizeof(calls)) &&
                write(bytes.data(), used);
     }
@@ -145,6 +181,9 @@ Record *begin_layer(const Layer &layer)
 template<class Write, class Point>
 bool emit(Write write, const Point &shift)
 {
+    for (const auto &record : records)
+        if (record.failure())
+            return false;
     const int32_t xy[]{shift.x(), shift.y()};
     if (!write(reinterpret_cast<const char *>(xy), sizeof(xy)))
         return false;

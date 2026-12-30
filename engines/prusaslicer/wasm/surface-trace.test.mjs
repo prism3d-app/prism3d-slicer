@@ -35,10 +35,14 @@ function trace(plan, changes = {}) {
   for (const layer of [1, 3, 14, 15]) {
     const start = offset, change = changes[layer] ?? {};
     const calls = change.calls ?? [{}, { type: 0, pattern: 1 }];
-    words(0, calls.length, layer, 2);
-    surface(4);
-    surface(0, change.holeX);
+    words(0, calls.length, layer, change.empty ? 0 : 2);
+    if (!change.empty) {
+      surface(4);
+      surface(0, change.holeX);
+    }
     calls.forEach((params, i) => call(layer, i, params));
+    const sizes = change.groupSizes ?? calls.map(() => 1);
+    if (!change.unfinished) words(sizes.length, ...sizes);
     bytes.writeUInt32LE(offset - start - 8, start);
   }
   return Buffer.concat([bytes.subarray(0, offset), plan]);
@@ -80,6 +84,34 @@ test("reject each observer's drift against its own complete baseline", () => {
   assert.throws(() => compareSurfaces(control, trace(reference), trace(reference)), /browser observer changed/);
   const extra = Buffer.concat([trace(Buffer.of(0)), actual]);
   assert.throws(() => compareSurfaces(control, trace(reference), extra), /extra trace bytes/);
+});
+
+test("an empty layer and an empty clipped group are both complete and distinguishable", () => {
+  const changes = {
+    1: { empty: true, calls: [] },
+    3: { calls: [], groupSizes: [0] },
+  };
+  const reports = compareSurfaces(control, trace(reference, changes), trace(actual, changes));
+  assert.deepEqual(reports[0].native, { classified: [], calls: [], groupSizes: [] });
+  assert.deepEqual(reports[1].browser, {
+    classified: ["internalSolid", "top"], calls: [], groupSizes: [0],
+  });
+  assert.equal(reports[0].grouped, null);
+  assert.equal(reports[1].grouped, null);
+  const browser = trace(actual, { ...changes, 3: { calls: [], groupSizes: [] } });
+  assert.deepEqual(compareSurfaces(control, trace(reference, changes), browser)[1].grouped,
+    { field: "groupSizes.length", native: 1, browser: 0 });
+});
+
+test("zero calls cannot hide missing instrumentation, dropped groups or a known divergent fill", () => {
+  const check = layer => compareSurfaces(control, trace(reference), trace(actual, { 1: layer }));
+  assert.throws(() => check({ calls: [], unfinished: true }), /truncated/);
+  assert.throws(() => check({ calls: [], groupSizes: [1] }), /missing fill dispatch/);
+  assert.throws(() => check({ groupSizes: [1] }), /extra fill dispatch/);
+  assert.throws(() => check({ groupSizes: [2] }), /unexpected fill group/);
+  assert.throws(() => check({ empty: true }), /without classified surfaces/);
+  const empty = { 14: { empty: true, calls: [] } };
+  assert.throws(() => compareSurfaces(control, trace(reference, empty), trace(actual)), /divergent fill/);
 });
 
 test("a damaged surface record cannot absorb the next layer or allocate from untrusted counts", () => {

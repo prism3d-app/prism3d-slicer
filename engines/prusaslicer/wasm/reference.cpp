@@ -94,11 +94,15 @@ void plan(const std::string &name, const indexed_triangle_set &mesh)
     std::ofstream out(name + ".plan", std::ios::binary);
     out.exceptions(std::ios::badbit | std::ios::failbit);
 #ifdef PRUSA_SURFACE_TRACE
+    namespace trace = prism3d::prusa::surface_trace;
+    for (size_t i = 0; i < trace::layers.size(); ++i)
+        if (const char *reason = trace::records[i].failure())
+            throw std::runtime_error(name + " layer " + std::to_string(trace::layers[i]) + ": " + reason);
     if (!prism3d::prusa::surface_trace::emit([&](const char *p, size_t n) {
             out.write(p, n);
             return true;
         }, shift))
-        throw std::runtime_error("missing native fill calls");
+        throw std::runtime_error(name + ": native surface trace write failed");
 #endif
     for (const auto *layer : object.layers()) {
         write_word(out, std::lround(layer->print_z * 1000));
