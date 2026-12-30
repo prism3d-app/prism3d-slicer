@@ -1,4 +1,4 @@
-"""Build and inspect a relocatable ARM64 object. Never load or execute it."""
+"""Build and inspect ARM64 partial links. Never load or execute either object."""
 
 import hashlib
 import json
@@ -7,8 +7,17 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
+if __package__:
+    from . import backup
+else:
+    import backup
+
 ROOT = Path(__file__).parent
 OBJECT = Path("build/carbon.o")
+ISOLATED = Path("build/isolated.o")
+# #152: reviewed ARM64 runs 52794079405 and 52794100356.
+CONTROL = "4d966b7146870940cab040770f7b673f576f046b361d68ad65338de9f448eaf9"
+INVENTORY = "3f19ca1ff62a7b180a840c04047c29adb8f2a71a795be959bc01430b58488459"
 ENTRIES = (
     "PresetBundle::load_vendor_configs_from_json",
     "PresetBundle::full_config",
@@ -27,7 +36,7 @@ ENTRIES = (
     "GCodeProcessor::finalize",
     "GCodeProcessor::process_elegoo_M6211",
 )
-BACKUP = ("save_object_mesh", "delete_object_mesh", "remove_backup")
+BACKUP = {"save_object_mesh": 2, "delete_object_mesh": 1, "remove_backup": 1}
 
 
 def fixture():
@@ -40,64 +49,97 @@ def fixture():
     Path("black.stl").write_bytes(data)
 
 
-def inspect_symbols(symbols):
+def inspect_symbols(symbols, required=ENTRIES):
     defined = set(re.findall(r" T Slic3r::([\w:]+)\(", symbols))
-    missing = sorted(set(ENTRIES) - defined)
+    missing = sorted(set(required) - defined)
     if missing or not re.search(r" T main$", symbols, re.MULTILINE):
         raise ValueError(f"missing Carbon link root or definitions: {missing}")
     forbidden = re.search(
         r"\b(?:wx[A-Z]\w*|Slic3r::(?:GUI::|Model::read_from_step|run_post_process_scripts|"
-        r"_BBS_Backup_Manager::|PrinterNetwork)|sentry_|curl_easy_|elegoolink::|agora::)",
+        r"PrinterNetwork)|_BBS_Backup_Manager|sentry_|curl_easy_|elegoolink::|agora::)",
         symbols,
     )
     if forbidden:
         raise ValueError(f"review non-core symbol: {forbidden[0]}")
 
 
-def check_backup_edges(unresolved, relocations):
-    # An undefined symbol alone need not be called by any retained section.
+def check_calls(relocations, expected):
+    if "_BBS_Backup_Manager" in relocations:
+        raise ValueError("unexpected manager relocation")
     calls = Counter(re.findall(r"R_AARCH64_CALL26\s+Slic3r::(\w+)\(", relocations))
-    for name in BACKUP:
-        if not calls[name] or not any(
-            s.startswith(f"Slic3r::{name}(") for s in unresolved
-        ):
+    for name, count in expected.items():
+        if calls[name] != count:
             raise ValueError(f"review changed backup boundary: {name}")
-        print(f"Unresolved {name}: {calls[name]} retained call sites")
+        print(f"{name}: {count} retained call sites")
 
 
-def report(symbols, relocations):
-    inspect_symbols(symbols)
-    unresolved = sorted(re.findall(r"^\s+U (.+)$", symbols, re.MULTILINE))
-    check_backup_edges(unresolved, relocations)
+def digests(path, unresolved):
+    inventory = "".join(line + "\n" for line in unresolved).encode()
+    with path.open("rb") as candidate:
+        return (
+            hashlib.file_digest(candidate, "sha256").hexdigest(),
+            hashlib.sha256(inventory).hexdigest(),
+        )
+
+
+def report(path, unresolved, hashes):
     owners = Counter()
     for symbol in unresolved:
         match = re.match(r"Slic3r::(\w+)::", symbol)
         if match:
             owners[match[1]] += 1
     print(
-        f"ECC04 NO-GO: {len(ENTRIES)} definitions, {len(unresolved)} undefined symbols"
+        f"ECC04 {path.name} NO-GO: {len(ENTRIES)} lifecycle definitions, "
+        f"{len(unresolved)} undefined symbols"
     )
     print("Largest unresolved Slic3r groups:", owners.most_common(10))
-    inventory = "".join(line + "\n" for line in unresolved).encode()
-    print("Proposed SHA-256 (build only, not reviewed):")
-    print(hashlib.sha256(inventory).hexdigest(), " undefined symbols")
-    with OBJECT.open("rb") as candidate:
-        print(hashlib.file_digest(candidate, "sha256").hexdigest(), " carbon.o")
+    obj, inventory = hashes
+    print(inventory, " undefined symbols")
+    print(f"{obj}  {path.name}")
+
+
+def inspect_object(path, required, calls):
+    header = subprocess.check_output(["readelf", "-h", path], text=True)
+    if not re.search(r"Type:\s+REL ", header) or not re.search(
+        r"Machine:\s+AArch64", header
+    ):
+        raise ValueError("expected an ARM64 relocatable object")
+    symbols = subprocess.check_output(["nm", "-C", path], text=True)
+    inspect_symbols(symbols, required)
+    check_calls(subprocess.check_output(["objdump", "-rC", path], text=True), calls)
+    return sorted(re.findall(r"^\s+U (.+)$", symbols, re.MULTILINE))
+
+
+def check_isolation(original, isolated):
+    hooks = {f"Slic3r::{name}" for name in BACKUP}
+    if not hooks.issubset(s.partition("(")[0] for s in original):
+        raise ValueError("missing unresolved backup hook in control")
+    # Distinct ABI symbols can demangle to the same name. Keep multiplicities.
+    remaining = [s for s in original if s.partition("(")[0] not in hooks]
+    if "abort" not in remaining:
+        remaining.append("abort")
+    if sorted(remaining) != isolated:
+        removed = Counter(remaining) - Counter(isolated)
+        added = Counter(isolated) - Counter(remaining)
+        raise ValueError(f"unexpected unresolved delta: {removed=}, {added=}")
 
 
 def main():
     fixture()
     subprocess.run(["cmake", "-GNinja", "-S", str(ROOT), "-B", "build"], check=True)
     subprocess.run(["cmake", "--build", "build", "-j1"], check=True)
-    header = subprocess.check_output(["readelf", "-h", OBJECT], text=True)
-    if not re.search(r"Type:\s+REL ", header) or not re.search(
-        r"Machine:\s+AArch64", header
-    ):
-        raise ValueError("expected an ARM64 relocatable object")
-    report(
-        subprocess.check_output(["nm", "-gC", OBJECT], text=True),
-        subprocess.check_output(["objdump", "-rC", OBJECT], text=True),
-    )
+    original = inspect_object(OBJECT, ENTRIES, BACKUP)
+    hashes = digests(OBJECT, original)
+    if hashes != (CONTROL, INVENTORY):
+        raise ValueError("unreviewed Carbon control")
+    print("Verified control SHA-256:")
+    report(OBJECT, original, hashes)
+    backup.build_isolated()
+    required = (*ENTRIES, *BACKUP, backup.REFUSAL)
+    isolated = inspect_object(ISOLATED, required, {**BACKUP, backup.REFUSAL: 2})
+    check_isolation(original, isolated)
+    print("Proposed SHA-256 (build only, not reviewed):")
+    report(ISOLATED, isolated, digests(ISOLATED, isolated))
 
 
 if __name__ == "__main__":

@@ -35,14 +35,23 @@ add_library(lifecycle OBJECT
     ${core}/Model.cpp ${core}/BuildVolume.cpp ${core}/Format/STL.cpp
     ${core}/TriangleMesh.cpp ${core}/TriangleMeshSlicer.cpp
     ${core}/PresetBundle.cpp ${core}/Preset.cpp ${core}/Config.cpp ${core}/PrintConfig.cpp)
-target_compile_definitions(lifecycle PRIVATE BOOST_ALL_DYN_LINK NDEBUG BBL_RELEASE_TO_PUBLIC=1
-    USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
-target_compile_options(lifecycle PRIVATE -ffunction-sections -fdata-sections -fsigned-char -ffp-contract=off)
-target_include_directories(lifecycle PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${core} ${deps}
-    ${deps}/clipper2/Clipper2Lib/include ${deps}/libigl ${deps}/miniz ${deps}/expat
-    ${deps}/qhull/src /usr/include/eigen3)
+add_library(guards OBJECT EXCLUDE_FROM_ALL backup.cpp)
+foreach(target lifecycle guards)
+    target_compile_definitions(${target} PRIVATE BOOST_ALL_DYN_LINK NDEBUG BBL_RELEASE_TO_PUBLIC=1
+        USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
+    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -fsigned-char -ffp-contract=off)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${core} ${deps}
+        ${deps}/clipper2/Clipper2Lib/include ${deps}/libigl ${deps}/miniz ${deps}/expat
+        ${deps}/qhull/src /usr/include/eigen3)
+endforeach()
 
 # Keep only sections reachable from this plate. Intentionally not an executable.
 add_custom_target(partial ALL
     COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o carbon.o $<TARGET_OBJECTS:lifecycle>
     DEPENDS lifecycle COMMAND_EXPAND_LISTS VERBATIM)
+
+# Only build.py requests this after verifying the original object and inventory.
+add_custom_target(isolated
+    COMMAND ${CMAKE_LINKER} -r --gc-sections -u main -o isolated.o
+        $<TARGET_OBJECTS:lifecycle> $<TARGET_OBJECTS:guards>
+    DEPENDS lifecycle guards COMMAND_EXPAND_LISTS VERBATIM)
