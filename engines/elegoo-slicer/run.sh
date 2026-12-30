@@ -4,8 +4,8 @@ set -eu
 cd "$(dirname "$0")"
 case "$*" in
     "") script=capture.py ;;
-    --factory) script=check.py ;;
-    *) echo "usage: $0 [--factory]" >&2; exit 2 ;;
+    --factory|--walls) script=check.py ;;
+    *) echo "usage: $0 [--factory|--walls]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="elegoo-reference:$(basename "$stage")"
@@ -23,14 +23,15 @@ cp fixtures.py capture.py release.sha256 profiles.sha256 factory/check.py factor
 docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f Dockerfile "$stage"
 input=/dev/null
 if test "$script" = check.py; then
-    cp factory/CMakeLists.txt factory/probe.cpp factory/build.sh "$stage/"
+    cp factory/CMakeLists.txt factory/probe.cpp factory/build.sh \
+        factory/geometry.cmake factory/geometry.cpp ECC.json ECC2.json "$stage/"
     docker build --platform linux/arm64 --iidfile "$stage/probe" -t "$probe" -f factory/Dockerfile "$stage"
     input="$stage/settings.json"
     docker run --rm --pull never --platform linux/arm64 --network none --read-only \
         --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
-        --cpus 2 --memory 6g --memory-swap 6g --pids-limit 128 --ulimit core=0 \
+        --cpus 1 --memory 4g --memory-swap 4g --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,exec,size=1g,mode=1777 \
-        "$(cat "$stage/probe")" timeout -k 5 480 sh /probe/build.sh > "$input"
+        "$(cat "$stage/probe")" timeout -k 5 900 sh /probe/build.sh "$1" > "$input"
 fi
 status=0
 for target in ECC ECC2; do
@@ -38,7 +39,7 @@ for target in ECC ECC2; do
         --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
         --cpus 2 --memory 2g --memory-swap 2g --pids-limit 128 --ulimit core=0 \
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
-        "$(cat "$stage/image")" timeout -k 5 90 python3 -B "/$script" "$target" \
+        "$(cat "$stage/image")" timeout -k 5 90 python3 -B "/$script" "$target" "$@" \
         < "$input" > "$stage/$target.json" && diff -u "$target.json" "$stage/$target.json"; then
         echo "$target reproduced"
     else

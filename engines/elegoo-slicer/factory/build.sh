@@ -1,12 +1,36 @@
 #!/bin/sh
-# Only in the offline, bounded ARM64 container. Keep stdout for the settings.
+# Only in the offline, bounded ARM64 container. Keep stdout for the comparison.
 set -eu
-cmake -GNinja -S /probe -B build >&2
+geometry=OFF
+binary=9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2
+libraries=01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8
+if test "$1" = --walls; then
+    geometry=ON
+    binary=efd8c3f5d719f91d60a04c957ae4b9054b5d12813a66afd299afbbdaea912db5
+    libraries=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2
+    python3 -I -c '
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "/probe")
+from fixtures import box, digest
+for name, x, target, colour in [
+    ("black", 124, "ECC", "black"),
+    ("left", 116, "ECC2", "black"),
+    ("white", 132, "ECC2", "white"),
+]:
+    data = box(x)
+    inputs = json.loads(Path(f"/probe/{target}.json").read_bytes())["inputs"]
+    if digest(data) != inputs[colour + ".stl"]:
+        raise ValueError("changed mesh")
+    Path(name + ".stl").write_bytes(data)
+'
+fi
+cmake -GNinja -S /probe -B build -DGEOMETRY="$geometry" >&2
 cmake --build build -j1 >&2
-echo '9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2  build/factory' | sha256sum -c - >&2
+echo "$binary  build/factory" | sha256sum -c - >&2
 /lib/ld-linux-aarch64.so.1 --list build/factory > loader
 awk '/ => / {print $3} /ld-linux/ {print $1}' loader | sort | xargs sha256sum > libraries
-echo '01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8  libraries' | sha256sum -c - >&2
+echo "$libraries  libraries" | sha256sum -c - >&2
 
 timeout -k 2 30 build/factory > actual 2>&1 || { cat actual >&2; exit 1; }
 cat actual >&2
@@ -18,5 +42,7 @@ EOF
 python3 -I -c '
 import json
 from pathlib import Path
-print(json.dumps({p.stem: p.read_text() for p in Path.cwd().glob("ECC*.json")}))
+bundle = {p.stem: p.read_text() for p in Path.cwd().glob("ECC*.json")}
+bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.walls")})
+print(json.dumps(bundle))
 '

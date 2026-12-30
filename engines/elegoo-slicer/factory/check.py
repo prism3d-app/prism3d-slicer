@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -79,7 +80,68 @@ def check_control(target, flat, release):
             raise ValueError(f"not an identical second value: {key}")
 
 
-def check_plate(target, bed, control, pins, bundle):
+def collect_move(moves, line):
+    if re.fullmatch(r"G1 X[\d.]+ Y[\d.]+ E[\d.]+", line):
+        moves.append(line)
+    elif " E" in line and (" X" in line or " Y" in line):
+        raise ValueError(f"unexpected wall move: {line}")
+
+
+def release_walls(target, data):
+    """Project the pinned executable block into tool-major order, not print order."""
+    _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
+    body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+    layers = {"ECC": {"T0": {}}, "ECC2": {"T0": {}, "T1": {}}}[target]
+    z = tool = moves = None
+    for line in body.splitlines():
+        if line.startswith(";Z:"):
+            z, moves = line[3:], None
+        elif re.fullmatch(r"T\d+", line):
+            tool, moves = line, None
+        elif line in (";TYPE:Inner wall", ";TYPE:Outer wall"):
+            moves = []
+            layers[tool].setdefault(z, []).append((line[6:], moves))
+        elif line.startswith((";TYPE:", ";WIPE_START")):
+            moves = None
+        elif moves is not None and line.startswith(("G1 ", "G2 ", "G3 ")):
+            collect_move(moves, line)
+    return wall_trace(layers)
+
+
+def layer_trace(tool, z, walls):
+    expected = ["Outer wall"] if z == "1" else ["Inner wall", "Outer wall"]
+    if [role for role, _ in walls] != expected:
+        raise ValueError(f"{tool} Z{z}: unexpected perimeter sequence")
+    yield f"{tool} Z{z}"
+    for role, moves in walls:
+        if len(moves) != 4:
+            raise ValueError(f"{tool} Z{z}: incomplete square")
+        yield role
+        yield from moves
+
+
+def wall_trace(layers):
+    lines = []
+    for tool, by_z in layers.items():
+        if list(by_z) != ["0.2", "0.4", "0.6", "0.8", "1"]:
+            raise ValueError(f"{tool}: unexpected wall layers")
+        for z, walls in by_z.items():
+            lines.extend(layer_trace(tool, z, walls))
+    return "\n".join(lines) + "\n"
+
+
+def compare_walls(target, bed, trace, data):
+    expected = release_walls(target, data)
+    if trace != expected:
+        raise ValueError(f"{target} {bed}: source and release wall traces differ")
+    print(
+        f"{target} {bed} NO-GO: {trace.count('G1 ')} identical wall XY/E moves, "
+        f"trace SHA-256 {hashlib.sha256(trace.encode()).hexdigest()}",
+        file=sys.stderr,
+    )
+
+
+def check_plate(target, bed, control, pins, bundle, mode):
     import capture
 
     source = pinned(bundle[f"{target}_{bed}"].encode(), pins["source"])
@@ -98,6 +160,8 @@ def check_plate(target, bed, control, pins, bundle):
     check_control(target, flat, release)
     if data.splitlines().count(b"; extruder_clearance_radius = 68") != 1:
         raise ValueError("clearance not in G-code metadata")
+    if mode == "--walls":
+        compare_walls(target, bed, bundle[f"{target}_{bed}.walls"], data)
     delta = capture.changed(flat, release)
     print(
         f"{target} {bed} NO-GO: {len(delta)} changes vs flattened control; "
@@ -107,7 +171,7 @@ def check_plate(target, bed, control, pins, bundle):
     )
 
 
-def main(target):
+def main(target, mode):
     import capture
 
     pins = json.loads(Path("/pins.json").read_bytes())[target]
@@ -115,7 +179,7 @@ def main(target):
     prepare(target, bundle, pins, Path("/tmp/presets"))
     control = capture.report(target)
     for bed in ("textured", "cool"):
-        check_plate(target, bed, control, pins[bed], bundle)
+        check_plate(target, bed, control, pins[bed], bundle, mode)
     print(json.dumps(control, indent=2, sort_keys=True))
 
 
