@@ -141,6 +141,98 @@ def compare_walls(target, bed, trace, data):
     )
 
 
+def xy_move(line):
+    return line.startswith(("G0 ", "G1 ", "G2 ", "G3 ")) and (
+        " X" in line or " Y" in line
+    )
+
+
+def change_lines(lines):
+    changes = [i for i, line in enumerate(lines) if line.startswith("M6211 ")]
+    tools = [i for i, line in enumerate(lines) if re.fullmatch(r"T\d+", line)]
+    if tools != [i + 1 for i in changes]:
+        raise ValueError("unpaired change tool")
+    if not changes:
+        return [], lines
+    (i,) = changes
+    if not i or not lines[i - 1].startswith("G1 Z"):
+        raise ValueError("missing change lift")
+    return lines[i - 1 : i + 2], lines[i + 2 :]
+
+
+def tower_trace(block):
+    """Project the type 2 generator, not approach hops or exit retractions."""
+    _, body = block.split("; CP TOOLCHANGE START\n")
+    change, lines = change_lines(body.partition(";WIPE_START\n")[0].splitlines())
+    # Keep every translated tower XY command including F, E and whitespace.
+    moves = [line for line in lines if xy_move(line)]
+    if not moves:
+        raise ValueError("empty tower")
+    return ["Tower", *change, *moves, "End tower"]
+
+
+def source_paths(trace):
+    model, *blocks = trace.split("Tower\n")
+    lines = model.splitlines()
+    for block in blocks:
+        tower, model = block.split("End tower\n")
+        lines.extend(tower_trace(tower))
+        lines.extend(model.splitlines())
+    return lines
+
+
+def release_model(model, tool, z):
+    """One uninterrupted model run. Wall completeness is also checked per tool."""
+    if re.search(r"(?m)^T\d+$", model):
+        raise ValueError("unexpected tool change outside tower")
+    started = False
+    for section in model.split(";TYPE:")[1:]:
+        role, body = section.split("\n", 1)
+        moves = filter(xy_move, body.partition(";WIPE_START\n")[0].splitlines())
+        if role in ("Inner wall", "Outer wall"):
+            if not started:
+                yield f"{tool} Z{z}"
+                started = True
+            yield role
+            yield from (move for move in moves if " E" in move)
+        elif role in ("Bottom surface", "Top surface"):
+            yield role
+            yield from moves
+        elif role not in ("Internal solid infill", "Custom"):
+            raise ValueError(f"unexpected feature: {role}")
+
+
+def release_paths(data):
+    _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
+    body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+    start, *layers = body.split(";Z:")
+    *_, tool = re.findall(r"(?m)^T\d+$", start)
+    for layer in layers:
+        z, body = layer.split("\n", 1)
+        model, *blocks = body.split("SET_CONDITION A=WIPE_TOWER\n")
+        yield from release_model(model, tool, z)
+        for block in blocks:
+            tower, model = block.split("SET_CONDITION_END A=WIPE_TOWER\n")
+            trace = tower_trace(tower)
+            yield from trace
+            tool = next((line for line in trace if re.fullmatch(r"T\d+", line)), tool)
+            yield from release_model(model, tool, z)
+
+
+def compare_paths(target, bed, trace, data):
+    actual = source_paths(trace)
+    expected = list(release_paths(data))
+    if not actual or actual != expected:
+        raise ValueError(f"{target} {bed}: scheduled paths differ")
+    digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
+    print(
+        f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
+        f"scheduled G1 lines, {actual.count('Tower')} tower blocks, SHA-256 {digest}; "
+        "interior fill, gap pass and full travel/export not checked",
+        file=sys.stderr,
+    )
+
+
 def check_plate(target, bed, control, pins, bundle, mode):
     import capture
 
@@ -160,8 +252,10 @@ def check_plate(target, bed, control, pins, bundle, mode):
     check_control(target, flat, release)
     if data.splitlines().count(b"; extruder_clearance_radius = 68") != 1:
         raise ValueError("clearance not in G-code metadata")
-    if mode == "--walls":
+    if mode in ("--walls", "--paths"):
         compare_walls(target, bed, bundle[f"{target}_{bed}.walls"], data)
+    if mode == "--paths":
+        compare_paths(target, bed, bundle[f"{target}_{bed}.paths"], data)
     delta = capture.changed(flat, release)
     print(
         f"{target} {bed} NO-GO: {len(delta)} changes vs flattened control; "

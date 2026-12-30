@@ -9,7 +9,9 @@ manufacturer source. **Use 68 mm, not the flattened control's 65 mm**, when
 comparing the resolved `extruder_clearance_radius`. This is not a physical
 clearance recommendation. A [source wall replay](factory/walls.md)
 also slices the same STLs and reproduces 36 Carbon and 72 Carbon 2
-wall extrusion commands per bed, not complete plate exports. Do not use
+wall extrusion commands per bed. [Scheduled paths](factory/paths.md)
+extend this to the top and bottom fill, top travels and Carbon 2 tower and
+filament changes in plate order, not complete plate exports. Do not use
 these results as an approved reference, package, print file or fallback.
 
 | Exact target | What reproduced on both beds | Decision and remaining evidence |
@@ -33,6 +35,8 @@ sh engines/elegoo-slicer/run.sh
 sh engines/elegoo-slicer/run.sh --factory
 # Include those checks and compare source-generated classic walls:
 sh engines/elegoo-slicer/run.sh --walls
+# Include all controls and compare ordered model and tower paths:
+sh engines/elegoo-slicer/run.sh --paths
 python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
@@ -104,7 +108,8 @@ ordinary offline CI test; it does not fetch or run the release.
    profiles. `--factory` runs a fourth invocation per bed using the
    [actual vendor preset loader](factory/README.md), without changing the
    earlier pins. `--walls` compares a separate source-generated trace
-   with this fourth invocation. This is not a GUI session or project
+   with this fourth invocation. `--paths` additionally compares the
+   ordered trace with that same slice. This is not a GUI session or project
    round trip.
 
 Both reports pin raw exports, STL and flattened input bytes, the executable

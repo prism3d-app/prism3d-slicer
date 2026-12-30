@@ -4,8 +4,8 @@ set -eu
 cd "$(dirname "$0")"
 case "$*" in
     "") script=capture.py ;;
-    --factory|--walls) script=check.py ;;
-    *) echo "usage: $0 [--factory|--walls]" >&2; exit 2 ;;
+    --factory|--walls|--paths) script=check.py ;;
+    *) echo "usage: $0 [--factory|--walls|--paths]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="elegoo-reference:$(basename "$stage")"
@@ -24,7 +24,8 @@ docker build --platform linux/amd64 --iidfile "$stage/image" -t "$tag" -f Docker
 input=/dev/null
 if test "$script" = check.py; then
     cp factory/CMakeLists.txt factory/probe.cpp factory/build.sh \
-        factory/geometry.cmake factory/geometry.cpp ECC.json ECC2.json "$stage/"
+        factory/geometry.cmake factory/geometry.cpp factory/paths.cmake \
+        factory/paths.cpp factory/paths.hpp ECC.json ECC2.json "$stage/"
     docker build --platform linux/arm64 --iidfile "$stage/probe" -t "$probe" -f factory/Dockerfile "$stage"
     input="$stage/settings.json"
     docker run --rm --pull never --platform linux/arm64 --network none --read-only \

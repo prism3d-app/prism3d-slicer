@@ -1,5 +1,5 @@
 // Closed v1.5.3.5 fixture: one untransformed, single-region STL per logical tool.
-// Only wall extrusions are emitted. This is not a printable G-code stream.
+// Emit comparison traces only, not a printable G-code stream.
 #include "ClipperUtils.hpp"
 #include "ElephantFootCompensation.hpp"
 #include "GCodeWriter.hpp"
@@ -10,6 +10,12 @@
 
 #include <fstream>
 #include <tbb/global_control.h>
+
+#include "paths.hpp"
+#ifdef PATHS
+#include "Fill/FillBase.hpp"
+#include "Geometry.hpp"
+#endif
 
 using namespace Slic3r;
 
@@ -41,11 +47,12 @@ struct LayerSlice {
     SurfaceCollection region;
 };
 
-// PrintRegion::flow for the three roles needed by LayerRegion::make_perimeters.
+// PrintRegion::flow for walls and solid surfaces.
 static Flow flow(const FullPrintConfig &cfg, const LayerSlice &layer, FlowRole role)
 {
     auto width = role == frExternalPerimeter ? cfg.outer_wall_line_width :
-                 role == frPerimeter ? cfg.inner_wall_line_width : cfg.internal_solid_infill_line_width;
+                 role == frPerimeter ? cfg.inner_wall_line_width :
+                 role == frTopSolidInfill ? cfg.top_surface_line_width : cfg.internal_solid_infill_line_width;
     if (layer.z == layer.height && cfg.initial_layer_line_width.value > 0)
         width = cfg.initial_layer_line_width;
     if (width.value == 0)
@@ -103,12 +110,11 @@ static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, con
 }
 
 static ExtrusionEntityCollection perimeters(const FullPrintConfig &cfg,
-                                            const std::vector<LayerSlice> &layers, size_t i)
+                                            const std::vector<LayerSlice> &layers, size_t i,
+                                            SurfaceCollection &fill, ExPolygons &overlap)
 {
     const auto &layer = layers[i];
     ExtrusionEntityCollection loops, gaps;
-    SurfaceCollection fill;
-    ExPolygons overlap;
     LayerRegionPtrs regions;
     PerimeterGenerator g(&layer.region, &regions, layer.height, layer.z - layer.height / 2,
                          flow(cfg, layer, frPerimeter), &cfg, &cfg, &cfg, false, 0,
@@ -152,18 +158,104 @@ static void emit_wall(std::ostream &out, GCodeWriter &writer, const FullPrintCon
     }
 }
 
-static void emit_object(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
-                        const char *file, unsigned tool)
+#ifdef PATHS
+static void require_solid_skins(const FullPrintConfig &cfg)
+{
+    if (cfg.ironing_type != IroningType::NoIroning ||
+        cfg.top_shell_layers.value < 1 || cfg.bottom_shell_layers.value < 1 ||
+        cfg.top_surface_density.value != 100 || cfg.bottom_surface_density.value != 100)
+        throw std::runtime_error("expected solid top and bottom without ironing");
+}
+
+static float skin_angle(const FullPrintConfig &cfg)
+{
+    if (!cfg.solid_infill_rotate_template.value.empty() || cfg.align_infill_direction_to_model)
+        throw std::runtime_error("unsupported infill orientation");
+    return Geometry::deg2rad(cfg.solid_infill_direction.value);
+}
+
+static void write_skin(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
+                       Polylines &paths, const Point &center, double volume)
+{
+    const auto offset = cfg.extruder_offset.values.front();
+    const double e = writer.filament()->e_per_mm(volume);
+    for (auto &path : paths) {
+        path.translate(center);
+        if (&path != &paths.front())
+            out << writer.travel_to_xy(path.first_point().cast<double>() * SCALING_FACTOR - offset);
+        for (const auto &line : path.lines())
+            out << writer.extrude_to_xy(line.b.cast<double>() * SCALING_FACTOR - offset,
+                                        e * unscale_(line.length()));
+    }
+}
+
+static void emit_skin(std::ostream &out, GCodeWriter &writer, const FullPrintConfig &cfg,
+                      const LayerSlice &layer, size_t i, SurfaceCollection &fill)
+{
+    if (fill.surfaces.size() != 1)
+        throw std::runtime_error("expected a single solid skin");
+    auto &surface = fill.surfaces.front();
+    const bool top = i != 0;
+    surface.surface_type = top ? stTop : stBottom;
+    FillParams params;
+    params.pattern = top ? cfg.top_surface_pattern.value : cfg.bottom_surface_pattern.value;
+    params.flow = flow(cfg, layer, top ? frTopSolidInfill : frSolidInfill);
+    params.extrusion_role = top ? erTopSolidInfill : erBottomSurface;
+    params.config = &cfg;
+    params.resolution = cfg.resolution.value;
+    params.layer_height = layer.height;
+    params.density = 1;
+    params.dont_adjust = false;
+    std::unique_ptr<Fill> generator(Fill::new_from_type(params.pattern));
+    // PrintObject centers its slices before fill rotation. Restore instance XY
+    // only after generation; rounding in plate space can reverse entire lines.
+    auto box = get_extents(layer.contours);
+    const Point center = box.center();
+    box.translate(-center);
+    surface.expolygon.translate(-center);
+    generator->set_bounding_box(box);
+    generator->layer_id = i;
+    generator->z = layer.z;
+    generator->angle = skin_angle(cfg);
+    generator->print_config = &cfg;
+    generator->print_object_config = &cfg;
+    generator->spacing = params.flow.spacing();
+    // Stop at monotonic polylines, before the CGAL-backed gap-fill pass.
+    // The comparison still requires every release skin XY and XY/E move.
+    auto paths = generator->fill_surface(&surface, params);
+    if (paths.empty())
+        throw std::runtime_error("empty skin");
+    out << ExtrusionEntity::role_to_string(params.extrusion_role) << "\n";
+    const double ratio = top ? cfg.top_solid_infill_flow_ratio.value : cfg.bottom_solid_infill_flow_ratio.value;
+    const auto actual = params.flow.with_spacing(generator->spacing);
+    write_skin(out, writer, cfg, paths, center, actual.mm3_per_mm() * cfg.print_flow_ratio.value * ratio);
+}
+#endif
+
+static ObjectLayers emit_object(std::ostream &trace, GCodeWriter &writer, const FullPrintConfig &cfg,
+                                const char *file, unsigned tool)
 {
     require_placement(cfg, tool);
     writer.toolchange(tool);
     const auto layers = slice_mesh_layers(cfg, load_box(file), tool);
+    ObjectLayers object;
     for (size_t i = 0; i < layers.size(); ++i) {
+        std::ostringstream out;
         out << "T" << tool << " Z" << layers[i].z << "\n";
-        auto loops = perimeters(cfg, layers, i);
+        SurfaceCollection fill;
+        ExPolygons overlap;
+        auto loops = perimeters(cfg, layers, i, fill, overlap);
         for (auto *entity : loops)
             emit_wall(out, writer, cfg, dynamic_cast<ExtrusionLoop &>(*entity));
+        const auto &layer = layers[i];
+        trace << out.str();
+#ifdef PATHS
+        if (i == 0 || i + 1 == layers.size())
+            emit_skin(out, writer, cfg, layer, i, fill);
+#endif
+        object.push_back({layer.z, layer.height, layer.contours.front().contour.area(), out.str()});
     }
+    return object;
 }
 
 void slice_walls(DynamicPrintConfig project, const std::string &target, bool cool)
@@ -179,12 +271,21 @@ void slice_walls(DynamicPrintConfig project, const std::string &target, bool coo
     cfg.apply(project, true);
     require_process(cfg);
     require_flow(cfg);
+#ifdef PATHS
+    require_solid_skins(cfg);
+#endif
     GCodeWriter writer;
     writer.apply_print_config(cfg);
     writer.set_extruders(dual ? std::vector<unsigned>{0, 1} : std::vector<unsigned>{0});
     std::ofstream out(target + (cool ? "_cool.walls" : "_textured.walls"));
     out.exceptions(std::ios::failbit | std::ios::badbit);
-    emit_object(out, writer, cfg, dual ? "left.stl" : "black.stl", 0);
+    std::vector<ObjectLayers> objects;
+    objects.push_back(emit_object(out, writer, cfg, dual ? "left.stl" : "black.stl", 0));
     if (dual)
-        emit_object(out, writer, cfg, "white.stl", 1);
+        objects.push_back(emit_object(out, writer, cfg, "white.stl", 1));
+#ifdef PATHS
+    std::ofstream paths(target + (cool ? "_cool.paths" : "_textured.paths"));
+    paths.exceptions(std::ios::failbit | std::ios::badbit);
+    write_paths(cfg, project, objects, paths);
+#endif
 }
