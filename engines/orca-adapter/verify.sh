@@ -7,14 +7,14 @@ guard=240
 variant=segmented
 out=target/orca-adapter
 usage() {
-    echo 'Usage: sh engines/orca-adapter/verify.sh [[--compact] --capacity] [APP]' >&2
+    echo 'Usage: sh engines/orca-adapter/verify.sh [[--compact] --capacity] [APP] | --extent --capacity APP' >&2
     exit 2
 }
-if [ "${1-}" = --compact ]; then
+if [ "${1-}" = --compact ] || [ "${1-}" = --extent ]; then
+    variant=${1#--}
+    out=target/orca-$variant
     shift
     [ "${1-}" = --capacity ] || usage
-    variant=compact
-    out=target/orca-compact
 fi
 if [ "${1-}" = --capacity ]; then
     shift
@@ -24,11 +24,14 @@ if [ "${1-}" = --capacity ]; then
 fi
 [ "$#" -le 1 ] || usage
 case "${1-}" in --*) usage ;; esac
+if [ "$variant" = extent ] && [ -z "${1-}" ]; then usage; fi
 src=engines/orca-adapter
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 python3 -B -m engines.orca-adapter.artifacts "$variant" > "$temp/lock"
-if [ "$variant" = compact ]; then
+if [ "$variant" = extent ]; then
+    sh "$src/extent-build.sh" >&2
+elif [ "$variant" = compact ]; then
     sh "$src/build.sh" --compact >&2
 else
     sh "$src/build.sh" >&2

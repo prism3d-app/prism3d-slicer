@@ -102,6 +102,29 @@ class CompactBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "catalog"):
             artifacts.reviewed("compact")
 
+    def test_extent_requires_a_separate_worker_on_the_exact_compact_link(self):
+        extent = artifacts.reviewed("extent")
+        recipe = evidence.build_inputs({}, "extent", extent)
+        self.assertIn("compact", recipe)
+        self.assertIn("engines/orca-adapter/extent.ts", recipe["extent"])
+        for name in ("artifacts.sha256", "compact.sha256"):
+            (self.root / name).write_bytes((artifacts.HERE / name).read_bytes())
+        self.enterContext(patch.object(artifacts, "HERE", self.root))
+        path = self.root / "extent.sha256"
+        with self.assertRaisesRegex(ValueError, "missing reviewed"):
+            artifacts.reviewed("extent")
+        path.write_bytes((self.root / "compact.sha256").read_bytes())
+        with self.assertRaisesRegex(ValueError, "only the compact worker"):
+            artifacts.reviewed("extent")
+        for name in ("catalog.json", "plate.mjs", "plate.wasm"):
+            drift = {**extent, name: "0" * 64}
+            path.write_text("".join(f"{digest}  {f}\n" for f, digest in drift.items()))
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "only the compact worker"),
+            ):
+                artifacts.reviewed("extent")
+
 
 class PlateProfiles(unittest.TestCase):
     def setUp(self):
@@ -166,8 +189,9 @@ class PlateProfiles(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def test_compact_requires_both_large_runs_inside_the_lower_ceiling(self):
-        with self.assertRaisesRegex(ValueError, "native capacity"):
-            capacity.evaluate({"large": None}, {}, None, "compact")
+        for variant in ("compact", "extent"):
+            with self.assertRaisesRegex(ValueError, "native capacity"):
+                capacity.evaluate({"large": None}, {}, None, variant)
         limit = 2047 * 1024**2
         capture = {
             group: {
@@ -175,13 +199,46 @@ class Evidence(unittest.TestCase):
             }
             for group in ("expanded", "large")
         }
-        capacity.check_compact(capture)
+        capacity.check_compact(capture, "compact")
         for group, runs in capture.items():
             for key in runs:
                 bad = deepcopy(capture)
                 bad[group][key]["evidence"]["capacity"] += 1
                 with self.subTest(group=group, key=key), self.assertRaises(ValueError):
-                    capacity.check_compact(bad)
+                    capacity.check_compact(bad, "compact")
+
+    def test_extent_requires_two_retired_passes_without_refunding_scratch(self):
+        row = {
+            "capacity": 1_925_644_288,
+            "firstPassBytes": 149_433_950,
+            "postBytes": 149_460_362,
+            "scratchBytes": 299_156_067,
+            "releasedBytes": 298_894_312,
+        }
+        capture = {
+            group: {key: {"evidence": row.copy()} for key in ("first", "repeat")}
+            for group in ("expanded", "large")
+        }
+        capacity.check_compact(capture, "extent")
+        for group, runs in capture.items():
+            for key in runs:
+                bad = deepcopy(capture)
+                del bad[group][key]["evidence"]["releasedBytes"]
+                with (
+                    self.subTest(group=group, key=key),
+                    self.assertRaisesRegex(ValueError, "extent scratch"),
+                ):
+                    capacity.check_compact(bad, "extent")
+        for change in (
+            {"releasedBytes": row["postBytes"]},
+            {"firstPassBytes": 0, "releasedBytes": row["postBytes"]},
+            {"scratchBytes": row["scratchBytes"] - row["releasedBytes"]},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "extent scratch"),
+            ):
+                capacity.check_released({**row, **change})
 
     def test_short_budgets_must_reach_the_same_final_block(self):
         control = {"firstPass": 11, "output": {"bytes": 15}, "scratch": 35}

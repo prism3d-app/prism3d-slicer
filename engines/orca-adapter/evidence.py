@@ -188,12 +188,16 @@ def build_inputs(manifest, variant, pins):
             )
         ),
     }
-    if variant == "compact":
+    if variant in ("compact", "extent"):
         recipe["compact"] = provenance.files(
             HERE / "compact.Dockerfile",
             HERE / "compact.py",
             HERE / "artifacts.sha256",
             Path("qualification/resources/history/history.patch"),
+        )
+    if variant == "extent":
+        recipe["extent"] = provenance.files(
+            HERE / "compact.sha256", HERE / "extent-build.sh", HERE / "extent.ts"
         )
     return recipe
 
@@ -265,7 +269,7 @@ def acquire(app):
 def main(variant, path, app=None):
     capture = json.loads(Path(path).read_bytes())
     pins = artifacts.reviewed(variant)
-    out = Path("target/orca-compact") if variant == "compact" else OUT
+    out = OUT if variant == "segmented" else Path(f"target/orca-{variant}")
     catalog = verify_build(capture, pins, out)
     recipe = build_inputs(provenance.recipe(), variant, pins)
     jobs = summarize(capture, catalog)

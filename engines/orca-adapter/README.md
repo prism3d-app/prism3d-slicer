@@ -92,7 +92,7 @@ No diagnostic `postMessage`, fixed writer, timing CRC or native changes.
 The lower ceiling applies only to WASM, not the browser or container.
 All other limits, warnings and normalized G-code pins stay the same.
 
-## Compact export storage proposal (build only)
+## Compact export storage replay
 
 The [matched compact run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52748607415)
 ended its first export at 2,874,642,432 cgroup bytes and sampled
@@ -114,16 +114,33 @@ before the shared worker copies and hashes the actual WASM result.
 `releasedBytes` counts resized bytes, not pages returned to the OS.
 No changes to the bounded output writer, SDK, ABI or native controls.
 
-Run `sh engines/orca-adapter/extent-build.sh` with the compact build
-prerequisites. It checks all four compact pins before staging the new
-worker under `target/orca-extent`. Compare the four **proposed** digests
-from two fresh `orca-extent-build` runs on one revision. Only
-`test.worker.js` should differ from compact. No lock, execution or
-publication here. After explicit digest review, a separate capacity
-replay must retain the native and release checks, one-byte refusals,
-normal watchdog, retries and worker closure. Compare both export and
-transfer samples and the kernel peak against a fresh compact control.
-No measured browser savings or change to the **no-go** yet.
+`sh engines/orca-adapter/extent-build.sh` remains build-only. With the
+compact build prerequisites it checks all four compact pins before
+staging the new worker under `target/orca-extent`. The separate
+[extent lock](extent.sha256) records matching digests from
+[build A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52766537041/job/163320255781)
+and [build B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52766538421/job/163320262551)
+at `d200c829208e2650c743694641b3a141a61aa5ed`. Only `test.worker.js`
+differs. Check the worker pin, not just the identical WASM.
+
+For the comparison, run `orca-compact-capacity` and `orca-extent-capacity`
+on fresh ARM64 runners at the **same commit**, or use the full capacity
+prerequisites above. The extent replay requires the APP checkout:
+
+```sh
+sh engines/orca-adapter/verify.sh --compact --capacity /path/to/prism3d > target/orca-compact-report.json
+sh engines/orca-adapter/verify.sh --extent --capacity /path/to/prism3d > target/orca-extent-report.json
+```
+
+Require both runs to reproduce the blocked native/release matrix,
+warnings, one-byte refusals, 60 s watchdog, exact retry and worker
+closure. For wide and nine, `releasedBytes` on both successful extent
+downloads must equal the first pass plus final bytes, still charged
+against scratch. Compare `capacity.nine.normalized`, byte counts and
+`capacity.native` before comparing `peakBytes`, `elapsedMs` and each
+phase's sampled high and end readings. Run-to-run variation and a lower
+transfer high alone do not establish a speedup or a lower whole-job
+peak. No change to the **no-go**.
 
 ## Boundary
 
