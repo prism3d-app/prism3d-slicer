@@ -7,19 +7,24 @@ from pathlib import Path
 from tools.ci.orca_cli.support import report as ledge
 
 
-def bed_trigger(settings: str, release: dict) -> dict:
-    """Check the inputs to 1000C001, not a substitute for a CLI observation."""
-    # Only the pinned U1 exports: integer bed commands, one tool per slot.
+def highest_bed(temperatures: list[str]) -> int:
+    """The pinned U1 exports use integer S words; ignore nozzle commands."""
     bed = []
-    for command in release["cli"]["temperatures"]:
-        if command.split()[0] in {"M140", "M190"}:
-            match = re.fullmatch(r"(?:M140|M190)\s+S([0-9]+)", command)
-            if not match:
-                raise ValueError(f"unexpected U1 bed command: {command}")
-            bed.append(int(match[1]))
+    for command in temperatures:
+        opcode, *parameters = command.split()
+        if opcode not in {"M140", "M190"}:
+            continue
+        if len(parameters) != 1 or not re.fullmatch("S[0-9]+", parameters[0]):
+            raise ValueError(f"unexpected U1 bed command: {command}")
+        bed.append(int(parameters[0][1:]))
     if not bed:
         raise ValueError("missing U1 bed commands")
-    highest = max(bed)
+    return max(bed)
+
+
+def bed_trigger(settings: str, release: dict) -> dict:
+    """Check the inputs to 1000C001, not a substitute for a CLI observation."""
+    highest = highest_bed(release["cli"]["temperatures"])
     raw = json.loads(settings)["temperature_vitrification"]
     if not isinstance(raw, list) or not raw:
         raise ValueError("invalid vitrification temperatures")
