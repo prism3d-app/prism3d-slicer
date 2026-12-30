@@ -500,13 +500,16 @@ stopped at `missing native fill calls` before any browser comparison.
 The writer conflated a missing layer with a visited layer that entered
 no pattern loop. [Every layer is visited](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/PrintObject.cpp#L450-L463),
 but the log did not identify which mesh or layer failed. The new
-completion record distinguishes those cases. **Build only until both
-replacement identities have been reviewed.** The [existing lock](wasm/surface.sha256)
-still identifies the previous format from both ARM64 builds at
-`a69b21d97bce353e9086ca83416c94f066dcc1d3`
-([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054408/job/163349348620),
-[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054569/job/163349349307)):
-46,135,144-byte `surface-reference` and 5,952,075-byte `plan-surface.wasm`.
+completion record distinguishes those cases.
+
+The [replacement lock](wasm/surface.sha256) matches both ARM64 builds at
+`5bfb3e3c53ae5cd20a4f18b571591806fd8c05eb`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52788178263/job/163394226762),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52788179740/job/163394231898)).
+Both verified `/reference` and `plan-compiler.wasm` and produced identical
+digests for the 46,136,760-byte `surface-reference` and 5,953,111-byte
+`plan-surface.wasm`. Neither build executed the observers.
+
 Check each committed hash before execution. Keep the native observer in
 its own scratch directory and check its triangles against the original
 fixtures. The browser runs the complete `--compiler` checks, including
