@@ -4,6 +4,10 @@
 #include <libslic3r/Layer.hpp>
 #include <libslic3r/Print.hpp>
 
+#ifdef PRUSA_SURFACE_TRACE
+#include "surface-trace.hpp"
+#endif
+
 namespace prism3d::prusa {
 
 // One synthetic plate, not an arbitrary config loader or an exporter.
@@ -11,6 +15,10 @@ class Plan : public Contours {
     Slic3r::DynamicPrintConfig config;
     Slic3r::Model model;
     Slic3r::Print print;
+
+#ifdef PRUSA_SURFACE_TRACE
+    friend class SurfacePlan;
+#endif
 
     bool attach()
     {
@@ -103,5 +111,26 @@ public:
         });
     }
 };
+
+#ifdef PRUSA_SURFACE_TRACE
+// Keep the normal serializer intact: the suffix must still reproduce
+// every byte from the separately pinned compiler plan.
+class SurfacePlan : public Plan {
+public:
+    template<class Check>
+    bool slice(Check check)
+    {
+        surface_trace::reset();
+        return Plan::slice(check);
+    }
+
+    template<class Write>
+    bool export_to(Write write)
+    {
+        const auto &shift = print.objects().front()->instances().front().shift;
+        return surface_trace::emit(write, shift) && Plan::export_to(write);
+    }
+};
+#endif
 
 } // namespace prism3d::prusa

@@ -104,6 +104,7 @@ timings as native measurements.
 | `prusa-optimized` | Require the [reviewed optimized planner](../engines/prusaslicer/README.md#optimized-planner-replay) and replay the same native and browser checks, including the five expected refusals and seven-pass watchdog |
 | `prusa-compiler-build` | Compile the [Prusa planner C++ units](../engines/prusaslicer/README.md#compiler-optimization-build-only) at `-O2` with the original `-O0` link and propose a digest without running it |
 | `prusa-compiler` | Require the [compiler-specific lock](../engines/prusaslicer/README.md#compiler-optimized-planner-replay) and run the same Prusa native and browser checks |
+| `prusa-surface-build` | Verify the native and compiler baselines, then propose two [classified surface observer](../engines/prusaslicer/README.md#classified-surface-observer-build-only) checksums without executing the observers |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -121,6 +122,10 @@ does not retry with the original planner on any failure.
 `plan-compiler.wasm` SHA-256 lines from two fresh jobs at the same
 commit before considering a diagnostic lock. `prusa-compiler` uses that
 reviewed lock, not the generated proposal or the post-link pin.
+
+For `prusa-surface-build`, compare both `surface-reference` and
+`plan-surface.wasm` across two fresh runs at the same SHA before review.
+There is no surface replay or automatic lock update.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

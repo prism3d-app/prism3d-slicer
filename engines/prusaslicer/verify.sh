@@ -16,6 +16,7 @@ case "$#:${1-}" in
     1:--wasm) target=fixtures; browser=browser ;;
     1:--optimized-build) target=optimized-digest ;;
     1:--compiler-build) target=compiler-digest ;;
+    1:--surface-build) target=surface-digest ;;
     1:--optimized|1:--compiler)
         target=fixtures
         variant=${1#--}
@@ -25,7 +26,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -45,13 +46,23 @@ if [ "$target" != native ]; then
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
-    cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
+    cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$dir"/wasm/link-plan.sh "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
+        --compiler-build|--compiler|--surface-build) set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
+    if [ "$target" = surface-digest ]; then
+        # Keep the native and cross compiles sequential. Export no binaries
+        # and print the proposed pair only after both baseline checks pass.
+        docker build --platform linux/arm64 --target surface-native-digest \
+            --output "type=local,dest=$tmp/native" "$tmp"
+        docker build --platform linux/arm64 --target surface-wasm-digest "$@" \
+            --output "type=local,dest=$tmp/wasm-proposal" "$tmp"
+        cat "$tmp/native/proposed.sha256" "$tmp/wasm-proposal/proposed.sha256"
+        exit 0
+    fi
     if [ "$target" = optimized-digest ] || [ "$target" = compiler-digest ]; then
         docker build --platform linux/arm64 --target "$target" "$@" \
             --output "type=local,dest=$tmp/proposal" "$tmp"
