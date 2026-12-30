@@ -99,6 +99,7 @@ timings as native measurements.
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
+| `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`

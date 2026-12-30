@@ -16,7 +16,6 @@ class WallLauncher(unittest.TestCase):
         self.engine = self.root / "engines/snapmaker-orca"
         shutil.copytree("engines/snapmaker-orca", self.engine)
         self.lock = self.engine / "walls/walls.sha256"
-        self.lock.unlink(missing_ok=True)
         self.inputs = self.root / "inputs"
         self.inputs.mkdir()
 
@@ -30,7 +29,13 @@ class WallLauncher(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
 
+    def test_checked_in_pair_reaches_acquisition(self):
+        result = self.launch("--walls")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("snap.tgz", result.stderr)
+
     def test_incomplete_lock_fails_before_acquisition(self):
+        self.lock.unlink()
         observer = "a" * 64 + "  observer\n"
         wasm = "b" * 64 + "  walls.wasm\n"
         for lock in (None, "", observer, wasm, wasm + observer, observer + wasm + wasm):
@@ -40,11 +45,10 @@ class WallLauncher(unittest.TestCase):
                 result = self.launch("--walls")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("reviewed Snapmaker wall digests required", result.stderr)
-        self.lock.write_text(observer + wasm)
-        self.assertIn("snap.tgz", self.launch("--walls").stderr)
 
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage and no reviewed lock.
+        self.lock.unlink()
         for archive in ("snap.tgz", "profiles.tgz"):
             (self.inputs / archive).touch()
         shutil.copytree("qualification/snapmaker", self.root / "qualification/snapmaker")

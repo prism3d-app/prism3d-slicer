@@ -1,4 +1,4 @@
-# Classic U1 wall paths: staged, no-go
+# Classic U1 wall paths: locked diagnostic, no-go
 
 This is a second, fixture-only WASM build for [#26](https://github.com/prism3d-app/prism3d-slicer/issues/26).
 The [locked `--wasm` control](../pipeline/README.md#browser-mesh-stage)
@@ -57,12 +57,20 @@ sh engines/snapmaker-orca/run.sh --walls-build
 
 Or dispatch `engine-replay.yml` with `experiment=snapmaker-walls-build`.
 This target builds only, with no AppImage acquisition, candidate execution,
-uploads or lock updates. Compare the `observer` ELF and `walls.wasm`
-SHA-256s and byte counts from two fresh jobs at the same SHA. Review them
-before adding `walls.sha256` here in a separate PR (`sha256sum` format,
-observer first). Until then the command below **must refuse**. After review
-use the [full replay prerequisites](../pipeline/README.md#replay), including
-amd64 translation and the frozen Bun install:
+uploads or lock updates. Compare both SHA-256s and byte counts from two
+fresh jobs at the same SHA before proposing a lock change in a separate PR.
+
+The [diagnostic lock](walls.sha256) records the identical results from
+[job 163267138082](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52750848781/job/163267138082)
+and [job 163267108983](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52750838701/job/163267108983)
+at `547882b1e8244eeb828bbac33d821d83fd284e21`: 61,015,064 bytes for
+the ARM64 `observer` ELF and 357,418 bytes for `walls.wasm`. These runs
+establish build identity, **not** a native wall comparison.
+
+Dispatch `experiment=snapmaker-walls` for the comparison or use the
+[full replay prerequisites](../pipeline/README.md#replay), including
+amd64 translation for the separate release controls and the frozen Bun
+install. Missing, incomplete or mismatched locks must stop the replay:
 
 ```sh
 sh engines/snapmaker-orca/run.sh --walls
