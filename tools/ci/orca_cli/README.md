@@ -10,6 +10,8 @@ slices](candidate/results.md). It keeps this settings-only refusal as a
 control and additionally checks the effective output and warnings.
 The [optional `--wipe` experiment](wipe/results.md) keeps both prior
 runs and isolates the box feed differences in Arachne width conversion.
+The [optional `--channel` experiment](channel/results.md) retains those
+controls and tests spacing and intersection rounding independently.
 
 ## Result: three project vectors differ
 

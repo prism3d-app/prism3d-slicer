@@ -1,0 +1,30 @@
+--- a/orca/src/libslic3r/Fill/FillBase.cpp
++++ b/orca/src/libslic3r/Fill/FillBase.cpp
+@@ -1912,0 +1913 @@
++            std::fprintf(stderr, "joins %zu\n", joins);
+--- a/orca/src/libslic3r/Fill/FillCrossHatch.cpp
++++ b/orca/src/libslic3r/Fill/FillCrossHatch.cpp
+@@ -201,0 +202,2 @@
++    std::fprintf(stderr, "grid %zu %a %a %d\n", size_t(layer_id + 1),
++                 this->spacing, density_adjusted, int(line_spacing));
+--- a/orca/src/libslic3r/Fill/FillConcentricInternal.cpp
++++ b/orca/src/libslic3r/Fill/FillConcentricInternal.cpp
+@@ -77,0 +78,4 @@
++                std::fprintf(stderr, "loop %zu %d", size_t(layer_id + 1), nearest_idx);
++                for (const Point &p : thick_polyline.points)
++                    std::fprintf(stderr, " %d,%d", int(p.x()), int(p.y()));
++                std::fprintf(stderr, "\n");
+--- a/orca/deps_src/clipper2/Clipper2Lib/include/clipper2/clipper.core.h
++++ b/orca/deps_src/clipper2/Clipper2Lib/include/clipper2/clipper.core.h
+@@ -20,0 +21 @@
++#include <cstdio>
+@@ -971,0 +973,9 @@
++      if constexpr (std::is_integral_v<T>)
++      {
++        volatile double x = t * dx1, y = t * dy1;
++        if (T(ln1a.x + x) != T(std::fma(t, dx1, double(ln1a.x))) ||
++            T(ln1a.y + y) != T(std::fma(t, dy1, double(ln1a.y))))
++          std::fprintf(stderr, "hit %ld %ld %ld %ld %ld %ld %ld %ld %a %ld %ld\n",
++                       ln1a.x, ln1a.y, ln1b.x, ln1b.y, ln2a.x, ln2a.y, ln2b.x, ln2b.y,
++                       t, ip.x, ip.y);
++      }
