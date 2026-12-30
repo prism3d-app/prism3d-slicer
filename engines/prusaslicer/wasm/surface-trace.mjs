@@ -62,17 +62,33 @@ function readCall({ word, real, point, surface, choice }) {
   };
 }
 
+function checkDispatch(layer, grouped, groupSizes) {
+  let call = 0;
+  for (const [group, size] of groupSizes.entries()) {
+    assert.ok(size <= grouped.length - call, "missing fill dispatch");
+    for (let i = 0; i < size; ++i) {
+      const current = grouped[call++];
+      assert.equal(current.layerId, layer - 1, "unexpected fill layer");
+      assert.equal(current.group, group, "unexpected fill group");
+    }
+  }
+  assert.equal(call, grouped.length, "extra fill dispatch");
+}
+
 function readLayer(input, layer) {
   const length = input.word(), count = input.word();
-  assert.ok(length <= 16 * 1024 && count > 0, "invalid layer header");
+  assert.ok(length >= 12 && length <= 16 * 1024, "invalid layer header");
   const record = reader(input.take(length));
   assert.equal(record.word(), layer, "unexpected surface layer");
   const classified = record.list(record.word(), record.surface);
-  assert.ok(classified.length > 0, "missing classified surface");
   const grouped = record.list(count, () => readCall(record));
+  // Mandatory even for zero calls. The observer counted the expolygons
+  // after leaving the dispatch loop, independently of its call hook.
+  const groupSizes = record.list(record.word(), record.word);
   assert.equal(record.remaining(), 0, "extra layer bytes");
-  for (const call of grouped) assert.equal(call.layerId, layer - 1, "unexpected fill layer");
-  return { classified, grouped };
+  if (!classified.length) assert.equal(groupSizes.length, 0, "groups without classified surfaces");
+  checkDispatch(layer, grouped, groupSizes);
+  return { classified, grouped, groupSizes };
 }
 
 function readTrace(bytes, baseline, label) {
@@ -104,9 +120,10 @@ function first(native, browser, field) {
   return null;
 }
 
-function summary({ classified, grouped }) {
+function summary({ classified, grouped, groupSizes }) {
   return {
     classified: classified.map(s => s.type),
+    groupSizes,
     calls: grouped.map(c => ({
       group: c.group, type: c.surface.type, pattern: c.pattern, useArachne: c.useArachne,
       angle: c.angle, bridgeAngle: c.surface.bridgeAngle,
@@ -120,10 +137,12 @@ export function compareSurfaces({ name, reference, actual, different }, nativeBy
   const browser = readTrace(browserBytes, actual, `${name} browser`);
   return layers.map((layer, i) => {
     const a = native.records[i], b = browser.records[i];
+    const differs = different.includes(layer);
+    if (differs) assert.ok(a.grouped.length && b.grouped.length, `${name} ${layer}: divergent fill without dispatch`);
     const classified = first(a.classified, b.classified, "classified");
-    const grouped = first(a.grouped, b.grouped, "grouped");
+    const grouped = first(a.grouped, b.grouped, "grouped") ?? first(a.groupSizes, b.groupSizes, "groupSizes");
     return {
-      name, layer, plan: different.includes(layer) ? "fill differs" : "control",
+      name, layer, plan: differs ? "fill differs" : "control",
       shift: { native: native.shift, browser: browser.shift },
       classified, grouped, native: summary(a), browser: summary(b),
     };

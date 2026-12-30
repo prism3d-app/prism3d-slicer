@@ -39,6 +39,7 @@ struct Flow {
 };
 struct Group {
     unsigned region_id = 0;
+    std::vector<int> expolygons{1};
     struct {
         unsigned extruder = 0, pattern = 1;
         bool bridge = true;
@@ -66,8 +67,11 @@ std::string observe(Region region, Group group, Params params)
     for (unsigned number : {15, 14, 3, 1}) {
         auto *record = trace::begin_layer(Layer{number, &region});
         record->pattern(0, group, Fill{number - 1}, params);
-        if (number == 15)
+        if (number == 15) {
             record->pattern(1, group, Fill{number - 1}, params);
+            record->finish(std::array{group, group});
+        } else
+            record->finish(std::array{group});
     }
     std::string bytes;
     assert(trace::emit([&](const char *p, size_t n) {
@@ -84,10 +88,52 @@ int32_t word(const std::string &bytes, size_t offset)
     std::memcpy(&value, bytes.data() + offset, sizeof(value));
     return value;
 }
+
+void empty_layers()
+{
+    trace::reset();
+    std::string result;
+    const auto append = [&](const char *data, size_t size) {
+        result.append(data, size);
+        return true;
+    };
+    Region empty;
+    empty.inputs.clear();
+    for (unsigned layer : {1, 3, 14})
+        trace::begin_layer(Layer{layer, &empty})->finish(std::vector<Group>{});
+    assert(!trace::emit(append, Point{})); // Missing layer 15.
+    Region classified;
+    auto *last = trace::begin_layer(Layer{15, &classified});
+    assert(!trace::emit(append, Point{})); // No end-of-loop observation yet.
+    assert(result.empty());
+    Group clipped;
+    clipped.expolygons.clear();
+    last->finish(std::array{clipped});
+    assert(trace::emit(append, Point{}));
+    assert(word(result, 8) == 12); // Layer, classified count, group count.
+    assert(word(result, 12) == 0 && word(result, 16) == 1);
+    assert(word(result, 20) == 0 && word(result, 24) == 0);
+    assert(word(result, result.size() - 8) == 1);
+    assert(word(result, result.size() - 4) == 0);
+}
+
+void missing_dispatch()
+{
+    trace::reset();
+    Region region;
+    auto *record = trace::begin_layer(Layer{1, &region});
+    try {
+        record->finish(std::array{Group{}});
+        assert(false);
+    } catch (const std::logic_error &) {}
+    assert(record->failure());
+}
 } // namespace
 
 int main()
 {
+    empty_layers();
+    missing_dispatch();
     const auto bytes = observe({}, {}, {});
     assert(word(bytes, 0) == 33 && word(bytes, 4) == 27);
     size_t offset = 8;

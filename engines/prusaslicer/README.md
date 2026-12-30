@@ -459,7 +459,7 @@ The two final targets export only proposed checksums for `surface-reference`
 and `plan-surface.wasm`. Compare both lines on two fresh ARM64 runners
 at one commit before reviewing any lock. No new binary runs here.
 
-The [observer](wasm/surface-trace.hpp) captures two boundaries in
+The [observer](wasm/surface-trace.hpp) captures three boundaries in
 `Layer::make_fills` for **all** meshes on layers 1, 3, 14 and 15:
 
 1. Immediately before [grouping](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L480-L487),
@@ -470,16 +470,24 @@ The [observer](wasm/surface-trace.hpp) captures two boundaries in
    invocation order with its group index, pattern, flow, bounding box,
    angle, spacing, linking limits and actual `FillParams`. A call is not
    necessarily one path; keep both islands and all groups.
+3. At the [end of the dispatch loop](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L613-L625),
+   record the size of each group's expolygon vector. The loop moves
+   individual elements, not the vectors. Their sizes therefore give
+   independent expected call counts, even for groups clipped to nothing.
+   Thin fills can be appended separately after this point.
 
 Only observer builds prefix the normal plan with the instance XY shift,
 then four records in ascending layer order. Each record has payload byte
 length and call count followed by a payload of one-based layer, classified
-count, classified surfaces and pattern calls. Rings have a point count
+count, classified surfaces, pattern calls, then group count and one
+expolygon count per group. Rings have a point count
 and signed XY pairs. Integers use 32 bits and real values use binary64
 (widening binary32 exactly), little-endian. Reject overflow at 16 KiB per
-layer and missing calls; the browser's 128 KiB output cap includes the
-prefix. The synthetic C++ test checks order, one-unit and one-ULP changes,
-overflow, write refusal and reset without executing either observer.
+layer and any missing classification or completion hook. Zero calls
+are valid only when the group counts account for zero dispatches. The
+decoder checks the group and layer of every call in order and still
+requires calls on both sides of all five divergent fills. The browser's
+128 KiB output cap includes the prefix.
 
 ### Classified surface replay
 
@@ -487,7 +495,14 @@ overflow, write refusal and reset without executing either observer.
 sh engines/prusaslicer/verify.sh --surface
 ```
 
-The [observer lock](wasm/surface.sha256) matches both ARM64 builds at
+The [first replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52781224494/job/163370386380)
+stopped at `missing native fill calls` before any browser comparison.
+The writer conflated a missing layer with a visited layer that entered
+no pattern loop. [Every layer is visited](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/PrintObject.cpp#L450-L463),
+but the log did not identify which mesh or layer failed. The new
+completion record distinguishes those cases. **Build only until both
+replacement identities have been reviewed.** The [existing lock](wasm/surface.sha256)
+still identifies the previous format from both ARM64 builds at
 `a69b21d97bce353e9086ca83416c94f066dcc1d3`
 ([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054408/job/163349348620),
 [second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054569/job/163349349307)):

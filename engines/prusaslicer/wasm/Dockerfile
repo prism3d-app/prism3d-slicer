@@ -169,14 +169,15 @@ RUN --network=none test "$PLANNER_CXX_OPT" = -O2 && \
 FROM scratch AS compiler-digest
 COPY --from=compiler /cross/proposed.sha256 /
 
-# Use the same two observation points in both builds. The source hash
-# guards the line numbers: before group_fills and before either fill call.
+# The source hash guards the classification, dispatch and completion
+# hooks. Count each group's expolygons before thin fills are appended.
 FROM configured AS surface-source
 WORKDIR /src/src/libslic3r/Fill
 RUN --network=none echo '6b10441f06f16c94dfe573fab6843fe7060a1876ca76f8454ae689e3f936fde7  Fill.cpp' | sha256sum -c - && \
     sed -i -e '1i#include "/port/surface-trace.hpp"' \
         -e '484i\    auto *trace = prism3d::prusa::surface_trace::begin_layer(*this);' \
-        -e '555i\            if (trace) trace->pattern(\&surface_fill - surface_fills.data(), surface_fill, *f, params);' Fill.cpp
+        -e '555i\            if (trace) trace->pattern(\&surface_fill - surface_fills.data(), surface_fill, *f, params);' \
+        -e '618i\    if (trace) trace->finish(surface_fills);' Fill.cpp
 
 FROM comparator AS surface-native
 COPY wasm/reference.sha256 /
