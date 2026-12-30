@@ -6,7 +6,7 @@ binary=9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2
 libraries=01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8
 if test "$1" = --walls; then
     geometry=ON
-    binary=ddc7112fbed0eb6eb56805d0707ee3c27a64e1e97a2f4a70be3e8d3d1559e141
+    binary=efd8c3f5d719f91d60a04c957ae4b9054b5d12813a66afd299afbbdaea912db5
     libraries=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2
     python3 -I -c '
 import json, sys
