@@ -9,6 +9,11 @@ from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 
+if __package__:
+    from . import schedule
+else:
+    import schedule
+
 
 def pinned(data, expected):
     actual = hashlib.sha256(data).hexdigest()
@@ -90,13 +95,17 @@ def collect_move(moves, line):
         raise ValueError(f"unexpected wall move: {line}")
 
 
-def release_walls(target, data):
-    """Project the pinned executable block into tool-major order, not print order."""
+def executable(data):
     _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
     body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+    return body
+
+
+def release_walls(target, data):
+    """Project the pinned executable block into tool-major order, not print order."""
     layers = {"ECC": {"T0": {}}, "ECC2": {"T0": {}, "T1": {}}}[target]
     z = tool = moves = None
-    for line in body.splitlines():
+    for line in executable(data).splitlines():
         if line.startswith(";Z:"):
             z, moves = line[3:], None
         elif re.fullmatch(r"T\d+", line):
@@ -194,20 +203,9 @@ def source_paths(trace):
 
 def outside_wipes(body):
     """Keep moves on both sides of each retraction, but not the wipe itself."""
-    wiping = False
-    for line in body.splitlines():
-        if line == ";WIPE_START":
-            if wiping:
-                raise ValueError("nested model wipe")
-            wiping = True
-        elif line == ";WIPE_END":
-            if not wiping:
-                raise ValueError("unpaired model wipe")
-            wiping = False
-        elif not wiping:
+    for line, wiping in schedule.tag_wipes(body.splitlines()):
+        if not wiping:
             yield line
-    if wiping:
-        raise ValueError("unfinished model wipe")
 
 
 def model_moves(body, role):
@@ -239,22 +237,37 @@ def source_seam(lines):
     return f"X{right} Y{top}"
 
 
+def travel_position(line):
+    move = re.fullmatch(rf"G1 (X{NUMBER} Y{NUMBER})(?: Z({NUMBER}))?(?: F\d+)?", line)
+    if not move:
+        raise ValueError(f"unexpected approach move: {line}")
+    return move.groups()
+
+
+def approach(moves, kind):
+    """A slope may precede the final G1 at the same height."""
+    if len(moves) not in (1, 2):
+        raise ValueError(f"expected direct or sloped {kind} arrival: {moves}")
+    xy, z = travel_position(moves[-1])
+    if kind == "wall" and z:
+        raise ValueError(f"unexpected {kind} arrival: {moves[-1]}")
+    if len(moves) == 2:
+        _, slope = travel_position(moves[0])
+        if not slope or slope != z:
+            raise ValueError(f"unexpected {kind} approach: {moves}")
+    return kind, xy
+
+
 def wall_arrival(before, kind):
-    """Travel precedes the destination TYPE. A slope may precede the final G1."""
+    """Travel precedes the destination TYPE."""
     moves = [line for line in outside_wipes(before) if xy_move(line)]
     if kind == "wall":
         # Four inner edges, then one short move. Do not lose a detour or
         # accept an entry embedded in the middle of the preceding loop.
         if len(moves) != 5 or any(" E" not in line for line in moves[:4]):
             raise ValueError("expected one inner-to-outer travel after four edges")
-    if not moves:
-        raise ValueError(f"missing {kind} arrival")
-    travel = re.fullmatch(
-        rf"G1 (X{NUMBER} Y{NUMBER})(?: Z{NUMBER})?(?: F\d+)?", moves[-1]
-    )
-    if not travel:
-        raise ValueError(f"unexpected {kind} arrival: {moves[-1]}")
-    return kind, travel[1]
+        moves = moves[4:]
+    return approach(moves, kind)
 
 
 def release_model(model, tool, z, entry, arrivals):
@@ -282,9 +295,7 @@ def release_model(model, tool, z, entry, arrivals):
         yield from model_moves(body, role)
 
 
-def release_paths(data, arrivals):
-    _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
-    body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
+def release_paths(body, arrivals):
     start, *layers = body.split(";Z:")
     *_, tool = re.findall(r"(?m)^T\d+$", start)
     for layer in layers:
@@ -315,10 +326,12 @@ def compare_arrivals(paths, arrivals):
 def compare_paths(target, bed, trace, data):
     actual = source_paths(trace)
     arrivals = []
-    expected = list(release_paths(data, arrivals))
+    body = executable(data)
+    expected = list(release_paths(body, arrivals))
     if not actual or actual != expected:
         raise ValueError(f"{target} {bed}: scheduled paths differ")
     counts = compare_arrivals(actual, arrivals)
+    summary = schedule.audit(target, actual, body)
     digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
     print(
         f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
@@ -326,7 +339,7 @@ def compare_paths(target, bed, trace, data):
         f"{actual.count('Internal solid infill')} interior and "
         f"{actual.count('Gap infill')} gap runs; wall arrival XY: "
         f"{counts['layer']} layer, {counts['tower']} tower, {counts['wall']} wall; "
-        "not full travel/export",
+        f"{summary}; not full travel/export",
         file=sys.stderr,
     )
 

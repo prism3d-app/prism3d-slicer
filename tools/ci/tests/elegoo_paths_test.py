@@ -22,38 +22,59 @@ def model(tool, z):
     if skin == "Top surface":
         paths += "G1 X3 Y4 F6000\nG1 X4 Y2 E.03\n"
     source = f"T{tool} Z{z}\n" + paths
-    release = f"G1 X{tool + 3} Y3 Z.6\nG1 Z{z}\n;TYPE:" + paths.replace(
-        skin, ";TYPE:" + skin
+    release = (
+        f"G1 X{tool + 3} Y3 Z.6\nG1 Z{z.removeprefix('0')}\n;TYPE:"
+        + paths.replace(skin, ";TYPE:" + skin)
     )
     release += ";WIPE_START\nG1 X8 Y9 E-.1\n;WIPE_END\n"
     return source, release
 
 
-def tower(tool):
+def startup(first, total, dual):
+    commands = (
+        "; EXECUTABLE_BLOCK_START\n;TYPE:Custom\nG90\nM83\n"
+        f"M6211 A1 L200 T{first} Q210 R210 S210\nT{first}\n"
+        "G1 X127 Y-1.2 F20000\nG1 F6000\nG1 X82 E.8\n"
+        f"SET_PRINT_STATS_INFO TOTAL_LAYER={total} CURRENT_LAYER=0\n"
+    )
+    if dual:
+        commands += f"M6211 T{first} L0 M523 N523 Q210 R240 S210\nT{first}\n"
+    return commands
+
+
+def tower(tool, z=None):
     core = "; CP TOOLCHANGE START\n"
     if tool is not None:
-        core += f"G1 Z3 F1200\nM6211 T{tool} L{tool + 1} Q210\nT{tool}\n"
+        core += f"G1 Z3 F1200\nM6211 T{tool} L{tool + 1} M523 N523 Q210 R240 S210\nT{tool}\n"
     core += "G1  X64.750 Y174.750 F30000\n; CP TOOLCHANGE END\n"
     if tool is not None:
         core += ";TYPE:Prime tower\nG1  X30.250  E1.2922 F990\nG1  Y169.500  E0.0190\n"
+    release = core.replace("G1  Y", "M73 P40 R8\nG1  Y")
+    if tool is not None:
+        release = release.replace(
+            ";TYPE:Prime", f"G1 Z{z.removeprefix('0')} F30000\n;TYPE:Prime"
+        )
     return (
         "Tower\n" + core + "End tower\n",
         "SET_CONDITION A=WIPE_TOWER\nG1 X1 Y2 Z3\n"
-        + core.replace("G1  Y", "M73 P40 R8\nG1  Y")
+        + release
         + "SET_CONDITION_END A=WIPE_TOWER\n",
     )
 
 
 def sample(dual):
-    segments = [("", "; EXECUTABLE_BLOCK_START\nT0\n")]
+    segments = [("", startup(0, 2, dual))]
     for index, z in enumerate(("0.2", "0.4")):
-        segments.append(("", f";Z:{z}\n"))
+        events = (
+            f";Z:{z}\nSET_PRINT_STATS_INFO TOTAL_LAYER=2 CURRENT_LAYER={index + 1}\n"
+        )
+        segments.append(("", events))
         segments.append(model(index if dual else 0, z))
         if dual:
-            segments.extend([tower(1 - index), model(1 - index, z)])
+            segments.extend([tower(1 - index, z), model(1 - index, z)])
     if dual:
         segments.append(tower(None))
-    segments.append(("", "; EXECUTABLE_BLOCK_END\n"))
+    segments.append(("", ";TYPE:Custom\nG2 I1 J0 Z1.5 F3000\n; EXECUTABLE_BLOCK_END\n"))
     source, release = map("".join, zip(*segments, strict=True))
     return source, release.encode()
 
@@ -69,23 +90,104 @@ def mixed_plate():
     rib = (
         wall(1, 2) + "G1 X1 Y3 F30000\nGap infill\n;WIDTH:0.480842\nG1 X1 Y7 E.24881\n"
     )
-    change, block = tower(0)
+    change, block = tower(0, "0.4")
     source = "T1 Z0.4\n" + paths + change + "T0 Z0.4\n" + rib
     block = block.replace("M6211", "M73 P16 R9\nM6211")
     layer = "G1 X11 Y3 Z.8 F30000\nG1 Z.4\n"
     paths = paths.replace("Outer wall", "G1 X12 Y3 F30000\nOuter wall")
+    paths = paths.replace("Z.8\n", "Z.8\nG1 Z.4\n")
     approach = "G1 X50 Y64 Z.8 F30000\nG1 X2 Y3 Z.8\nM73 P17 R9\nG1 Z.4\n"
     release = (
-        f"; EXECUTABLE_BLOCK_START\nT1\n;Z:0.4\n{layer}{paths}{block}{approach}{rib}"
+        startup(1, 1, True)
+        + ";Z:0.4\nSET_PRINT_STATS_INFO TOTAL_LAYER=1 CURRENT_LAYER=1\n"
+        + f"{layer}{paths}{block}{approach}{rib}"
     )
     for role in ("Inner wall", "Outer wall", "Internal solid infill", "Gap infill"):
         release = release.replace(role, ";TYPE:" + role)
     wipe = ";WIPE_START\nG1 X4 Y4 E-.05\n;WIPE_END\n"
     release = release.replace("G1 X3 Y4 Z.8", wipe + "G1 X3 Y4 Z.8")
-    return source, (release + "; EXECUTABLE_BLOCK_END\n").encode()
+    return source, (release + ";TYPE:Custom\n; EXECUTABLE_BLOCK_END\n").encode()
 
 
 class ScheduledPaths(unittest.TestCase):
+    def test_initial_load_and_diagonal_reselection_follow_the_first_model(self):
+        source, data = mixed_plate()
+        for old, new in (
+            (b"L200 T1", b"L200 T0"),
+            (b"S210\nT1", b"S210\nT0"),
+            (b"L0 M523", b"L0.0 M523"),
+            (b"M523", b"M524"),
+            (b"M6211 T1 L0 M523 N523 Q210 R240 S210\nT1\n", b""),
+            (b"CURRENT_LAYER=0", b"CURRENT_LAYER=0\nT1"),
+            (b"TOTAL_LAYER=1", b"TOTAL_LAYER=2"),
+            (b"CURRENT_LAYER=1", b"CURRENT_LAYER=0"),
+        ):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "schedule"):
+                check.compare_paths("ECC2", "rib", source, data.replace(old, new, 1))
+
+    def test_both_printers_reject_missing_or_misplaced_layer_updates(self):
+        for name, dual in (("ECC", False), ("ECC2", True)):
+            source, data = sample(dual)
+            update = b"SET_PRINT_STATS_INFO TOTAL_LAYER=2 CURRENT_LAYER=2\n"
+            for changed in (
+                data.replace(update, b""),
+                data.replace(update, update * 2),
+                data.replace(b";Z:0.4\n" + update, update + b";Z:0.4\n"),
+            ):
+                with (
+                    self.subTest(name=name),
+                    self.assertRaisesRegex(ValueError, "schedule"),
+                ):
+                    check.compare_paths(name, "cool", source, changed)
+
+    def test_modal_height_checks_and_release_motion_inventory(self):
+        source, data = sample(True)
+        data = data.replace(b"G1 X3 Y3 Z.6", b"G3 Z.6 I1 J0 P1 F30000\nG1 X3 Y3 Z.6")
+        with redirect_stderr(io.StringIO()) as log:
+            check.compare_paths("ECC2", "cool", source, data)
+        for detail in (
+            "start.extrusion=1",
+            "model.arc-lift=2",
+            "model.wipe=4",
+            "model.extrusion=22",
+            "model.travel-xy=2",
+            "model.travel-xyz=4",
+            "tower.extrusion=4",
+            "end.arc-lift=1",
+        ):
+            self.assertIn(detail, log.getvalue())
+        for old, new in (
+            (b"G1 Z.2\n", b""),
+            (b"G1 Z.2\n", b"G1 Z0.2\n"),
+            (b"G1 Z.2 F30000", b"G1 Z.3 F30000"),
+            (b"G1 Z.2\n", b"G1 Z.2\nG92 Z1\n"),
+            (b"M83", b"M82"),
+            (b"G90", b"G91"),
+            (b"G1 X127", b"G0 X127"),
+            (b"G1 X127", b"G1 X127 X126"),
+            (b"G3 Z.6", b"G3 E.1 Z.6"),
+            (b"E-.1", b"E.1"),
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check.compare_paths("ECC2", "cool", source, data.replace(old, new, 1))
+
+    def test_tower_approach_cannot_hide_an_extra_extrusion(self):
+        source, data = sample(True)
+        extra = data.replace(b"G1 X1 Y2 Z3", b"G1 X1 Y2 E.01", 1)
+        with self.assertRaisesRegex(ValueError, "plate extrusion"):
+            check.compare_paths("ECC2", "cool", source, extra)
+
+    def test_integer_top_layer_keeps_its_z(self):
+        source, data = sample(False)
+        source = source.replace("Z0.4", "Z1")
+        data = data.replace(b";Z:0.4", b";Z:1").replace(b"G1 Z.4", b"G1 Z1")
+        with redirect_stderr(io.StringIO()):
+            check.compare_paths("ECC", "cool", source, data)
+        with self.assertRaisesRegex(ValueError, "expected Z1"):
+            check.compare_paths(
+                "ECC", "cool", source, data.replace(b"G1 Z1", b"G1 Z.1")
+            )
+
     def test_wall_arrivals_use_the_source_corner_not_the_clipped_endpoint(self):
         source, data = mixed_plate()
         with redirect_stderr(io.StringIO()) as log:
@@ -95,6 +197,10 @@ class ScheduledPaths(unittest.TestCase):
             (b"X11 Y3 Z.8", b"X11 Y2.96 Z.8"),
             (b"X12 Y3 F30000", b"X12.0 Y3 F30000"),
             (b"X2 Y3 Z.8", b"X12 Y3 Z.8"),
+            (b"X50 Y64 Z.8", b"X50 Y64 Z.9"),
+            (b"X50 Y64 Z.8", b"X50 Y64 E.2"),
+            (b"G1 X50", b"G1 X9 Y8 Z.8\nG1 X50"),
+            (b"G1 X12 Y3 F30000", b"G1 X12 Y3 Z0.4 F30000"),
             (b"G1 X2 Y3 Z.8\n", b""),
             (b"G1 X2 Y3 Z.8", b"G2 X2 Y3 Z.8"),
             (b"G1 X2 Y3 Z.8", b";WIPE_START\nG1 X2 Y3 Z.8\n;WIPE_END"),
@@ -177,7 +283,7 @@ class ScheduledPaths(unittest.TestCase):
             (b";Z:0.2", b";Z:0.2\nT1"),
             (b";TYPE:Bottom surface", b";TYPE:Bridge"),
             (b"G1 Z3 F1200\n", b""),
-            (b"M6211 T1 L2 Q210\n", b""),
+            (b"M6211 T1 L2 M523 N523 Q210 R240 S210\n", b""),
             (b"T1\n", b"T0\n"),
             (b"G1  X64.750 Y174.750 F30000\n", b""),
             (b"G1  Y169.500", b"G2  Y169.500"),
