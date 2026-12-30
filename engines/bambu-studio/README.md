@@ -43,7 +43,12 @@ on the test host. An exit of zero reproduces **blocked** evidence, not
 permission to print. A changed command stream, unknown log line, partial
 export or timeout fails the replay.
 
-### Pair repeatability
+The [source repeatability check](core/README.md#source-repeatability)
+runs three fresh headless processes before any CLI comparison.
+`--core` (manual replay `bambu-core`) stops there; a successful series
+does not clear a release refusal.
+
+### Release pair repeatability
 
 The [consumer](consumer.ts) prepares one pair per CLI input variant and
 [launches it three times](repeat.ts), serially in fresh containers with

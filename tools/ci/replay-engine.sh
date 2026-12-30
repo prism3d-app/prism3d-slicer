@@ -37,6 +37,7 @@ case "$1" in
     orca-paths-build) exec sh qualification/resources/run.sh --paths-build ;;
     orca-paths) exec sh qualification/resources/run.sh --paths ;;
     bambu) exec sh engines/bambu-studio/run.sh --compare ;;
+    bambu-core) exec sh engines/bambu-studio/run.sh --core ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;
     prusa-optimized-build) exec sh engines/prusaslicer/verify.sh --optimized-build ;;

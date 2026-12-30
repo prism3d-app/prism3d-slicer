@@ -97,6 +97,7 @@ timings as native measurements.
 | `orca-paths` | Verify both locked workers, then [compare path times](../qualification/resources/paths/README.md#browser-experiment) on complete native-checked nine-knurl jobs with refusal and recovery controls |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
 | `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
+| `bambu-core` | Three [headless source launches](../engines/bambu-studio/core/README.md#source-repeatability) on native ARM64, no AppImage or QEMU; not a release comparison |
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `prusa-optimized-build` | Apply the pinned SDK's [post-link optimizer](../engines/prusaslicer/README.md#optimized-planner-build-only) to the verified Prusa planner and print a proposed digest only |
