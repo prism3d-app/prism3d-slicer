@@ -89,6 +89,8 @@ timings as native measurements.
 | --- | --- |
 | `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
+| `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate-unmeasured) without executing it; print proposed digests |
+| `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
 | `orca-history` | [Compact history diagnostic](../qualification/resources/history/README.md), **not** the SDK worker |
 | `orca-tower` | [Independent CLI controls](../tools/ci/orca_cli/tower/results.md) |
 | `bambu` | [Bambu Studio](../engines/bambu-studio/README.md) `--compare` |
@@ -96,7 +98,12 @@ timings as native measurements.
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
 
-Only `orca-capacity` and `orca-tower` fetch the pinned historical Prism3D
+Compare the four `orca-compact-build` digests from two separate dispatches
+at the same revision. Review the inputs and identities before proposing a
+lock in a PR. Neither run modifies the repository. Without a reviewed lock
+`orca-compact-capacity` must fail, not run the segmented worker instead.
+
+Only the two capacity runs and `orca-tower` fetch the pinned historical Prism3D
 launcher. Keep its commit in sync with `tools/ci/orca_cli/run.sh`. The SDK
 summary uses `jq`; full reports, models and exports stay on the runner.
 There are no artifact uploads or deployment steps. A green run means the
