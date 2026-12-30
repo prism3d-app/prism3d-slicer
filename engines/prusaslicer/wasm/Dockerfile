@@ -173,7 +173,7 @@ COPY --from=process /cross/plan.wasm .
 COPY wasm/module.sha256 wasm/plan.sha256 ./
 RUN --network=none sha256sum -c module.sha256 plan.sha256
 COPY node_modules/ node_modules/
-COPY wasm/browser.mjs wasm/worker.mjs ./
+COPY wasm/browser.mjs wasm/worker.mjs wasm/plan-trace.mjs ./
 USER pwuser
 ENV HOME=/tmp
 CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeout 120 node browser.mjs"]

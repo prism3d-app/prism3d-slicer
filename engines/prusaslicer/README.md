@@ -238,11 +238,56 @@ and the affected layers, including same-size differences. It must report
 the three blocked cases, not just reproduce the box. No tolerance or
 equivalence claim. A change on either side requires investigation.
 
+### Trace the first differing fill step
+
+`sh engines/prusaslicer/verify.sh --wasm` also runs the
+[plan trace](wasm/plan-trace.mjs) on those same native and browser bytes.
+Keep the box as the exact control. Expect five `first fill difference`
+records: `roof` 1, `hollow` 3 and 14, `islands` 14 and 15. The harness
+checks the original whole-stream hashes, layer set, walls, path counts,
+rounded volumes and exact retry before reporting the trace.
+
+- `raw` locates the first observable choice in the ordered fill: where
+  to start, which XY to visit next, or whether to end the path. Layer,
+  path and point are 1-based; `from` is the last shared point or `null`
+  at the start. Each side reports its path length in points, the next
+  XY or `null` at end, and the displacement from `from` when both exist.
+  Units are 0.000001 mm. `commonSuffix` counts identical trailing points
+  in that path without reusing the common prefix. Extra points need not
+  imply that the rest of the path moved.
+- `gridUm` asks a separate question: if these exact polylines were
+  straight moves, would the first different step survive on a 0.001 mm
+  XY grid? [Prusa's formatter](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode/GCodeWriter.hpp#L184-L210)
+  uses three decimal places and [the linear extrusion loop](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode.cpp#L3603-L3646)
+  skips repeated quantized destinations. Project the already placed
+  **integer** XY to µm, half away from zero, dropping only consecutive
+  duplicates within each path. Report the first difference across the
+  entire projected fill, possibly later or `null`. This does **not**
+  reproduce floating point origin and extruder offsets, path preparation,
+  arcs, extrusion or output. `null` cannot clear a raw discrepancy.
+- Two additional browser runs per mesh probe sensitivity. `translate-xy`
+  adds 1 mm on both axes before planning and subtracts exactly 1,000,000
+  units on each axis only when reading that probe. `cycle-vertices`
+  changes every triangle ABC to BCA, preserving face order and winding
+  but varying vertex encounter order for [vertex merging](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/TriangleMesh.cpp#L722-L765).
+  `vsNative` and `vsBrowser` list **all** differing layers, comparing
+  complete records to each original, not just the five fills. Neither
+  probe replaces the baseline or recreates the native instance/indexing
+  path. No sensitivity result is assumed.
+
+Run `bun test engines/prusaslicer/wasm/plan-trace.test.mjs` without Docker
+for synthetic controls including one-unit drift, added vertices, reversal,
+path termination, grid boundaries, non-fill changes and malformed counts.
+These controls don't supply measured coordinates for the five layers.
+
 ### Next blockers
 
-Trace the divergent fills before export. Isolate placement and vertex
-order from numeric and scheduling differences; the comparator shares
-upstream code and is not independent qualification. Still need bounded
+The trace sees `region.fills().as_polylines()`, not the first internal
+branch that differs. To establish cause, compare the classified surfaces
+and pattern parameters at [Layer::make_fills](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L492-L565)
+before tracing intersections and connection choices in the selected
+pattern. The comparator shares upstream code and is not independent
+qualification. Still need bounded
 profile resolution, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
 and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its
