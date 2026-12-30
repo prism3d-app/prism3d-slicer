@@ -129,7 +129,7 @@ an ARM64 import of the P1S project.
 
 `--core` and `--compare` run a [small C++ control](transition.py) separately
 from the pinned factory ELF. It compiles fragments of the verified processor
-with the vendor's Eigen and fast_float headers. Two findings narrow the
+and planner with the vendor's headers. Two findings narrow the
 [pair discrepancy](https://github.com/prism3d-app/prism3d-slicer/pull/99):
 
 - The [toolchange template][macro] ends its motion with `G387 Y295 J1`
@@ -163,7 +163,9 @@ M104 I… N0 C/W, approach moves and everything else. `otherSha256` is a
 diagnostic for that last group only. `tower` pairs M620 Q/O of the same
 change (the start template also uses G387). It shows the last explicit
 G0–G3 XY fields before Q, the macro's G387 fields and the ordered XY
-fields after O up to, but excluding, `nextXYE`. These are command fields,
+fields after O up to, but excluding, `nextXYE`. `macroXMoves` counts
+G0–G3 and G387 lines containing ` X` inside Q/O, so a new trace can
+challenge the missing-X premise. These are command fields,
 not reconstructed modal positions. `nextXYE` is a one-based ordinal in
 the common 1,230-line sequence. `temperatures` records one-based command
 positions, preceding extrusion counts (`afterXYE`) and whether a bare
@@ -212,6 +214,53 @@ coordinates. `countDeltaFromSource` subtracts the above **source** counts;
 source residual. Neither compares against a guessed release trace. Missing
 details mean no conclusion. The digest mismatch still fails the job
 without returning the archive, even when every diagnostic agrees.
+
+### H3C pair: replaying the first route decision
+
+The [native amd64 refusal](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52701393333/job/163101422401)
+and [translated match](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52687574871/job/163056315560)
+shared the original settings export `d4ef9daf…`, the 1,230 ordered XY
+extrusions and change anchors. The first **route** split is change 2,
+before extrusion 351, not necessarily the first changed command.
+
+| Release observation | Commands | Approach counts, changes 2–6 | First waypoint after O2 | Other 2,624 lines |
+| --- | ---: | --- | --- | --- |
+| Rejected `3934eed1…` | 2,764 | 2/4/4/2/2 | X9.939 Y222.910 | `c9b04cfb…` |
+| Reviewed `d9df19ef…` | 2,769 | 5/2/2/5/5 | X42.020 Y234.347 | `647c9634…` |
+
+In [append_tcr][approach], normal perimeter avoidance is disabled for
+this travel. With `prime_tower_skip_points` and no timelapse endpoint,
+the [tower-specific branch][travel] passes a default-constructed
+`Vec3f gcode_last_pos` to the [position reader][position]. The H3C
+[template][macro] has a `G1 X…` **only in the else arm** of
+`next_filament_id < 255`, not for these two materials. The two G387s
+set Y to 265 but leave X untouched. Unless the build initializes Eigen
+storage, the caller reads an indeterminate X. The [source build](CMakeLists.txt)
+already supplies the writer's position instead; neither experiment reads
+an uninitialized float.
+
+The [planner][detour] projects the destination horizontally onto the
+expanded rectangle. The first decision dependent on that X is whether
+the segment from `(X,265)` to this projection intersects **another**
+edge. No hit means projection then destination. Otherwise it compares
+the two sums of squared segment lengths around the rectangle. At change
+2, X=0 gives no hit; X=128 hits the right edge and the comparison chooses
+the lower path via Y214.966. This branch uses geometry, not a timer,
+random draw or thread order.
+
+The control now compiles the upstream `generate_path_to_wipe_tower`,
+intersection and bounding-box code. Reconstruct the expanded rectangle
+from printed corners X9.939–42.020, Y214.966–244.454, keep it inside the
+bed, and use the same logged destinations. After parsing the two G387s,
+**zero X reproduces every rejected waypoint** above; alternating X=128
+and 146 (the two synthetic box centers, starting at 128) reproduces every
+reviewed waypoint, at three decimal places. Changes 2 and 6 repeat the
+same case. These are sufficient inputs, not unique solutions or readings
+of the release's memory. Neither control modifies the release or either
+command pin. It does not establish the cause of the residual or temperature
+differences, a translation effect, or firmware position. Compare the
+[fresh launches](../README.md#pair-repeatability) before drawing conclusions
+about variability within a runner. The pair remains **blocked**.
 
 ### Layer and wall comparison
 
@@ -367,6 +416,7 @@ No distribution review, WASM build or qualification is implied.
 [bounds]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9163-L9209
 [store]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L9570-L9587
 [travel]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1195-L1225
+[approach]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L1183-L1199
 [position]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode/GCodeProcessor.cpp#L3318-L3434
 [macro]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle%20template%20change_filament_gcode.json
 [detour]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L623-L750

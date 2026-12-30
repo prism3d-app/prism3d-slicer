@@ -73,6 +73,7 @@ class PairRegression(unittest.TestCase):
                     "change": 2,
                     "nextXYE": 2,
                     "priorXY": ["X130.6", "Y135.548"],
+                    "macroXMoves": 0,
                     "G387": [["Y295"], ["Y265"]],
                     "approachXY": [["X6", "Y9"], ["X7", "Y8"]],
                 }
@@ -86,6 +87,21 @@ class PairRegression(unittest.TestCase):
         self.assertNotEqual(
             direct["otherSha256"], trace([*common, *end[:-1]])["otherSha256"]
         )
+
+    def test_count_only_x_motion_inside_the_change_not_in_approach_or_setup(self):
+        lines = [
+            b"G1 X99",
+            *self.change[:-1],
+            b"M620 X1",
+            b"G1 X12 Y13",
+            b"G387 X14 J1 F60000",
+            self.change[-1],
+            b"G1 X15",
+            self.extrusion,
+        ]
+        route = trace(lines)["tower"][0]
+        self.assertEqual(route["macroXMoves"], 2)
+        self.assertEqual(route["approachXY"], [["X15"]])
 
     def test_heater_placement_uses_extrusion_ordinal_not_progress_or_line_text(self):
         cooldown = b"M104 I0 S174 N0 C"
