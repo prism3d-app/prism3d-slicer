@@ -17,6 +17,7 @@ class WallLauncher(unittest.TestCase):
         shutil.copytree("engines/snapmaker-orca", self.engine)
         self.lock = self.engine / "walls/walls.sha256"
         self.fill = self.engine / "fill/fill.sha256"
+        self.scan = self.engine / "scan/scan.sha256"
         self.inputs = self.root / "inputs"
         self.inputs.mkdir()
 
@@ -31,11 +32,26 @@ class WallLauncher(unittest.TestCase):
         )
 
     def test_checked_in_pairs_reach_acquisition(self):
-        for mode in ("--walls", "--fill"):
+        for mode in ("--walls", "--fill", "--scan"):
             with self.subTest(mode=mode):
                 result = self.launch(mode)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("snap.tgz", result.stderr)
+
+    def test_scan_requires_the_full_chain_and_never_substitutes_the_fill_lock(self):
+        observer, module = self.scan.read_bytes().splitlines(keepends=True)
+        self.fill.unlink()
+        self.assertIn("fill digests required", self.launch("--scan").stderr)
+        shutil.copy("engines/snapmaker-orca/fill/fill.sha256", self.fill)
+        self.scan.unlink()
+        for lock in (None, observer, module, module + observer, self.fill.read_bytes()):
+            with self.subTest(lock=lock):
+                if lock is not None:
+                    self.scan.write_bytes(lock)
+                result = self.launch("--scan")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("scan digests required", result.stderr)
+        self.assertIn("snap.tgz", self.launch("--fill").stderr)
 
     def test_fill_requires_its_own_complete_lock_and_the_wall_lock(self):
         observer, wasm = self.fill.read_bytes().splitlines(keepends=True)
@@ -66,6 +82,7 @@ class WallLauncher(unittest.TestCase):
 
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage or proposed digest file.
+        self.scan.unlink()
         for archive in ("snap.tgz", "profiles.tgz"):
             (self.inputs / archive).touch()
         shutil.copytree("qualification/snapmaker", self.root / "qualification/snapmaker")
@@ -88,3 +105,4 @@ class WallLauncher(unittest.TestCase):
                 self.assertEqual(result.stdout, f"build --progress=plain --target {target} --platform linux/arm64\n")
         self.assertFalse(self.lock.exists())
         self.assertFalse(self.fill.exists())
+        self.assertFalse(self.scan.exists())

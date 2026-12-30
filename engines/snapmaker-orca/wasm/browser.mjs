@@ -7,6 +7,7 @@ const experiments = {
   "--wasm": { modules: ["mesh"], workers: 9, limit: "no browser toolpaths" },
   "--walls": { modules: ["mesh", "walls"], workers: 13, limit: "classic walls only" },
   "--fill": { modules: ["mesh", "walls", "fill"], workers: 17, limit: "fill boundaries, not infill paths" },
+  "--scan": { modules: ["mesh", "walls", "fill", "scan"], workers: 24, limit: "native-classified exterior infill only" },
 };
 const { modules, workers, limit } = experiments[process.argv[2]];
 const pins = new Map();
@@ -30,7 +31,7 @@ async function run(page, input, digest = pin) {
     let timer;
     try {
       return await new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(Error("mesh timeout")), 5000);
+        timer = setTimeout(() => reject(Error("worker timeout")), 5000);
         worker.onerror = event => reject(Error(event.message));
         worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data);
         worker.postMessage(job);
@@ -106,7 +107,7 @@ async function compareFill(page, input, plate, paths) {
   console.log(`${input.name}: 15 fill and 15 no-overlap boundaries match native Print`);
 }
 
-const { plates, first, step, widths, fill } = JSON.parse(readFileSync(0, "utf8"));
+const { plates, first, step, widths, fill, solid } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -131,6 +132,11 @@ try {
     assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
     await comparePlate(page, name, reference, first, step);
     if (wallPin) await compareWalls(page, name, reference, widths);
+    if (pins.has("/scan.wasm")) {
+      const { compareScan } = await import("./compare-scan.mjs");
+      const observations = await compareScan(run.bind(null, page), pins.get("/scan.wasm"), name, reference.scan, solid);
+      console.log(observations.join("\n"));
+    }
   }
   await Promise.all(closed);
   assert.equal(closed.length, workers);

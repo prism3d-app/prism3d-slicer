@@ -15,3 +15,15 @@ FROM checked_fill AS scan_digests
 COPY --from=scan_observer /tmp/build/pipeline scan-observer
 COPY --from=monotonic /mesh/scan.wasm .
 RUN --network=none sha256sum scan-observer scan.wasm && wc -c scan-observer scan.wasm
+
+FROM scan_digests AS checked_scan
+COPY scan/scan.sha256 .
+RUN --network=none sha256sum -c scan.sha256
+
+FROM fill_project AS scan_project
+COPY --from=checked_scan /candidate/scan-observer /bin/scan-observer
+COPY --from=checked_scan /candidate/scan.sha256 /
+
+FROM fill_browser AS scan_browser
+COPY --from=checked_scan /candidate/scan.wasm /candidate/scan.sha256 ./
+COPY scan/compare-scan.mjs .

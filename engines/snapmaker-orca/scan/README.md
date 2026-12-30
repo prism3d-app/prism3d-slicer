@@ -44,3 +44,39 @@ Or dispatch `experiment=snapmaker-scan-build`. Check `scan-observer`
 and `scan.wasm` hashes and sizes on two fresh ARM64 jobs at the same SHA.
 This command requires all prior build pins and does not acquire the
 AppImage, execute either candidate, write a lock or upload artifacts.
+
+## Compare the locked pair
+
+The [diagnostic lock](scan.sha256) matches both ARM64 builds on
+`3648d1ab5d752e673f5a56e7e438028a7b58f1dd`:
+[163364963644](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52779642340/job/163364963644)
+and [163364926785](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52779629193/job/163364926785).
+Both verified the wall and fill locks and reported a 61,054,896-byte
+native `scan-observer` and a 224,480-byte `scan.wasm`. These were
+build-only jobs, not a comparison.
+
+From the root, use [the full replay prerequisites](../pipeline/README.md#replay)
+including amd64 translation for the independent release and the frozen
+Bun install, or dispatch `experiment=snapmaker-scan`:
+
+```sh
+bun test engines/snapmaker-orca/scan/compare-scan.test.mjs
+sh engines/snapmaker-orca/run.sh --scan
+```
+
+The [host](compare-scan.mjs) requires the CLI-matched project settings.
+For each placement require two ordered exterior surfaces. Check every
+pattern path and vertex in native order, role, width, height and mm³/mm
+exactly, **without** reordering, reversing, rounding or aligning points.
+Report native gap entity counts separately: the scan worker never receives
+those, the native extrusion stream or any reference path counts. The
+worker uses the existing import, timeout and memory limits. Reject an
+incorrect digest, an interior layer and a reversed contour before recovery.
+Require all 24 workers to close, including the 17 controls from `--fill`.
+
+This is an isolated pattern comparison. It does **not** connect raw STL
+processing to the classified surfaces in the browser or test internal,
+sparse, bridging or gap fill. The two complete release checks, exclusion
+diagnostic, source warning `1000C001` absent from the CLI plate channel,
+and [provenance blockers](../README.md) stand. No qualification, printing,
+publication or enablement.

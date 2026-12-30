@@ -19,6 +19,7 @@ function plan(api, mesh, { first, step, widths }) {
 }
 
 function modulePath(input) {
+  if (Object.hasOwn(input, "scan")) return "/scan.wasm";
   if (Object.hasOwn(input, "fill")) return "/fill.wasm";
   return Object.hasOwn(input, "widths") ? "/walls.wasm" : "/mesh.wasm";
 }
@@ -34,16 +35,40 @@ function planRegion(api, mesh, input) {
   return { paths, domains: Array.from(new Int32Array(api.memory.buffer, api.domains(), 15 * 16)) };
 }
 
-async function execute(api, input, path) {
-  const plate = Array.isArray(input) ? null : await preparePlate(input);
-  const mesh = plate ? plate.input : input;
-  if (mesh.length !== 75) return null;
-  new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
-  if (path !== "/mesh.wasm") return planRegion(api, mesh, input);
+function integerPair(point) {
+  return Array.isArray(point) && point.length === 2 && point.every(v => (v | 0) === v);
+}
+
+function scanInput({ scan: vertices, layer, shift }) {
+  if (!Array.isArray(vertices) || vertices.length < 3 || vertices.length > 32)
+    throw Error("scan vertex count");
+  if (!vertices.every(integerPair) || !integerPair(shift) || ![0, 14].includes(layer))
+    throw Error("scan refused");
+  return { xy: vertices.flat(), layer, shift };
+}
+
+function scan(api, input) {
+  const { xy, layer, shift } = scanInput(input);
+  new Int32Array(api.memory.buffer, api.input(), xy.length).set(xy);
+  const count = api.scan(layer, xy.length / 2, ...shift);
+  if (count <= 0 || count > 2048) throw Error("scan refused");
+  return { words: Array.from(new Float64Array(api.memory.buffer, api.output(), count)) };
+}
+
+function contours(api, mesh, plate) {
   const n = api.slice(mesh.length);
   if (n < 0 || n > 375) throw Error("invalid contour count");
   const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
   return plate ? { words, mesh, ...processLayers(words, plate.printZ) } : { words };
+}
+
+async function execute(api, input, path) {
+  if (path === "/scan.wasm") return scan(api, input);
+  const plate = Array.isArray(input) ? null : await preparePlate(input);
+  const mesh = plate ? plate.input : input;
+  if (mesh.length !== 75) return null;
+  new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
+  return path === "/mesh.wasm" ? contours(api, mesh, plate) : planRegion(api, mesh, input);
 }
 
 self.onmessage = async ({ data: { input, pin } }) => {
