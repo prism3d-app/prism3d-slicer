@@ -108,10 +108,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("fixture", choices=RELEASE)
+    parser.add_argument(
+        "--fused", action="store_true", help="compare the fused-width worker"
+    )
     args = parser.parse_args()
     try:
         cli = json.loads((args.directory / f"{args.fixture}.cli.json").read_bytes())
-        workers = json.loads((args.directory / "worker.json").read_bytes())
+        filename = "fused.json" if args.fused else "worker.json"
+        workers = json.loads((args.directory / filename).read_bytes())
         result = compare_slice(args.fixture, cli, workers["candidate"][args.fixture])
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         parser.error(str(error))

@@ -3,8 +3,8 @@
 set -eu
 app=${1:?Supply the path to a local Prism3D Git checkout}
 case "$#:${2-}" in
-    1:|2:--candidate) ;;
-    *) echo "Usage: $0 APP [--candidate]" >&2; exit 2 ;;
+    1:|2:--candidate|2:--wipe) ;;
+    *) echo "Usage: $0 APP [--candidate|--wipe]" >&2; exit 2 ;;
 esac
 revision=e3ac339c77614f7a19626884f79b6149a4c77f83
 case "$(uname -m)" in
@@ -52,8 +52,8 @@ echo "Local evidence: $out" >&2
     --output "type=local,dest=$temp/inputs" engines/orca
 python3 -B engines/orca/native/verify.py "$temp/inputs"
 cp "$temp/inputs/original.json" "$out/"
-if [ "${2-}" = --candidate ]; then
-    sh "$here/candidate/build.sh" "$out"
+if [ "$#" = 2 ]; then
+    sh "$here/candidate/build.sh" "$out" "$2"
     cp "$temp/inputs/moved.stl" "$out/channel/south.stl" "$out/channel/west.stl" "$temp/"
     cat >> "$temp/Dockerfile" <<'EOF'
 COPY moved.stl /moved/box.stl
@@ -72,10 +72,13 @@ capture() {
 }
 capture > "$out/u1.json"
 ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.evidence
-if [ "${2-}" = --candidate ]; then
+if [ "$#" = 2 ]; then
     for fixture in original moved south west; do
         capture "$fixture" > "$out/$fixture.cli.json"
     done
     capture pair > "$out/pair.cli.json"
     ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.candidate.evidence
+fi
+if [ "${2-}" = --wipe ]; then
+    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.wipe.evidence
 fi
