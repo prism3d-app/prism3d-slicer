@@ -481,11 +481,37 @@ layer and missing calls; the browser's 128 KiB output cap includes the
 prefix. The synthetic C++ test checks order, one-unit and one-ULP changes,
 overflow, write refusal and reset without executing either observer.
 
-Any later replay must run the original compiler checks, require each
-observer's trailing plan to match its own baseline exactly, then compare
-classification before grouping and grouping before pattern internals.
-Keep the box and unaffected layers as controls. Do not infer pre-connection
-line order, winning orientation or equivalence from matching inputs.
+### Classified surface replay
+
+```sh
+sh engines/prusaslicer/verify.sh --surface
+```
+
+The [observer lock](wasm/surface.sha256) matches both ARM64 builds at
+`a69b21d97bce353e9086ca83416c94f066dcc1d3`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054408/job/163349348620),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52775054569/job/163349349307)):
+46,135,144-byte `surface-reference` and 5,952,075-byte `plan-surface.wasm`.
+Check each committed hash before execution. Keep the native observer in
+its own scratch directory and check its triangles against the original
+fixtures. The browser runs the complete `--compiler` checks, including
+the five pinned refusals and exact retries, before switching the offline
+planner route for four more disposable workers. The observer gets only
+the original triangles and the same 5 s, memory and output limits.
+
+The [comparison](wasm/surface-trace.mjs) rejects any change to the
+trailing plan relative to **its own** native or compiler control. Only
+after all eight suffixes pass, read the 16 `fill inputs` reports: five
+`fill differs` cases and eleven `control` cases, including the box.
+`classified` identifies the first changed field before grouping;
+`grouped` independently identifies the first change at pattern dispatch.
+`null` means the recorded fields at that boundary agreed. Order and
+counts matter, array indices are zero-based and values are exact. Compare
+XY in the original object frame, reporting both instance shifts separately.
+`calls` summarizes the actual pattern and parameters even when both
+sides agree. A call index is not a path index. Differences on matching
+controls need explanation too; matching inputs do not establish line
+order, winning orientation or equivalence.
 
 ### Next blockers
 

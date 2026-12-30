@@ -205,7 +205,7 @@ async function planning(page) {
     const comparison = comparePlans(reference, actual);
     const different = comparison.differences.map(change => change.layer);
     assert.deepEqual(different, expected.different);
-    controls.push({ name, xyz, actual });
+    controls.push({ name, xyz, reference, actual, different });
     const status = different.length ? `BLOCKED: fill differs on layers ${different.join(", ")}` : "exact";
     console.log(`${name}: Print::process ${reference.length} native / ${actual.length} wasm bytes; ${status}`);
     await tracePlan(page, name, xyz, comparison);
@@ -217,6 +217,27 @@ async function planning(page) {
     const retry = await attempt(page, "plan_conformance", xyz, actual.length);
     assert.deepEqual(retry, actual);
   }
+  return controls;
+}
+
+async function observeSurfaces(page, controls) {
+  const { compareSurfaces } = await import("./surface-trace.mjs");
+  const lock = await readFile("surface.sha256", "utf8");
+  const [, observerPin] = lock.match(/^([0-9a-f]{64})  plan-surface\.wasm$/m);
+  assert.notEqual(observerPin, planPin);
+  // Only after the entire compiler suite. Keep the original disposable
+  // worker, zero-import, pin, size and timeout checks for these four calls.
+  await page.route(`${origin}/plan.wasm`, route => route.request().method() === "GET"
+    ? route.fulfill({ path: "plan-surface.wasm" }) : route.fallback());
+  const reports = [];
+  for (const control of controls) {
+    const native = await fixture(`${control.name}.surface`);
+    const browser = await attempt(page, "plan", control.xyz, capacity, observerPin);
+    if (!Buffer.isBuffer(browser)) assert.fail(`${control.name} surface observer: ${browser}`);
+    reports.push(...compareSurfaces(control, native, browser));
+  }
+  console.log(`Verified observer plan suffixes, compiler ${planPin}, observer ${observerPin}`);
+  for (const report of reports) console.log(`fill inputs ${JSON.stringify(report)}`);
 }
 
 function commands(text) {
@@ -277,7 +298,8 @@ try {
   await page.goto(`${origin}/`);
   await geometry(page);
   for (const model of ["COREONEL", "MK4S", "MINIIS"]) await outputs(page, model);
-  await planning(page);
+  const controls = await planning(page);
+  if (process.env.PRUSA_SURFACE === "1") await observeSurfaces(page, controls);
   await Promise.all(closed);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);

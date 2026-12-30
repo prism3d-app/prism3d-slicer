@@ -24,6 +24,7 @@ const commands = {
   "prusa-compiler-build": "engines/prusaslicer/verify.sh --compiler-build",
   "prusa-compiler": "engines/prusaslicer/verify.sh --compiler",
   "prusa-surface-build": "engines/prusaslicer/verify.sh --surface-build",
+  "prusa-surface": "engines/prusaslicer/verify.sh --surface",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -174,7 +175,8 @@ function prusaLauncher(docker, check) {
 
 test("Prusa surface observation proposes both digests without executing or accepting a partial build", () => {
   expect(replay(["prusa-surface-build"], full, 17).exitCode).toBe(17);
-  expect(replay(["prusa-surface"], full).exitCode).toBe(2);
+  expect(replay(["prusa-surface"], full, 19).exitCode).toBe(19);
+  expect(replay(["prusa-surface", "--surface-build"], full).exitCode).toBe(2);
   const build = `
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
 case "$5" in
@@ -195,13 +197,44 @@ echo "$path" > "$8/$path/proposed.sha256"
     const result = run("--surface-build");
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe("native\nwasm-proposal\n");
-    expect(run("--surface").exitCode).toBe(2);
+    expect(run("--surface", "--surface-build").exitCode).toBe(2);
     expect(run("--surface-build", "--compiler").exitCode).toBe(2);
   });
   prusaLauncher(`${build}if [ "$path" = wasm-proposal ]; then exit 17; fi`, run => {
     const result = run("--surface-build");
     expect(result.exitCode).toBe(17);
     expect(result.stdout.toString()).toBe("");
+  });
+});
+
+test("surface replay runs both locked images and transfers native fixtures to the browser", () => {
+  prusaLauncher(`
+case "$1" in
+    build)
+        image=$5
+        if [ "$image" = browser-surface ]; then
+            test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+            shift 2
+        fi
+        test "$6" = --iidfile
+        echo "$image" > "$7"
+        ;;
+    run)
+        for image do :; done
+        echo "$image" >&2
+        case "$image" in
+            surface-fixtures) echo fixtures ;;
+            browser-surface) test "$(cat)" = fixtures ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    image) test "$2" = rm ;;
+    *) exit 2 ;;
+esac
+`, run => {
+    const result = run("--surface");
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("surface-fixtures\nbrowser-surface\n");
   });
 });
 
@@ -235,13 +268,14 @@ echo 'proposal' > "$8/proposal/proposed.sha256"
 test("Prusa requires the selected lock and compiler flags, with no fallback on build failure", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
-if [ "$5" = browser-compiler ]; then
+if [ "$5" = browser-compiler ] || [ "$5" = browser-surface ]; then
     test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
     shift 2
 fi
 test "$6" = --iidfile
 exit 17
 `, (run, withoutLock) => {
+    expect(withoutLock("--surface").stderr.toString()).toContain("Missing reviewed surface.sha256");
     for (const mode of ["optimized", "compiler"]) {
       const missing = withoutLock(`--${mode}`);
       expect(missing.exitCode).toBe(1);
@@ -249,6 +283,7 @@ exit 17
     }
     for (const [flag, image] of [
       ["--wasm", "browser"], ["--optimized", "browser-optimized"], ["--compiler", "browser-compiler"],
+      ["--surface", "browser-surface"],
     ]) {
       const result = run(flag);
       expect(result.exitCode).toBe(17);
