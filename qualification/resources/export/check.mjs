@@ -61,8 +61,9 @@ function checkPlate(result, target) {
 export async function exportJobs(job, target) {
   const native = await reference();
   assert.equal(native.bytes, plate.outputLimit);
+  let result;
   try {
-    const result = await job("nine", "returned", 700, plate);
+    result = await job("nine", "returned", 700, plate);
     checkPlate(result, target);
     assert.equal(result.digest, native.digest);
     assert.equal(result.outputBytes, native.bytes);
@@ -71,6 +72,7 @@ export async function exportJobs(job, target) {
     await recover(job, plate);
   }
   if (target === "compact" || target === "history") await checkBoundaries(job, target);
+  return result;
 }
 
 export async function checkBoundaries(job, target = "compact") {

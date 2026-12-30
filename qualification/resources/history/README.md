@@ -20,6 +20,48 @@ file. Each arm gets its own offline Chromium container (ARM64, two CPUs,
 5 GiB, no extra swap). Only build inputs and driver acquisition need
 network. Check the exit status and both `ready` / `closed` pairs.
 
+## Where did the time go?
+
+In the [original smaller-record run](#observations), Arachne alone took
+84.04 s of the 115.972 s slice (about 72%). Even that one interval
+exceeded the entire 60 s page budget. The [independent replay](https://github.com/prism3d-app/prism3d-slicer/issues/21#issuecomment-8208155946)
+reported 146.13 s elapsed versus 111.39 s for the control. Those totals
+don't tell us whether the difference arose during walls, move generation
+or later. Don't attribute it to the record layout.
+
+On a new `--history` replay, compare the two `costs` JSON lines by
+`target`. Each summarizes **only the first successful 700-layer job** in
+its container, after checking the arm's native comparison, refusals and
+retries. Still require `closed` and exit 0. The [driver](../history-costs.mjs)
+uses the existing worker clocks; neither binary changes.
+
+`exclusiveMs` splits `sliceMs` into non-overlapping wall times:
+
+- `loadToLoop`: from loading presets (1%) to `done = 0`, just before the
+  serial layer loop. Worker startup is not part of the slice.
+- `voronoi`, `otherSkeleton`, `paths`, `otherArachne`: add these for
+  Arachne time. Add `otherLoop` for the whole perimeter loop. The raw
+  [wall counters](../phases/README.md#reading-the-trace) are nested;
+  e.g. Voronoi is already in skeleton time.
+- `loopToGenerate`: final wall checkpoint to G-code generation (80%).
+  `generateToLastLayer`: 80% to the last layer milestone (97%).
+  `lastLayerToCollect`: 97% to result collection (98%). The
+  [port](https://github.com/Muon-3D/muon3d-slicer-engine/blob/207d6dd47db10fa61afd51e854b8ffd54043943b/engine/bridge/slice_job.cpp#L184-L192)
+  interpolates progress by layer. These are intervals between callbacks,
+  **not** isolated move allocation, CRC or postprocessing timers.
+- `outsideMilestones`: the remaining slice time before 1% and after
+  98%, including final file comparison and cleanup. Keep these together:
+  worker timestamps start at ready, slightly before the slice clock.
+
+`cpu` reports container-wide cgroup v2 `cpu.stat` deltas (`usageMs`,
+`throttledMs`, `throttledPeriods`) from before page dispatch through trial
+return and worker closure, before hashing in the page. Compare these with
+`elapsedMs` for context on scheduling. They include the driver and
+browser, can span multiple CPUs, and don't isolate the worker or measure
+all host contention. Don't subtract throttling from elapsed time. Compare
+the same intervals across repeated runs on an otherwise idle host before
+drawing performance conclusions.
+
 ## What is retained
 
 The [control](history-control.sha256) uses the [segmented layout](../export/README.md)
