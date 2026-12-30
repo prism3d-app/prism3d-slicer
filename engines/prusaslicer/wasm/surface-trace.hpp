@@ -5,6 +5,10 @@
 #include <cstring>
 #include <stdexcept>
 
+#ifdef PRUSA_PATTERN_TRACE
+#include "pattern-trace.hpp"
+#endif
+
 namespace prism3d::prusa::surface_trace {
 
 // Private little-endian observer prefix. Keep exact local coordinates,
@@ -57,8 +61,18 @@ class Record {
     }
 
 public:
+#ifdef PRUSA_PATTERN_TRACE
+    pattern_trace::Record outputs;
+
+    template<class Write>
+    bool emit_outputs(Write write) const { return outputs.emit(write, calls); }
+#endif
+
     void reset()
     {
+#ifdef PRUSA_PATTERN_TRACE
+        outputs.reset();
+#endif
         used = calls = 0;
         finished = false;
     }
@@ -184,6 +198,12 @@ bool emit(Write write, const Point &shift)
     for (const auto &record : records)
         if (record.failure())
             return false;
+#ifdef PRUSA_PATTERN_TRACE
+    // The entire locked surface observation remains the trailing stream.
+    for (const auto &record : records)
+        if (!record.emit_outputs(write))
+            return false;
+#endif
     const int32_t xy[]{shift.x(), shift.y()};
     if (!write(reinterpret_cast<const char *>(xy), sizeof(xy)))
         return false;

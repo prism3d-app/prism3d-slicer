@@ -213,6 +213,41 @@ RUN --network=none em++ @schedule-flags "$PLANNER_CXX_OPT" -c src/libslic3r/Fill
 FROM scratch AS surface-wasm-digest
 COPY --from=surface-wasm /cross/proposed.sha256 /
 
+# Build-only pattern diagnostics. Check the already instrumented pair
+# before extending it; the original surface drivers remain runnable.
+FROM surface-source AS pattern-source
+COPY wasm/instrument-pattern.sh .
+RUN --network=none sh instrument-pattern.sh
+
+FROM surface-native AS pattern-native
+COPY wasm/surface.sha256 /build/
+RUN --network=none cd /build && grep -Ex '[0-9a-f]{64}  surface-reference' surface.sha256 | sha256sum -c -
+COPY wasm/pattern-trace.hpp /port/
+COPY --from=pattern-source /src/src/libslic3r/Fill/Fill.cpp /src/src/libslic3r/Fill/FillRectilinear.cpp src/libslic3r/Fill/
+RUN --network=none rm /build/src/libslic3r/CMakeFiles/libslic3r.dir/Fill/Fill.cpp.o \
+        /build/src/libslic3r/CMakeFiles/libslic3r.dir/Fill/FillRectilinear.cpp.o && \
+    echo 'target_compile_definitions(reference PRIVATE PRUSA_PATTERN_TRACE)' >> CMakeLists.txt && \
+    cmake --build /build -j1 --target reference && \
+    cd /build && mv reference pattern-reference && ! cmp -s surface-reference pattern-reference && \
+    wc -c pattern-reference && sha256sum pattern-reference > proposed.sha256
+
+FROM scratch AS pattern-native-digest
+COPY --from=pattern-native /build/proposed.sha256 /
+
+FROM surface-wasm AS pattern-wasm
+COPY wasm/surface.sha256 .
+RUN --network=none grep -Ex '[0-9a-f]{64}  plan-surface\.wasm' surface.sha256 | sha256sum -c -
+COPY wasm/pattern-trace.hpp /port/
+COPY --from=pattern-source /src/src/libslic3r/Fill/Fill.cpp /src/src/libslic3r/Fill/FillRectilinear.cpp src/libslic3r/Fill/
+RUN --network=none em++ @schedule-flags "$PLANNER_CXX_OPT" -c src/libslic3r/Fill/Fill.cpp -o print/Fill.o && \
+    em++ @flags -c src/libslic3r/Fill/FillRectilinear.cpp -o FillRectilinear.o && \
+    em++ @flags -I/port -DPRUSA_PLANNER -DPRUSA_SURFACE_TRACE -DPRUSA_PATTERN_TRACE -c module.cpp && \
+    sh link-plan.sh plan-pattern.wasm && ! cmp -s plan-surface.wasm plan-pattern.wasm && \
+    wc -c plan-pattern.wasm && sha256sum plan-pattern.wasm > proposed.sha256
+
+FROM scratch AS pattern-wasm-digest
+COPY --from=pattern-wasm /cross/proposed.sha256 /
+
 # Opt-in post-link experiment. Use the pinned SDK's Binaryen on the
 # verified planner, without fast math or assumptions about trapping.
 FROM process AS optimized
