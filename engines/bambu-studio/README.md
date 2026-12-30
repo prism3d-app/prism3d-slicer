@@ -5,9 +5,11 @@
 browser build, upload service or authorized printer output. The release
 CLI runs without a display, installed application, account or network
 plugin. It still links GUI libraries. The [ARM64 source core](core/README.md)
-now resolves the BBL factory presets, validates settings, calculates purge
-volumes and slices the boxes into contours without those libraries.
-It does **not** generate toolpaths or 3MF. A complete source port and a
+resolves the BBL factory presets, validates settings, calculates purge
+volumes and generates model layers and classic walls without those libraries.
+The comparison checks the wall bounds against the isolated CLI, including
+the P1S nozzle offset. Only the release produces G-code and sliced 3MF.
+A complete source port and a
 qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
 are outstanding. Never run this on a user's project.
 

@@ -13,12 +13,16 @@ RUN dpkg-deb -x /ca.deb /certs && \
 RUN apt-get install -y --no-install-recommends libssl-dev libjpeg-dev
 RUN --network=none dpkg-query -W > /packages && \
     echo '24f67accbe2b4788ebcaa3e6005dd1239d94d4529c3aa99d88f153aa610b4d9d  /packages' | sha256sum -c -
+RUN apt-get install -y --no-install-recommends libexpat1-dev libpng-dev libnoise-dev
+RUN --network=none dpkg-query -W > /packages && \
+    echo 'c11fb915843e8d42ba1c773dcd3baa976bd5748e960eff85b3413b5f98f6b6f9  /packages' | sha256sum -c -
 RUN --network=none --mount=type=bind,source=source.tgz,target=/input \
     echo '0b867d2ea5efdc0a832274a4c3942d1200368aab7726def09d48b9f1d71f9e8c  /input' | sha256sum -c - && \
     mkdir /vendor && tar -C /vendor -xzf /input --strip-components=1 --wildcards \
         '*/src/libslic3r/*' '*/src/semver/*' '*/src/clipper*' '*/src/miniz/*' \
         '*/src/nlohmann/*' '*/src/fast_float/*' '*/src/ankerl/*' '*/src/eigen/*' \
-        '*/src/admesh/stl.h' '*/src/boost/nowide/cenv.hpp' '*/src/libigl/igl/Hit.h' '*/src/nanosvg/*.h' \
+        '*/src/admesh/*' '*/src/qhull/*' '*/src/boost/nowide/cenv.hpp' '*/src/libigl/igl/Hit.h' '*/src/nanosvg/*.h' \
+        '*/src/libnest2d/tools/benchmark.h' '*/src/Shiny/*.h' \
         '*/src/slic3r/GUI/Plater.cpp' '*/src/slic3r/Utils/ColorSpaceConvert.*' \
         '*/resources/profiles/BBL*' '*/resources/info/*' '*/resources/flush/*' '*/version.inc' '*/LICENSE' && \
     echo '57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6  /vendor/LICENSE' | sha256sum -c -

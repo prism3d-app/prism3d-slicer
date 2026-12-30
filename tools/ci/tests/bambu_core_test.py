@@ -6,6 +6,66 @@ from importlib import import_module
 compare = import_module("engines.bambu-studio.core.compare")
 
 
+class WallComparison(unittest.TestCase):
+    layer = "; CHANGE_LAYER\n; Z_HEIGHT: 0.2\n; LAYER_HEIGHT: 0.2\n"
+    box = """; OBJECT_ID: 47
+; FEATURE: Outer wall
+G1 F3000
+G1 X1.124 Y3 E.1
+G1 X1.124 Y1 E.1
+G1 X3 Y1 E.1
+G1 X3 Y2.94 E.1
+; WIPE_START
+G1 X0 Y0 E-.1
+"""
+    outer = ("Outer", 112358, 100000, 300000, 300000)
+
+    @staticmethod
+    def part(slot, wall):
+        return {
+            "filament": slot,
+            "layers": [{"z": 20000, "height": 20000, "walls": [wall]}],
+        }
+
+    def test_p1s_nozzle_offset_is_not_a_plate_translation(self):
+        source = [self.part(1, ["Outer", 112358, 300000, 300000, 500000])]
+        gcode = self.layer + self.box
+        self.assertEqual(compare.compare_walls(source, gcode, ["0x2"]), 1)
+        with self.assertRaisesRegex(ValueError, "wall mismatch"):
+            compare.compare_walls(source, gcode, ["0x0"])
+
+    def test_pair_follows_labels_not_visit_order(self):
+        source = [
+            self.part(1, self.outer),
+            self.part(2, ["Inner", *self.outer[1:]]),
+        ]
+        second = self.box.replace("47", "58").replace("Outer", "Inner")
+        gcode = "; model label id: 47,58\n" + self.layer + second + self.box
+        self.assertEqual(compare.compare_walls(source, gcode, ["0x0"]), 2)
+        for change in ("58,47", "47,47", "47,59"):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compare.compare_walls(source, gcode.replace("47,58", change), ["0x0"])
+
+    def test_refuse_wrong_grid_assignment_role_and_incomplete_walls(self):
+        source = [self.part(1, self.outer)]
+        gcode = self.layer + self.box
+        for before, after in (
+            ("Z_HEIGHT: 0.2", "Z_HEIGHT: 0.201"),
+            ("LAYER_HEIGHT: 0.2", "LAYER_HEIGHT: 0.1"),
+            ("Outer", "Inner"),
+            ("X1.124", "X1.123"),
+            ("E.1", "E0"),
+            ("G1 X3 Y1 E.1", ""),
+            (self.layer, ""),
+            (self.box, self.box * 2),
+            (gcode, gcode * 2),
+        ):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                compare.compare_walls(source, gcode.replace(before, after), ["0x0"])
+        with self.assertRaisesRegex(ValueError, "filament"):
+            compare.compare_walls([self.part(2, self.outer)], gcode, ["0x0"])
+
+
 class FactoryComparison(unittest.TestCase):
     def setUp(self):
         self.export = {
@@ -18,6 +78,7 @@ class FactoryComparison(unittest.TestCase):
             "filament_colour": ["#000000", "#FFFFFF"],
             "flush_volumes_matrix": ["0", "900", "90", "0"],
             "extruder_nozzle_count": ["9"],
+            "extruder_offset": ["0x0"],
             "extruder_nozzle_volume_type": ["Standard"] * 7 + ["TPU285", "Standard"],
             "extruder_nozzle_diameter": ["0.4"],
             "extruder_nozzle_stats": [],
@@ -74,6 +135,7 @@ class FactoryComparison(unittest.TestCase):
             ("flush_volumes_matrix", ["0", "90", "900", "0"]),
             ("extruder_nozzle_volume_type", ["Standard"] * 9),
             ("extruder_nozzle_count", ["8"]),
+            ("extruder_offset", ["0x2"]),
         ):
             change = {key: value}
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):

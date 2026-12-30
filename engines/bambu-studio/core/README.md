@@ -1,8 +1,10 @@
-# Bambu Studio source core: contours, not toolpaths
+# Bambu Studio source core: model layers and classic walls
 
 **No-go for printing or qualification.** The headless ARM64 executable runs
-the official v02.09.02.65 preset, purge and mesh slicing code. Its settings
-do not match either release replay on every key. Only the separate
+the official v02.09.02.65 preset, purge, model, layer and classic perimeter
+code. Its settings do not match either release replay on every key.
+`Print::process` and `store_bbs_3mf` compile, but are not linked into the
+probe. Only the separate
 [verified amd64 release](../README.md) produced G-code and sliced 3MF.
 
 From the repository root with native ARM64 Docker, BuildKit and curl:
@@ -15,8 +17,8 @@ For the end-to-end comparison, use `sh engines/bambu-studio/run.sh --compare`
 **instead** after the [Bun install](../README.md#reproduce). This includes
 the source build, then runs the control and factory inputs under amd64
 translation. Neither command accepts a model, project or settings file.
-Success reproduces the findings below, including the two expected compiler
-diagnostics. No server, device, app launch, plugin or upload.
+Success reproduces the findings below. No server, device, app launch, plugin
+or upload.
 
 ## What ran from source
 
@@ -40,14 +42,26 @@ diagnostics. No server, device, app launch, plugin or upload.
    `get_min_flush_volumes` and `FlushVolCalculator` give **900 mm³**
    black Basic → white Matte and **90 mm³** in reverse. Both CLI exports
    independently agree. No physical consumption or AMS assignment inferred.
-4. Check `DynamicPrintConfig::validate(true)`. [Slice](mesh.cpp)
-   `its_make_cube(8,8,1)` at the control placements, not imported STLs.
-   Call `slice_mesh_ex` with the [regular-mode parameters][planes] and
-   five midplanes at 0.1–0.9 mm. Require one positive, hole-free 64 mm²
-   contour at the exact expected bounds on each plane. Reject a zero layer
-   height, require the native compatibility predicate to refuse P1S process
-   and PLA on H3C, and throw through the real mesh cancellation callback.
-   This is not the print scheduler, infill, support or G-code stage.
+4. Check `DynamicPrintConfig::validate(true)`. Reject a zero layer height,
+   require the native compatibility predicate to refuse P1S process and PLA
+   on H3C, and throw through the real `slice_mesh_ex` cancellation callback.
+5. [Build a Model](mesh.cpp) per selection. Add `its_make_cube(8,8,1)` as
+   one volume per object, not imported STLs. Place instances at (124,128,0)
+   and, for the pair, (142,128,0) mm. Check the one-based part assignments
+   through `ModelVolume::extruder_id` and `region_config_from_model_volume`.
+   Use the [static PrintObject helpers][grid] for slicing parameters and the
+   height profile, then `generate_object_layers`. The five 0.2 mm intervals
+   come from the preset and object height, not hard-coded slicing planes.
+6. Call the internal [slice_volumes_inner][planes] on each whole-height
+   region, including the real volume transform and regular-mode selection.
+   Require a positive, hole-free 64 mm² contour at the exact expected bounds
+   on every plane. Use [elephant-foot compensation][foot] on the first
+   surface (0.15 mm). The neighboring slices are uncompensated.
+7. Reproduce the [one-region flow setup][region] for these explicit widths
+   and one nozzle diameter. Call `Flow::new_from_config_width` and
+   `PerimeterGenerator::process_classic` on each layer. Require closed-loop
+   entities and no gap fill. This tests neither a `Print` lifecycle nor
+   infill, support, tool scheduling, tower, seam or G-code generation.
 
 | Printer, 0.4 mm | Machine | 0.20 mm Standard | Basic PLA | Matte PLA |
 | --- | --- | --- | --- | --- |
@@ -55,6 +69,35 @@ diagnostics. No server, device, app launch, plugin or upload.
 | H3C (N10) | GM060 | GP259 | GFSA00_44 / GFA00 | GFSA01_39 / GFA01 |
 
 ## Independent replay and differences
+
+### Layer and wall comparison
+
+The source report pins each object's filament and, in order, every layer's
+top Z, thickness, wall roles and unrounded XY bounds in 0.00001 mm units.
+The [release reader](compare.py) uses `CHANGE_LAYER`, `Z_HEIGHT` and
+`LAYER_HEIGHT` in the inspected 3MF's G-code. For the pair, match
+`OBJECT_ID` to the model label list, not visit order: the CLI reverses
+the order on alternating layers. For each inner or outer wall take the
+extrema of its four positive XY extrusion moves. Match Z and thickness
+exactly. Subtract the selected physical `extruder_offset` as in
+[point_to_gcode][offset], then round XY to the release's 0.001 mm precision
+and require equality. No fitted translation or extra tolerance.
+
+| Release case | Source model | Offset (mm) | Matched wall bounds per replay |
+| --- | --- | --- | ---: |
+| P1S before retarget | P1S Basic | (0,2) | 9 |
+| H3C single | H3C Basic | (0,0) | 9 |
+| H3C pair | H3C Basic + Matte | (0,0) | 18 |
+| P1S → H3C | H3C Basic | (0,0) | 9 |
+
+On each box layers 1–4 have inner then outer walls; layer 5 has only
+the outer wall. The first box's outer wall spans X 124.40–131.60 mm
+on the first layer, 124.21–131.79 mm thereafter. P1S first-layer Y is
+126.40–133.60 mm in commands, not the H3C 128.40–135.60 mm. The CLI
+stops short at the seam. Matching bounds do **not** establish identical
+paths, lengths, extrusion amounts, travel or ordering between objects.
+
+### Project settings
 
 The [comparison](compare.py) uses the manufacturer's own serialized leaves,
 not the combined source settings or the Python flattening, for the second
@@ -108,9 +151,12 @@ The [recipe](CMakeLists.txt) uses Debian Bookworm by digest, signed
 2026-12-20 main and security snapshots (expiry disabled for historical
 security metadata, not signature verification), pinned CA bootstrap and
 package inventory. GCC 12.2, C++17, Boost 1.81, TBB 2021.8 and Cereal
-1.3.2 are probe inputs; Eigen, Clipper, JSON and semver come from the
-same manufacturer archive. [Verify](build.sh) the linked ELF, 14 loader
-and library entries and all ten serialized configurations by SHA-256.
+1.3.2 are probe inputs. The expanded build uses Debian Expat and PNG
+headers and links libnoise. Qhull, Eigen, Clipper, JSON and semver come
+from the same manufacturer archive. [Verify](build.sh) the linked ELF,
+15 loader and library entries, and the combined ten serialized configurations
+and three wall reports by SHA-256. The ten configurations alone retain
+the [previous digest](https://github.com/prism3d-app/prism3d-slicer/blob/ed6f40d85a26b4cfe0b4f5589542f2f4da4a0550/engines/bambu-studio/core/build.sh).
 This is not evidence of the release compiler or a complete dependency audit.
 
 Use one compile job, one CPU, 3,200 MiB RAM with no swap, 512 MiB executable
@@ -119,28 +165,40 @@ read-only root and a 1,200 s outer limit (45 s for the probe). Limit TBB
 to one worker. Only checked JSON crosses to the release build. The
 [release sandbox](../README.md#reproduce) retains separate limits.
 
-The link discards unused functions. To avoid pulling in STEP, `Print`,
-HTTP logging and wxWidgets it takes only filament limits and the enum
-from `Model.hpp`, width/flow helpers, the log recursion guard, mesh edge
-IDs and box constructor, `RGB2HSV` and the minimum-purge helper from
-their pinned translation units. No substitute preset or slicing algorithm.
-The compiler warns about the fallback reference in `Config.cpp:1965` and
-deprecated OpenSSL MD5 calls in `utils.cpp`. Do not use those as checks.
+### Headless build boundary
 
-Both `Print.cpp` and `Format/bbs_3mf.cpp` reach `Model.hpp` →
-`Format/STEP.hpp` → missing `XCAFDoc_DocumentTool.hxx` with these inputs.
 The [full upstream build][deps] requires OpenCASCADE even without a GUI.
-Separate STEP or pin and review the necessary dependency closure before
-extending the link. Remove the extractions as their owning units become
-buildable. Preserve [licenses, ancestry and notices](../README.md#provenance-and-outstanding-review),
-including Boost, libigl, Eigen, Clipper and corresponding source. No
-distribution review, WASM build or qualification is implied.
+In the temporary build tree isolate the [STEP import tree record][tree]
+needed by `Model` and omit the declaration and body of `Model::read_from_step`.
+There is no replacement reader. `Model` defaults to no backup; preserve
+the guards in `bbs_3mf.cpp` but abort on either backup manager call from
+this path. No desktop backup service should run. Compile `PresetBundle`,
+`Flow` and `TriangleMesh` intact instead of extracting fragments. Include
+`PrintObjectSlice.cpp` once to reach its file-local helper. Still extract
+the log recursion guard, `RGB2HSV` and minimum-purge helper to avoid HTTP
+logging and wxWidgets. Remove these changes when upstream exposes the
+corresponding headless boundaries. Compiler warnings include deprecated
+OpenSSL MD5 calls and the fallback reference in `Config.cpp:1965`.
+
+`nm` checks both full entry points in the object files and their absence
+after section garbage collection. Forcing both as link roots against this
+source list still failed, including `Layer::make_fills`, painting
+segmentation, `GCode::collect_layers_to_print` and `mz_zip_writer_*`.
+Link and exercise those stages before claiming full print or export.
+Preserve [licenses, ancestry and notices](../README.md#provenance-and-outstanding-review),
+including Qhull, libnoise, Boost, libigl, Eigen, Clipper and corresponding
+source. No distribution review, WASM build or qualification is implied.
 
 [source]: https://github.com/bambulab/BambuStudio/tree/7aff212e8ab491fb29065973e65de5e5fe0918b8
 [loader]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L6771-L7139
 [full]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PresetBundle.cpp#L5122-L5448
 [purge]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L4494-L4599
-[planes]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintObjectSlice.cpp#L200-L215
+[grid]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintObject.cpp#L4007-L4113
+[planes]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintObjectSlice.cpp#L181-L290
+[foot]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintObjectSlice.cpp#L2288-L2326
+[region]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/LayerRegion.cpp#L138-L205
+[offset]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L8950-L8954
+[tree]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/STEP.hpp#L30-L43
 [rack]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L7614-L7637
 [writer]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/bbs_3mf.cpp#L8545-L8552
 [split]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/PrintConfig.cpp#L1674-L1700

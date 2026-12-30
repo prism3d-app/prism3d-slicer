@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import re
+from decimal import Decimal
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -48,6 +50,7 @@ def check_project(native, export, project):
         "flush_volumes_matrix",
         "extruder_nozzle_count",
         "extruder_nozzle_volume_type",
+        "extruder_offset",
     ):
         if native[key] != export[key]:
             raise ValueError(f"Factory mismatch: {key}")
@@ -64,9 +67,106 @@ def check_project(native, export, project):
         raise ValueError(f"Unexpected 3MF settings: {differences(expected, project)}")
 
 
+def wall_bounds(role, block):
+    # Only the four straight, positive extrusions of these boxes. The seam
+    # stops short of closing the loop, so compare extrema, not path length.
+    moves = re.split(
+        r"(?m)^; (?:FEATURE:|WIPE_START|object ids of)", block, maxsplit=1
+    )[0]
+    points = re.findall(r"(?m)^G1 X([\d.]+) Y([\d.]+) E([\d.]+)$", moves)
+    if len(points) != 4 or any(Decimal(e) <= 0 for _, _, e in points):
+        raise ValueError("Expected four wall extrusions")
+    x, y, _ = zip(*points, strict=True)
+    xs, ys = list(map(Decimal, x)), list(map(Decimal, y))
+    return [role, min(xs), min(ys), max(xs), max(ys)]
+
+
+def object_labels(header, gcode):
+    labels = re.findall(r"(?m)^; model label id: ([\d,]+)$", header)
+    if labels:
+        (ids,) = labels
+        objects = ids.split(",")
+    else:
+        objects = list(set(re.findall(r"(?m)^; OBJECT_ID: (\d+)$", gcode)))
+        if len(objects) != 1:
+            raise ValueError("Missing plate labels")
+    if len(set(objects)) != len(objects):
+        raise ValueError("Duplicate labels")
+    return objects
+
+
+def release_layers(gcode):
+    header, *layers = gcode.split("; CHANGE_LAYER\n")
+    if not layers:
+        raise ValueError("Missing layers")
+    objects = object_labels(header, gcode)
+    output = {label: [] for label in objects}
+    for layer in layers:
+        tags = re.match(r"; Z_HEIGHT: ([\d.]+)\n; LAYER_HEIGHT: ([\d.]+)\n", layer)
+        if not tags:
+            raise ValueError("Missing layer heights")
+        _, *parts = re.split(r"(?m)^; OBJECT_ID: (\d+)\n", layer)
+        seen = parts[::2]
+        if sorted(seen) != sorted(objects):
+            raise ValueError("Unexpected layer objects")
+        for label, block in zip(seen, parts[1::2], strict=True):
+            _, *walls = re.split(r"(?m)^; FEATURE: (Inner|Outer) wall\n", block)
+            output[label].append(
+                {
+                    "z": Decimal(tags[1]),
+                    "height": Decimal(tags[2]),
+                    "walls": [
+                        wall_bounds(role, moves)
+                        for role, moves in zip(walls[::2], walls[1::2], strict=True)
+                    ],
+                }
+            )
+    return list(output.values())
+
+
+def source_layer(native, dx, dy):
+    # Bambu SCALING_FACTOR = 1e-5 mm. Only XY is rounded, to the CLI's
+    # three decimal places. Keep the unrounded integer evidence pinned too.
+    def mm(value):
+        return Decimal(value) / 100000
+
+    walls = []
+    for role, x0, y0, x1, y1 in native["walls"]:
+        walls.append(
+            [
+                role,
+                round(mm(x0) - dx, 3),
+                round(mm(y0) - dy, 3),
+                round(mm(x1) - dx, 3),
+                round(mm(y1) - dy, 3),
+            ]
+        )
+    return {"z": mm(native["z"]), "height": mm(native["height"]), "walls": walls}
+
+
+def compare_walls(source, gcode, offsets):
+    # GCode::point_to_gcode subtracts the physical extruder offset. Both
+    # filaments use the same extruder here; P1S is 0x2, H3C is 0x0.
+    (offset,) = offsets
+    dx, dy = map(Decimal, offset.split("x"))
+    count = 0
+    for slot, (part, layers) in enumerate(
+        zip(source, release_layers(gcode), strict=True), 1
+    ):
+        if part["filament"] != slot:
+            raise ValueError("Wrong source wall filament")
+        for native, release in zip(part["layers"], layers, strict=True):
+            expected = source_layer(native, dx, dy)
+            if not expected["walls"] or release != expected:
+                raise ValueError(f"Slot {slot} wall mismatch: {expected} vs {release}")
+            count += len(expected["walls"])
+    return count
+
+
 def check_export(mode):
     name = {"source": "P1S", "pair": "pair"}.get(mode, "H3C")
-    native = json.loads(Path("/factory.json").read_bytes())[name]
+    factory = json.loads(Path("/factory.json").read_bytes())
+    native = factory[name]
     root = Path("/in")
     catalog = hashlib.sha256((root / "catalog.sha256").read_bytes()).hexdigest()
     metadata = json.loads((root / "profiles.json").read_bytes())
@@ -77,9 +177,15 @@ def check_export(mode):
         raise ValueError(f"Unreviewed {variant} {mode} export: {pin}")
     with ZipFile("plate.3mf") as archive:
         project = json.loads(archive.read("Metadata/project_settings.config"))
+        walls = compare_walls(
+            factory[name + "_walls"],
+            archive.read("Metadata/plate_1.gcode").decode(),
+            native["extruder_offset"],
+        )
     check_project(native, export, project)
     return {
         "variant": variant,
+        "matchedWallBounds": walls,
         "export": pin,
         "project": hashlib.sha256(encoded(project)).hexdigest(),
         "union": len(native.keys() | export.keys()),
