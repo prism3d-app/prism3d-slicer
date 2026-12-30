@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run from the repository root. Reuse the pinned source stages and compatibility patches.
 set -eu
+[ "$#" -le 1 ] || exit 2
 case "$(docker info --format '{{.Architecture}}')" in
     aarch64|arm64) ;;
     *) echo 'Use native ARM64 Docker' >&2; exit 2 ;;
@@ -26,6 +27,14 @@ case "${1-}" in
         target=compact-artifacts
         out=target/orca-compact
         cat "$dir/compact.Dockerfile" >> "$stage/Dockerfile" ;;
+    --sections)
+        target=sections-artifacts
+        out=target/orca-sections
+        control=target/orca-extent
+        python3 -B -m engines.orca-adapter.artifacts extent > "$stage/extent.lock"
+        sh "$dir/extent-build.sh" >&2
+        (cd "$control" && shasum -a 256 -c - >&2) < "$stage/extent.lock"
+        cat "$dir/compact.Dockerfile" "$dir/sections/Dockerfile" >> "$stage/Dockerfile" ;;
     *) exit 2 ;;
 esac
 docker buildx build --platform linux/arm64 --target "$target" \
@@ -42,8 +51,24 @@ if [ "$target" = compact-artifacts ]; then
     cp "$dir/consumer.ts" "$dir/selection.ts" "$dir/port.ts" "$dir/tsconfig.json" "$out/"
     sed 's|"../../target/orca-adapter/plate.mjs"|"./plate.mjs"|' "$dir/test.worker.ts" > "$out/test.worker.ts"
     grep -Fq 'import create from "./plate.mjs";' "$out/test.worker.ts"
-    bunx tsc --noEmit -p "$out" >&2
-    bun build "$out/consumer.ts" "$out/test.worker.ts" --target browser --outdir "$out" >&2
-    # Build only: print proposed identities for review. Never install a lock.
-    (cd "$out" && shasum -a 256 catalog.json plate.mjs plate.wasm test.worker.js)
+elif [ "$target" = sections-artifacts ]; then
+    cmp "$control/catalog.json" "$out/catalog.json" >&2
+    if cmp -s "$control/plate.wasm" "$out/plate.wasm"; then
+        echo 'Expected a distinct section-reuse module.' >&2
+        exit 1
+    fi
+    cp "$control/consumer.ts" "$control/selection.ts" "$control/port.ts" \
+        "$control/tsconfig.json" "$control/extent.ts" "$dir/sections.ts" "$out/"
+    sed 's|from "\./extent";|from "./sections";|' "$control/test.worker.ts" > "$out/test.worker.ts"
+    grep -Fq 'import { bind, type Native } from "./sections";' "$out/test.worker.ts"
+else
+    exit 0
 fi
+
+bunx tsc --noEmit -p "$out" >&2
+bun build "$out/consumer.ts" "$out/test.worker.ts" --target browser --outdir "$out" >&2
+# Build only: print proposed identities for review. Never install a lock.
+if [ "$target" = sections-artifacts ]; then
+    echo 'Proposed section-reuse SDK digests (build only):' >&2
+fi
+(cd "$out" && shasum -a 256 catalog.json plate.mjs plate.wasm test.worker.js)
