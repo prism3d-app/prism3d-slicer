@@ -58,16 +58,19 @@ COPY wasm/pipeline.hpp include/tbb/parallel_pipeline.h
 # thumbnail header transitively includes Asio; no thread or signal API.
 RUN --network=none echo '#define TBB_VERSION_MAJOR 2021' > include/tbb/version.h && \
     echo '-Ideps/libigl -Ideps/agg -DBOOST_ASIO_DISABLE_THREADS' >> flags
-# Compile the real scheduler and its callers.
-RUN --network=none mkdir print && \
+# The compiler-only build changes the scheduler and planner C++ units
+# together, including the precompiled header. Keep the original default.
+ARG PLANNER_CXX_OPT=-O0
+RUN --network=none case "$PLANNER_CXX_OPT" in -O0|-O2) ;; *) exit 2 ;; esac && \
+    echo "Planner C++: $PLANNER_CXX_OPT" && mkdir print && \
     for unit in Print PrintApply PrintBase PrintObject PrintObjectSlice PrintConfig Config Model \
         PerimeterGenerator Fill/Fill SupportSpotsGenerator Support/SupportMaterial \
         Support/TreeModelVolumes Support/TreeSupport Support/OrganicSupport \
         Brim ArrangeHelper GCode/ConflictChecker GCode; do \
-        em++ @flags -O0 -c "src/libslic3r/$unit.cpp" -o "print/${unit##*/}.o" || exit 1; done
+        em++ @flags "$PLANNER_CXX_OPT" -c "src/libslic3r/$unit.cpp" -o "print/${unit##*/}.o" || exit 1; done
 
 FROM schedule AS planner
-RUN --network=none echo '-O0 -Ideps/prusa_fdm_mixer' >> flags && \
+RUN --network=none echo "$PLANNER_CXX_OPT -Ideps/prusa_fdm_mixer" >> flags && \
     printf '%s\n' '#include <libslic3r/PrintConfig.hpp>' '#include <libslic3r/ExPolygon.hpp>' > common.hpp && \
     em++ @flags -x c++-header common.hpp -o common.pch && \
     echo '-include-pch common.pch' >> flags
@@ -140,8 +143,10 @@ RUN --network=none cd src/libslic3r && \
 RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
 COPY families/slic3r/*.hpp families/slic3r/
 COPY wasm/layers.hpp wasm/mesh.hpp wasm/plan.hpp wasm/module.cpp wasm/deny.cpp wasm/offline.cpp ./
+# Keep the link at -O0 even in the compiler experiment: no additional
+# Emscripten optimization passes or changes to the runtime settings.
 RUN --network=none em++ @flags -DPRUSA_PLANNER -c module.cpp deny.cpp offline.cpp && \
-    em++ @flags -sASSERTIONS=0 print/*.o *.o qhull-8.0.2/build/libqhullcpp.a qhull-8.0.2/build/libqhullstatic_r.a \
+    em++ @flags -O0 -sASSERTIONS=0 print/*.o *.o qhull-8.0.2/build/libqhullcpp.a qhull-8.0.2/build/libqhullstatic_r.a \
     --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
     -Wl,--wrap=clock,--wrap=time,--wrap=__wasi_proc_exit,--wrap=__wasi_clock_time_get,--wrap=__wasi_fd_read,--wrap=__syscall_dup3 \
     -Wl,--error-limit=0,--wrap=getenv,--wrap=__wasi_fd_write,--wrap=__wasi_fd_seek,--wrap=__wasi_fd_close \
@@ -149,6 +154,27 @@ RUN --network=none em++ @flags -DPRUSA_PLANNER -c module.cpp deny.cpp offline.cp
     -sABORTING_MALLOC=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS=_input,_output,_exercise \
     -o plan.wasm && sha256sum plan.wasm && wc -c plan.wasm && \
     node -e 'require("assert").deepStrictEqual(WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync("plan.wasm"))), [])'
+
+# Separate from the post-link experiment. Only inspect module metadata;
+# do not instantiate an unreviewed build or serve it to the browser.
+FROM process AS compiler
+COPY wasm/plan.sha256 wasm/plan-optimized.sha256 ./
+RUN --network=none test "$PLANNER_CXX_OPT" = -O2 && \
+    mv plan.wasm plan-compiler.wasm && \
+    node -e 'const assert = require("node:assert/strict"), { Module } = WebAssembly; \
+        const read = require("node:fs").readFileSync; \
+        const bytes = read("plan-compiler.wasm"); \
+        const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex"); \
+        for (const pin of ["plan.sha256", "plan-optimized.sha256"]) \
+            assert.notEqual(digest, read(pin, "utf8").split(" ")[0]); \
+        const surface = new Map(Module.exports(new Module(bytes)).map(e => [e.name, e.kind])); \
+        assert.equal(surface.get("memory"), "memory"); \
+        for (const name of ["_initialize", "input", "output", "exercise"]) \
+            assert.equal(surface.get(name), "function");' && \
+    sha256sum plan-compiler.wasm > proposed.sha256
+
+FROM scratch AS compiler-digest
+COPY --from=compiler /cross/proposed.sha256 /
 
 # Opt-in post-link experiment. Use the pinned SDK's Binaryen on the
 # verified planner, without fast math or assumptions about trapping.

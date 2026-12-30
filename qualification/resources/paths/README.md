@@ -25,7 +25,7 @@ ownership, mutates the inputs, connects more than one adjacent edge
 per side or stops making these copies. Do not reuse generated paths
 between wall passes: bead limits and transitions can differ.
 
-## Browser experiment (not yet measured)
+## Browser experiment
 
 ```sh
 python3 -B -m unittest tools.ci.tests.orca_paths_test
@@ -38,11 +38,15 @@ Use the [native ARM64 prerequisites](../README.md#run) or dispatch
 The [build](Dockerfile) verifies the compact history worker, patch
 order, exact source, header and diff before relinking. It prints two
 proposed hashes, never writes a lock and never runs the new worker.
-Review both records from independent builds of the same commit before
-proposing `qualification/resources/paths/paths.sha256` separately.
+The [diagnostic lock](paths.sha256) matches both [ARM64 build A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52753184158/job/163275019683)
+and [ARM64 build B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52753194154/job/163275053136)
+at `8463d4d9c32d6ffa7f0002267e9a1f5d214372b7`. The glue matches
+[history](../history/history.sha256); the Wasm differs. These builds
+establish artifact identities only, not performance or output agreement.
+For any update, review independent builds of the same commit again.
 
-Only then run `sh qualification/resources/run.sh --paths`. It checks
-both artifacts, rejects unchanged Wasm, then runs `history` and `paths`
+Run `sh qualification/resources/run.sh --paths` or dispatch `orca-paths`.
+It checks both artifacts, rejects unchanged Wasm, then runs `history` and `paths`
 in separate offline Chromium containers. Require both `closed` records
 and exit 0. Both arms inherit the [compact checks](../history/README.md#what-must-pass):
 the same 700-layer native export (149,463,694 bytes; only the generator
@@ -51,9 +55,16 @@ timestamp normalized), 12,591 wall calls, 6,300 builds and 6,291 hits,
 maximum, refusals including both one-byte-short full jobs, cancellation,
 zero bytes on failure and exact-budget native recovery pairs.
 
-Compare `exclusiveMs.paths` in each `costs` event,
-the other [intervals and CPU deltas](../history/README.md#where-did-the-time-go),
-page elapsed, capacity and cgroup peaks across repeated runs. The
+The runner prints each arm's JSON lines after that container exits. Only
+after both succeed, the [comparison](compare.mjs) reconciles each `costs`
+event with its first successful nine-knurl job. It checks the same browser
+version and normalized export digest across the pair. Read the final
+`paths-comparison` event: `historyMs` and `pathsMs` show path generation,
+slice including export, page elapsed and container CPU time. `changePercent`
+is `100 × (candidate - control) / control` for each duration; **negative
+means less time**. Report slowdowns too. Inspect the other
+[intervals and CPU deltas](../history/README.md#where-did-the-time-go),
+capacity and cgroup peaks across repeated runs. The
 900 s diagnostic deadline doesn't replace either frozen 60 s test.
 No SDK change, browser speed claim, qualification or enablement.
 

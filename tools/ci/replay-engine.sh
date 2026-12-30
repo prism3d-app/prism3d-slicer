@@ -7,6 +7,7 @@ case "$1" in
         # Proposed digests only. Never pipe build output into a trusted lock.
         exec sh engines/orca-adapter/build.sh --compact
         ;;
+    orca-extent-build) exec sh engines/orca-adapter/extent-build.sh ;;
     orca-sdk|orca-capacity|orca-compact-capacity|orca-tower)
         docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
         variant=segmented
@@ -34,12 +35,14 @@ case "$1" in
         ;;
     orca-history) exec sh qualification/resources/run.sh --history ;;
     orca-paths-build) exec sh qualification/resources/run.sh --paths-build ;;
+    orca-paths) exec sh qualification/resources/run.sh --paths ;;
     bambu) exec sh engines/bambu-studio/run.sh --compare ;;
     bambu-core) exec sh engines/bambu-studio/run.sh --core ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;
     prusa-optimized-build) exec sh engines/prusaslicer/verify.sh --optimized-build ;;
     prusa-optimized) exec sh engines/prusaslicer/verify.sh --optimized ;;
+    prusa-compiler-build) exec sh engines/prusaslicer/verify.sh --compiler-build ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;

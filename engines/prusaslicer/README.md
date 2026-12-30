@@ -383,6 +383,34 @@ conformance instance, five-second worker deadline and 120-second harness
 guard. Compare phase timings only alongside the checks that completed;
 a timeout remains a failure and a changed discrepancy requires review.
 
+### Compiler optimization (build only)
+
+The [post-link replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52759458682/job/163296203735)
+preserved the five divergent fills but still failed on islands: 176.4 ms
+fetching, then a timeout in execution 4,765 ms after the phase marker.
+Unlike post-link Binaryen, Clang can optimize the C++ functions before
+lowering their local variables and calls to WASM.
+
+```sh
+sh engines/prusaslicer/verify.sh --compiler-build
+```
+
+Only `prusa-compiler-build` selects `PLANNER_CXX_OPT=-O2`. Use the [same
+stages](wasm/Dockerfile) for the scheduler, planner precompiled header,
+Prusa C++ units and binding. Keep the shared geometry objects at their
+existing `-O2`, the separate Qhull and C builds unchanged and the final
+Emscripten link at `-O0`. No post-link `wasm-opt -O2`, fast math, new
+imports, parallelism change or deadline adjustment. The original and
+post-link modes still compile the planner at `-O0`.
+
+The build checks the module's imports and required export kinds without
+instantiating it. It rejects a digest identical to either existing pin
+and exports only a proposed checksum. Compare the final `plan-compiler.wasm`
+line from two fresh ARM64 jobs at the same commit. Neither build writes
+a lock or runs the browser. Matching builds alone cannot establish
+performance or output agreement; a later reviewed replay must retain
+the [same gates](#optimized-planner-replay).
+
 ### Next blockers
 
 The trace sees `region.fills().as_polylines()`, not the first internal

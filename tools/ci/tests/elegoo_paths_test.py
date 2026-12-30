@@ -1,9 +1,12 @@
 """Synthetic scheduled trace checks; the real release is opt-in."""
 
 import io
+import json
 import unittest
 from contextlib import redirect_stderr
+from decimal import Decimal
 from importlib import import_module
+from pathlib import Path
 
 check = import_module("engines.elegoo-slicer.factory.check")
 
@@ -38,23 +41,36 @@ def wall(left, right, inner=False):
     )
 
 
+def wall_exit(wipe, travel, z):
+    return (
+        "G1 E-.728 F1800\n;WIPE_START\nG1 F30000\n"
+        f"G1 {wipe} E-.072\n;WIPE_END\n{travel}\n"
+        f"G1 Z{z.removeprefix('0')}\nG1 E.8 F1800\n"
+    )
+
+
 def model(tool, z):
     skin = "Bottom surface" if z == "0.2" else "Top surface"
     loop = wall(tool, tool + 3)
     entry = f"G1 X{tool + 3} Y3 Z.6\n"
+    wipe = f"X{tool + 1}.8 Y2.976"
     if tool == 1 and z == "0.4":
-        loop = wall(135, 139).replace(" Y3 ", " Y128 ")
+        loop = wall(135, 139).replace(" Y3 ", " Y128 ").replace("Y2.96", "Y127.96")
+        wipe = "X137.8 Y127.972"
         entry = ";WIPE_START\nG1 X133 Y128 E-.1\n;WIPE_END\n" + LIFT
-    paths = loop + f"{skin}\nG1 X2 Y4 E.04\n"
+    travel = "G1 X2 Y4 Z" + (".6" if z == "0.2" else ".8")
+    paths = loop + f"{travel}\n{skin}\nG1 X2 Y4 E.04\n"
     if skin == "Top surface":
         paths += "G1 X3 Y4 F6000\nG1 X4 Y2 E.03\n"
     source = f"T{tool} Z{z}\n" + paths
     release = (
         entry
         + f"G1 Z{z.removeprefix('0')}\n;TYPE:"
-        + paths.replace(skin, ";TYPE:" + skin)
+        + paths.replace(travel + "\n", wall_exit(wipe, travel, z)).replace(
+            skin, ";TYPE:" + skin
+        )
     )
-    release += ";WIPE_START\nG1 X8 Y9 E-.1\n;WIPE_END\n"
+    release += ";WIPE_START\nG1 F30000\nG1 X8 Y9 E-.1\n;WIPE_END\n"
     return source, release
 
 
@@ -116,14 +132,18 @@ def mixed_plate():
         "G1 X3 Y4 Z.8\n;WIDTH:0.442592\nG1 X2 Y2 E.00273\n"
     )
     rib = (
-        wall(1, 2) + "G1 X1 Y3 F30000\nGap infill\n;WIDTH:0.480842\nG1 X1 Y7 E.24881\n"
+        wall(1, 2)
+        + "G1 X1.5 Y3 F30000\nGap infill\n;WIDTH:0.480842\nG1 X1 Y7 E.24881\n"
     )
     change, block = tower(0, "0.4")
     source = "T1 Z0.4\n" + paths + change + "T0 Z0.4\n" + rib
     block = block.replace("M6211", "M73 P16 R9\nM6211")
     layer = "G1 X11 Y3 Z.8 F30000\nG1 Z.4\n"
     paths = paths.replace("Outer wall", "G1 X12 Y3 F30000\nOuter wall")
-    paths = paths.replace("Z.8\n", "Z.8\nG1 Z.4\n")
+    paths = paths.replace(
+        "G1 X7 Y7 Z.8\n", wall_exit("X10.8 Y2.972", "G1 X7 Y7 Z.8", "0.4")
+    )
+    paths = paths.replace("G1 X3 Y4 Z.8\n", "G1 X3 Y4 Z.8\nG1 Z.4\n")
     approach = "G1 X50 Y64 Z.8 F30000\nG1 X2 Y3 Z.8\nM73 P17 R9\nG1 Z.4\n"
     release = (
         startup(1, 1, True)
@@ -138,6 +158,82 @@ def mixed_plate():
 
 
 class ScheduledPaths(unittest.TestCase):
+    def test_outer_wipe_reconstructs_both_pinned_first_wipes(self):
+        root = Path(check.__file__).parents[1]
+        # First-layer box: 0.10 mm elephant foot, half 0.50 mm width,
+        # and a 0.04 mm seam clip. Carbon 2 subtracts 1.5 from Y.
+        for target, left, top in (("ECC", 124, 132), ("ECC2", 116, 130.5)):
+            report = json.loads((root / f"{target}.json").read_bytes())
+            wall = [
+                f"G1 X{left + 0.35} Y{top - 0.35} E.12",
+                f"G1 X{left + 7.65} Y{top - 0.39} E.12",
+            ]
+            predicted = check.departure.transition(
+                wall, "G1 X120 Y124 Z.6", Decimal("0.2"), "F1800"
+            )
+            self.assertEqual(predicted[2:4], report["gcode"]["first_wipe"])
+            self.assertEqual(predicted[0], "G1 E-.728")
+
+    def test_complete_box_departure_and_short_rib_control(self):
+        source, data = mixed_plate()
+        with redirect_stderr(io.StringIO()) as log:
+            check.compare_paths("ECC2", "rib", source, data)
+        self.assertIn("outer wall to fill: 1 wipe/hop, 1 direct", log.getvalue())
+        for old, new in (
+            (b"E-.728", b"E-.729"),
+            (b"E-.072", b"E-.0720"),
+            (b"X10.8 Y2.972", b"X10.8 Y2.96"),
+            (b"X10.8 Y2.972", b"X10.8 Y3"),
+            (b"G1 F30000", b"G1 F29999"),
+            (b"G1 E.8 F1800", b"G1 E.79 F1800"),
+            (b"G1 E.8 F1800", b"G1 Z.4\nG1 E.8 F1800"),
+            (b"G1 E-.728 F1800", b"G1 E-.728"),
+            (b"G1 X1.5 Y3", b"G1 E-.728 F1800\nG1 X1.5 Y3"),
+        ):
+            with (
+                self.subTest(old=old),
+                self.assertRaisesRegex(ValueError, "wall to fill"),
+            ):
+                check.compare_paths("ECC2", "rib", source, data.replace(old, new, 1))
+
+    def test_retract_feed_is_omitted_only_when_already_active(self):
+        source, data = sample(False)
+        for replacement in (
+            b"G1 F1800\n;TYPE:Outer wall\n",
+            b";TYPE:Outer wall\nG1 F1800\n",
+        ):
+            changed = data.replace(b";TYPE:Outer wall\n", replacement, 1)
+            with self.assertRaisesRegex(ValueError, "wall to fill"):
+                check.compare_paths("ECC", "cool", source, changed)
+            changed = changed.replace(b"G1 E-.728 F1800", b"G1 E-.728", 1)
+            with redirect_stderr(io.StringIO()):
+                check.compare_paths("ECC", "cool", source, changed)
+
+    def test_source_and_release_cannot_share_the_wrong_hop(self):
+        source, data = mixed_plate()
+        with self.assertRaisesRegex(ValueError, "wall to fill"):
+            check.compare_paths(
+                "ECC2",
+                "rib",
+                source.replace("X7 Y7 Z.8", "X7 Y7 Z.9"),
+                data.replace(b"X7 Y7 Z.8", b"X7 Y7 Z.9"),
+            )
+
+    def test_travel_threshold_is_measured_from_the_clip_before_wiping(self):
+        loop = wall(8, 12).splitlines()[1:]
+        at_limit = check.departure.transition(
+            loop, "G1 X11.2 Y2.96 Z1", Decimal("0.6"), None
+        )
+        self.assertEqual(at_limit[5:7], ["G1 X11.2 Y2.96 Z1", "G1 Z.6"])
+        shorter = check.departure.transition(
+            loop, "G1 X11.201 Y2.96 F30000", Decimal("0.6"), None
+        )
+        self.assertEqual(shorter, ["G1 X11.201 Y2.96 F30000"])
+        with self.assertRaisesRegex(ValueError, "single-segment"):
+            check.departure.transition(
+                wall(11, 12).splitlines()[1:], "G1 X1 Y1 Z1", Decimal("0.6"), None
+            )
+
     def test_observed_ecc2_approach_and_exact_rejections(self):
         # The preceding wipe wasn't in the log. Supply the closure as its
         # synthetic endpoint, independently tested in the plate case below.
@@ -241,10 +337,10 @@ class ScheduledPaths(unittest.TestCase):
         for detail in (
             "start.extrusion=1",
             "model.arc-lift=2",
-            "model.wipe=5",
+            "model.wipe=9",
             "model.extrusion=22",
             "model.travel-xy=2",
-            "model.travel-xyz=11",
+            "model.travel-xyz=15",
             "tower.extrusion=4",
             "end.arc-lift=1",
         ):
@@ -272,8 +368,9 @@ class ScheduledPaths(unittest.TestCase):
 
     def test_integer_top_layer_keeps_its_z(self):
         source, data = sample(False)
-        source = source.replace("Z0.4", "Z1")
+        source = source.replace("Z0.4", "Z1").replace("Z.8", "Z1.4")
         data = data.replace(b";Z:0.4", b";Z:1").replace(b"G1 Z.4", b"G1 Z1")
+        data = data.replace(b"Z.8", b"Z1.4")
         with redirect_stderr(io.StringIO()):
             check.compare_paths("ECC", "cool", source, data)
         with self.assertRaisesRegex(ValueError, "expected Z1"):
@@ -329,7 +426,7 @@ class ScheduledPaths(unittest.TestCase):
             (b"0.442592", b"0.44259"),
             (b"E.00273", b"E.002730"),
             (b"Gap infill", b"Internal solid infill"),
-            (b"G1 X1 Y3 F30000", b"G1 X1 Y3 F30001"),
+            (b"G1 X1.5 Y3 F30000", b"G1 X1.5 Y3 F30001"),
             (b"0.480842", b"0.480843"),
             (b"G1 X1 Y7 E.24881\n", b""),
             (b";WIPE_START\n", b""),

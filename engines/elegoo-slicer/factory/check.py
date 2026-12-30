@@ -10,8 +10,9 @@ from itertools import pairwise
 from pathlib import Path
 
 if __package__:
-    from . import schedule, spiral
+    from . import departure, schedule, spiral
 else:
+    import departure
     import schedule
     import spiral
 
@@ -356,6 +357,7 @@ def compare_paths(target, bed, trace, data):
     schedule.compare_lines(f"{target} {bed}: scheduled paths differ", actual, expected)
     counts = compare_arrivals(actual, arrivals)
     summary = schedule.audit(target, actual, body)
+    exits = departure.compare(actual, body)
     digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
     print(
         f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
@@ -364,7 +366,7 @@ def compare_paths(target, bed, trace, data):
         f"{actual.count('Gap infill')} gap runs; wall arrival XY: "
         f"{counts['layer']} layer, {counts['tower']} tower, {counts['wall']} wall; "
         f"{counts['spiral']} segmented layer lifts; "
-        f"{summary}; not full travel/export",
+        f"{exits}; {summary}; not full travel/export",
         file=sys.stderr,
     )
 

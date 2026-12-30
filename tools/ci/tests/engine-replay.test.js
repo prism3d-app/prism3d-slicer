@@ -9,8 +9,10 @@ const commands = {
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
+  "orca-extent-build": "engines/orca-adapter/extent-build.sh",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
+  "orca-paths": "qualification/resources/run.sh --paths",
   "orca-tower": "tools/ci/orca_cli/run.sh target/app --tower",
   bambu: "engines/bambu-studio/run.sh --compare",
   "bambu-core": "engines/bambu-studio/run.sh --core",
@@ -18,6 +20,7 @@ const commands = {
   prusa: "engines/prusaslicer/verify.sh --wasm",
   "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
   "prusa-optimized": "engines/prusaslicer/verify.sh --optimized",
+  "prusa-compiler-build": "engines/prusaslicer/verify.sh --compiler-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -83,6 +86,12 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
 });
 
+test("extent dispatch only proposes digests and propagates build failures", () => {
+  expect(replay(["orca-extent-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["orca-extent-build", "--capacity"], full).exitCode).toBe(2);
+  expect(replay(["orca-extent-capacity"], full).exitCode).toBe(2);
+});
+
 test("Bambu core stays independent of release translation and propagates failures", () => {
   const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
   expect(qemu.if).toContain("inputs.experiment == 'bambu'");
@@ -106,10 +115,11 @@ test("Snapmaker wall digest collection propagates failures without a release rep
 });
 
 test("Prusa digest collection and replay are separate and propagate failures", () => {
-  for (const name of ["prusa-optimized-build", "prusa-optimized"]) {
+  for (const name of ["prusa-optimized-build", "prusa-optimized", "prusa-compiler-build"]) {
     expect(replay([name], full, 17).exitCode).toBe(17);
     expect(replay([name, "--wasm"], full).exitCode).toBe(2);
   }
+  expect(replay(["prusa-compiler"], full).exitCode).toBe(2);
 });
 
 function prusaLauncher(docker, check) {
@@ -127,27 +137,36 @@ function prusaLauncher(docker, check) {
   }
 }
 
-test("Prusa build-only launcher exits after the digest target, without running a container", () => {
+test("only the compiler digest target changes C++ optimization; neither digest build runs a container", () => {
   prusaLauncher(`
-echo "$1" >&2
-test "$1 $2 $3 $4 $5 $6" = "build --platform linux/arm64 --target optimized-digest --output"
-test "$7" = "type=local,dest=$8/proposal"
+echo "$1 $5" >&2
+test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
+if [ "$5" = compiler-digest ]; then
+    test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+    shift 2
+fi
+test "$6 $7" = "--output type=local,dest=$8/proposal"
 mkdir "$8/proposal"
 echo 'proposal' > "$8/proposal/proposed.sha256"
 `, run => {
-    const result = run("--optimized-build");
-    expect(result.exitCode).toBe(0);
-    expect(result.stderr.toString()).toBe("build\n");
-    expect(result.stdout.toString()).toBe("proposal\n");
-    expect(run("--optimized-build", "--wasm").exitCode).toBe(2);
-    expect(run("--wasm", "--optimized-build").exitCode).toBe(2);
-    expect(run("--optimized", "--optimized-build").exitCode).toBe(2);
+    for (const mode of ["optimized", "compiler"]) {
+      const flag = `--${mode}-build`;
+      const result = run(flag);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr.toString()).toBe(`build ${mode}-digest\n`);
+      expect(result.stdout.toString()).toBe("proposal\n");
+      expect(run(flag, "--wasm").exitCode).toBe(2);
+      expect(run("--wasm", flag).exitCode).toBe(2);
+      expect(run("--optimized", flag).exitCode).toBe(2);
+    }
+    expect(run("--compiler").exitCode).toBe(2);
   });
 });
 
 test("Prusa requires a reviewed lock and never retries a failed optimized build with the original", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
+test "$6" = --iidfile
 exit 17
 `, (run, withoutLock) => {
     const missing = withoutLock("--optimized");
@@ -161,9 +180,13 @@ exit 17
   });
 });
 
-test("path digest collection cannot request a replay and propagates build failure", () => {
+test("path digest collection and replay are separate, limited BuildKit jobs", () => {
+  const builder = workflow.jobs.replay.steps.find(step => step.run?.includes("docker buildx create"));
+  for (const name of ["orca-history", "orca-paths-build", "orca-paths"])
+    expect(builder.if).toContain(`inputs.experiment == '${name}'`);
   expect(replay(["orca-paths-build"], full, 17).exitCode).toBe(17);
-  expect(replay(["orca-paths"], full).exitCode).toBe(2);
+  expect(replay(["orca-paths"], full, 19).exitCode).toBe(19);
+  expect(replay(["orca-paths", "--paths-build"], full).exitCode).toBe(2);
   expect(replay(["orca-paths-build", "--paths"], full).exitCode).toBe(2);
 });
 
