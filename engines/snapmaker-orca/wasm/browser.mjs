@@ -3,9 +3,21 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const pin = readFileSync("mesh.sha256", "utf8").split(" ")[0];
-const walls = process.argv[2] === "--walls";
-const wallPin = walls ? readFileSync("walls.sha256", "utf8").split("\n")[1].split(" ")[0] : null;
+const experiments = {
+  "--wasm": { modules: ["mesh"], workers: 9, limit: "no browser toolpaths" },
+  "--walls": { modules: ["mesh", "walls"], workers: 13, limit: "classic walls only" },
+  "--fill": { modules: ["mesh", "walls", "fill"], workers: 17, limit: "fill boundaries, not infill paths" },
+};
+const { modules, workers, limit } = experiments[process.argv[2]];
+const pins = new Map();
+for (const name of modules) {
+  const lines = readFileSync(`${name}.sha256`, "utf8").split("\n");
+  const file = `${name}.wasm`;
+  const line = lines.find(entry => entry.endsWith(`  ${file}`));
+  assert.ok(line, `missing ${file} digest`);
+  pins.set(`/${file}`, line.split(" ")[0]);
+}
+const pin = pins.get("/mesh.wasm"), wallPin = pins.get("/walls.wasm"), fillPin = pins.get("/fill.wasm");
 const origin = "https://snapmaker.invalid";
 const native = {
   original: "94128fbd54ed67aef9876ef78e537ac15e722abda53a8d64f77c73eecb4421fe",
@@ -77,9 +89,24 @@ async function compareWalls(page, name, plate, widths) {
   assert.equal(diagnostic, "debug: slice_mesh to polygons");
   checkWalls(paths, plate.walls);
   console.log(`${name}: 29 classic perimeter centerlines and flows match native Print`);
+  if (fillPin) await compareFill(page, { ...input, fill }, plate, paths);
 }
 
-const { plates, first, step, widths } = JSON.parse(readFileSync(0, "utf8"));
+async function compareFill(page, input, plate, paths) {
+  const { checkDomains } = await import("./compare.mjs");
+  if (input.name === "original") {
+    assert.equal(await run(page, input, wallPin), "digest");
+    await assert.rejects(run(page, { ...input, fill: ["0.42", "25%", "15%"] }, fillPin),
+      /unsupported fill settings/);
+  }
+  const actual = await run(page, input, fillPin);
+  assert.equal(actual.diagnostic, "debug: slice_mesh to polygons");
+  assert.deepEqual(actual.paths, paths, "fill stage changed the locked perimeter stream");
+  checkDomains(actual.domains, plate.domains);
+  console.log(`${input.name}: 15 fill and 15 no-overlap boundaries match native Print`);
+}
+
+const { plates, first, step, widths, fill } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -93,8 +120,7 @@ try {
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<title>U1</title>" });
       if (url.pathname === "/worker.mjs") return route.fulfill({ path: "worker.mjs", contentType: "text/javascript" });
       if (url.pathname === "/plate.mjs") return route.fulfill({ path: "plate.mjs", contentType: "text/javascript" });
-      if (url.pathname === "/mesh.wasm") return route.fulfill({ path: "mesh.wasm" });
-      if (walls && url.pathname === "/walls.wasm") return route.fulfill({ path: "walls.wasm" });
+      if (pins.has(url.pathname)) return route.fulfill({ path: url.pathname.slice(1) });
     }
     unexpected.push(url.href);
     return route.abort();
@@ -104,13 +130,12 @@ try {
     const reference = plates[name];
     assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
     await comparePlate(page, name, reference, first, step);
-    if (walls) await compareWalls(page, name, reference, widths);
+    if (wallPin) await compareWalls(page, name, reference, widths);
   }
   await Promise.all(closed);
-  assert.equal(closed.length, walls ? 13 : 9);
+  assert.equal(closed.length, workers);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
-  const limit = walls ? "classic walls only" : "no browser toolpaths";
   console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; ${limit} (no-go)`);
 } finally {
   await browser.close();

@@ -23,6 +23,8 @@ const commands = {
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
+  "snapmaker-fill-build": "engines/snapmaker-orca/run.sh --fill-build",
+  "snapmaker-fill": "engines/snapmaker-orca/run.sh --fill",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -97,6 +99,15 @@ test("Snapmaker wall replay requires release translation and propagates comparis
   expect(qemu.if).not.toContain("snapmaker-walls-build");
   expect(replay(["snapmaker-walls"], short, 17).exitCode).toBe(17);
   expect(replay(["snapmaker-walls", "--walls-build"], short).exitCode).toBe(2);
+});
+
+test("Snapmaker fill comparison needs translation but digest collection cannot execute it", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).toContain("inputs.experiment == 'snapmaker-fill'");
+  expect(qemu.if).not.toContain("snapmaker-fill-build");
+  expect(replay(["snapmaker-fill"], short, 17).exitCode).toBe(17);
+  expect(replay(["snapmaker-fill-build"], short, 17).exitCode).toBe(17);
+  expect(replay(["snapmaker-fill-build", "--fill"], short).exitCode).toBe(2);
 });
 
 test("Snapmaker wall digest collection propagates failures without a release replay", () => {

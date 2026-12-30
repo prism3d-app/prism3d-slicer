@@ -41,3 +41,23 @@ export function checkWalls(words, native) {
   }
   assert.equal(offset, words.length, "unexpected wall data");
 }
+
+// LayerRegion stores open point lists for closed polygons, unlike the
+// five-point extrusion loops above. Compare the two masks separately.
+export function checkDomains(words, native) {
+  assert.equal(native.length, 15);
+  assert.equal(words.length, 15 * 16);
+  let offset = 0;
+  for (const [i, layer] of native.entries()) {
+    for (const key of ["fill", "noOverlap"]) {
+      const expected = layer[key];
+      const points = Array.from({ length: 4 }, () => {
+        const point = words.slice(offset, offset + 2);
+        offset += 2;
+        return point;
+      });
+      assert.deepEqual(corners([...points, points[0]]), corners([...expected, expected[0]]),
+        `layer ${i}: ${key} boundary (nm)`);
+    }
+  }
+}
