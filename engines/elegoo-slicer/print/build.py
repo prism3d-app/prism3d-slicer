@@ -114,11 +114,14 @@ def check_isolation(original, isolated):
     hooks = {f"Slic3r::{name}" for name in BACKUP}
     if not hooks.issubset(s.partition("(")[0] for s in original):
         raise ValueError("missing unresolved backup hook in control")
+    # Distinct ABI symbols can demangle to the same name. Keep multiplicities.
     remaining = [s for s in original if s.partition("(")[0] not in hooks]
     if "abort" not in remaining:
         remaining.append("abort")
     if sorted(remaining) != isolated:
-        raise ValueError("unexpected change to unresolved inventory")
+        removed = Counter(remaining) - Counter(isolated)
+        added = Counter(isolated) - Counter(remaining)
+        raise ValueError(f"unexpected unresolved delta: {removed=}, {added=}")
 
 
 def main():

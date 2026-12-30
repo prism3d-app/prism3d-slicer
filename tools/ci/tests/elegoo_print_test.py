@@ -92,6 +92,12 @@ class CarbonLink(unittest.TestCase):
         expected = ["Slic3r::Layer::slice()", "abort"]
         build.check_isolation(original, expected)
         build.check_isolation([*original, "abort"], expected)
+        duplicates = ["Slic3r::Layer::~Layer()"] * 2
+        build.check_isolation([*original, *duplicates], sorted(expected + duplicates))
+        with self.assertRaises(ValueError):
+            build.check_isolation(
+                [*original, *duplicates], sorted(expected + duplicates[:1])
+            )
         for bad in (["abort"], [*expected, "other"], [*expected, *hooks], expected[:1]):
             with self.assertRaises(ValueError):
                 build.check_isolation(original, bad)
