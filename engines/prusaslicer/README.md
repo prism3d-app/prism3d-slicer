@@ -3,8 +3,9 @@
 This is a test port for [#24](https://github.com/prism3d-app/prism3d-slicer/issues/24),
 not a qualified package, a desktop launcher, a server executor or an independent
 reference. Linux ARM64 runs the print pipeline. The [browser experiment](#serial-wasm32)
-slices meshes into layer contours and separately exercises the native output
-codec. **It cannot turn a plate into printer instructions.** Do not offer these
+slices meshes, generates rectilinear infill paths on fixed surfaces and
+separately exercises the native output codec. **It cannot turn a plate into
+printer instructions.** Do not offer these
 results to a printer. Keep both shells disabled pending [#7](https://github.com/prism3d-app/prism3d-slicer/issues/7)
 and [#13](https://github.com/prism3d-app/prism3d-slicer/issues/13).
 See [SLC-0001](../../docs/adr/0001-headless-plate-contract.md),
@@ -21,8 +22,9 @@ python3 -B -m unittest tools.ci.tests.prusa_selection_test
 sh engines/prusaslicer/verify.sh
 ```
 
-The fast tests use a synthetic INI and check selection refusals without
-an engine. The second command builds and runs **real** PrusaSlicer.
+The fast tests use a synthetic INI and check selection refusals and
+serial scheduling without an engine. The second command builds and runs
+**real** PrusaSlicer.
 Acquisition fetches public source archives and signed Debian packages.
 Never run an upstream installer. Source builds run offline with at most
 two compiler jobs. The test image contains the linked harness, runtime
@@ -60,8 +62,9 @@ from the signed native toolchain. Check the [comparator](wasm/reference.sha256) 
 [module](wasm/module.sha256) pins before use. The [worker](wasm/worker.mjs)
 also checks SHA-256 and requires **zero imports** before instantiation.
 Standard-stream callbacks pulled in by musl would otherwise request
-`fd_write`, `fd_seek` and `fd_close`; [link-time traps](wasm/deny.cpp)
-replace those calls rather than granting descriptors. A trap, malformed
+`fd_write`, `fd_seek` and `fd_close`; locale selection also pulls in
+`getenv`. [Link-time traps](wasm/deny.cpp) replace those calls rather
+than granting descriptors or environment access. A trap, malformed
 reply or 5 s deadline fails the test; discard the worker after every call.
 This is a private harness, not the protocol worker, a signature check,
 an approved import policy or a measured production budget.
@@ -78,9 +81,20 @@ an approved import policy or a measured production budget.
   Both paths use regular slicing, 0.049 mm closing radius, zero simplification,
   no XY compensation and 15 planes at 0.1, 0.3, …, 2.9 mm. These settings
   are fixed for the experiment, not a WASM preset resolver. The
-  [serial headers](wasm/serial.hpp) execute TBB ranges once, substitute
-  standard allocation and locking and disable Boost.Log. They are not a
-  general TBB replacement. Remove as upstream gains a serial path.
+  [serial headers](wasm/serial.hpp) and build substitute standard allocation
+  and locking and disable Boost.Log.
+- **Infill.** In a separate invocation the [path binding](wasm/infill.hpp)
+  re-slices the triangles, treats every region as `stInternal` and calls
+  upstream `FillRectilinear::fill_surface` at 50% density, 0.3 mm spacing,
+  zero overlap, initial angle zero, alternating by layer. Use each surface's
+  own center, not a profile-derived object bounding box. No perimeters,
+  top/bottom classification or extrusion amounts. The worker gets no native
+  contours or paths. Its bounded output is 15 path counts, each followed
+  by that layer's polylines (point count, then XY pairs, little-endian
+  32-bit words in Prusa's internal units). Compare every byte against a
+  separate native loop and writer. Check path counts, placement and
+  alternating first segments separately. Refuse the whole job if even
+  one region produces no paths, including a second 0.1 mm wide island.
 - **Output.** For each target, decode the native exporter's BGCODE with
   checksums. Separately encode its native ASCII using upstream LibBGCode
   `from_ascii_to_binary` with Prusa's actual `GCodeProcessor::get_binarizer_config()`,
@@ -98,11 +112,43 @@ an approved import policy or a measured production budget.
   block data at 128 KiB each. The [suite](wasm/browser.mjs) checks zero,
   one byte short and exact limits, bad digest, invalid geometry, wrong
   format, checksum corruption, truncation and recovery. It runs the common
-  conformance suite in WASM for each mesh. No arbitrary file support.
+  conformance suite in WASM for each contour and infill control. No
+  arbitrary file support.
+
+### Serial scheduling
+
+The `schedule` stage builds **objects**, not a runnable print. It compiles
+the upstream `Print::process` body unchanged, including both object passes,
+support checks, wipe tower, skirt/brim and collision checks. It also compiles
+`PrintApply`, `PrintObject`, `PrintObjectSlice`, model/configuration,
+perimeter, fill, support and G-code units at `-O0`. The module links only
+the smaller executable experiment at `-O2`. Both use the same serial headers:
+
+- Replace `Thread.hpp` only in the cross build. There is no Boost.Thread
+  pool to name or observe. [Initialize](wasm/scheduler.hpp) the worker's
+  C locale and check the decimal separator both at process entry and
+  before ordered filters. Use the bundled libigl and AGG headers, the
+  sequential arrangement interface and Boost.Asio's thread-disabled mode
+  for the transitive thumbnail includes.
+- Run unpartitioned ranges once, partition explicit `simple_partitioner`
+  ranges into grain-sized chunks and run task group submissions immediately.
+  [Ordered filters](wasm/pipeline.hpp) run one token through all stages
+  before fetching the next. Only `flow_control::stop()` suppresses the
+  source's terminal value; empty flush tokens are ordinary work. The
+  [unit test](wasm/serial_test.cpp) covers uneven ranges, grouped work,
+  delayed output, exceptions and retry. The browser uses the same
+  partitioner for regions and the same filters for layers, not the G-code
+  filters themselves. These are not general TBB or thread emulations.
+- Defer only the pinned `FillBase.cpp` global cache warmup, which creates
+  every fill pattern just to query bridge flow. The unmodified lazy
+  `Fill::use_bridge_flow` still requires every implementation if called;
+  this fixed rectilinear probe does not call it. Remove the edit when the
+  full pattern set links, and the serial headers when upstream supports
+  serial execution.
 
 ### Observed results
 
-Chromium 161.0.8219.4, 349,422-byte module. The three complete layer
+Chromium 161.0.8219.4, 447,572-byte module. The three complete layer
 streams matched native exactly, including point order and hole winding:
 
 | Mesh | Triangles | Bytes | Layer stream SHA-256 |
@@ -117,6 +163,16 @@ vary between 33,000,000 and 33,000,001 for the box's left edge. It checks
 the prism's shrinking width and holes on planes 0.7 through 2.5 mm only.
 No tolerance applies to the native/browser comparison.
 
+All 60 infill layers matched native, including the cavity plus a separate
+box shifted 14 mm along X (`islands`):
+
+| Mesh | Paths | Bytes | Path stream SHA-256 |
+| --- | ---: | ---: | --- |
+| Box | 15 | 3,688 | `956c83784b7851f745af6af19b85c7ebfef0e09e85418c1bdef8d653a5ce8b2a` |
+| Triangular prism | 15 | 2,664 | `8f7b3b09e0091e1183ded8a171a47a8391c26c94552bc328e732f6a4450dcf15` |
+| Cavity | 25 | 5,008 | `0b36db62db778cdaf888ef21135e29783e144f86980e47f39c2a423b7c536437` |
+| Two islands | 40 | 8,636 | `604d3dfce3f7559740bc107ab0bd8632607ec73c6367f9bde99ef51e0138c45d` |
+
 | Target | Direct binary → decoded bytes | Text → converted binary → decoded bytes | Commands in each |
 | --- | ---: | ---: | ---: |
 | COREONEL | 13,214 → 48,605 | 49,850 → 13,284 → 48,864 | 1,360 |
@@ -128,19 +184,24 @@ compare the two different kinds of binary file for byte equality.
 
 ### Next blockers
 
-Reproduce the first full-core compile barrier with `em++ @flags -fsyntax-only
-src/libslic3r/Print.cpp` in the `module` stage. After adding pinned NanoSVG,
-`Print.cpp:33` includes `Thread.hpp` and Boost rejects the serial target
-(`boost/config/requires_threads.hpp:47`). `Print::process` names pool threads,
-sets their locales and uses partitioned TBB loops. Port that initialization
-and scheduling without enabling threads or skipping print work. The range
-shim does not cover observers, per-thread storage or the G-code pipeline.
-`PresetBundle.cpp` and `PrintObjectSlice.cpp` passed syntax-only checks,
-not a link. Still need the full config/model/print dependency closure
-(including Boost filesystem and locale), bounded profile input and temporary
-ASCII plus seekable BGCODE reread for the exporter. Linking the processor's
-configuration does not execute its postprocessor. No WASM perimeter, infill,
-generated G-code, estimate computation or preview is claimed.
+Force the print entry point to stay live in the `module` build stage:
+
+```sh
+em++ @flags print/*.o *.o --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
+  -Wl,--export=_ZN6Slic3r5Print7processEv,--error-limit=0 -o full.wasm
+```
+
+This link **fails**. Among the unresolved symbols are `Layer::make_perimeters`,
+`ToolOrdering::ToolOrdering`, `WipeTower::generate`, `s_multiple_beds`,
+`resources_dir` and `Sequential::check_ScheduledObjectsForSequentialConflict`
+(upstream `libseqarrange` requires Z3). Keep those checks, not empty
+implementations. Forcing `process` alone does not exercise construction,
+profile resolution, `apply`, validation or export. Still need their
+dependency closure, bounded profile input and temporary ASCII plus seekable
+BGCODE reread. `GCode.cpp` also looks up `SLIC3R_PREPARED_BY_INFO`, which
+would hit the environment trap. Linking the processor's configuration
+does not execute its postprocessor. No WASM full print, generated G-code,
+estimate computation or preview is claimed.
 
 ## Binding
 

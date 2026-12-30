@@ -41,7 +41,7 @@ async function compare(page, op, input, expected) {
 }
 
 // Also check shape and placement without depending on the C++ serializer
-// or merely comparing the same bug twice. One rectangle per plane here.
+// or merely comparing the same bug twice.
 function inspect(name, layers) {
   let offset = 0;
   const word = () => {
@@ -69,6 +69,70 @@ function inspect(name, layers) {
   assert.equal(offset, layers.length);
 }
 
+// The first run alternates axes; on the roof's narrow last layer the
+// links between runs are actually longer than the runs themselves.
+function inspectLine(name, layer, points) {
+  const axis = layer % 2;
+  const delta = k => Math.abs(points[1][k] - points[0][k]);
+  assert.ok(delta(axis) > delta(1 - axis), `${name} layer ${layer} direction`);
+  const inset = (2 * layer + 1) / 6;
+  const second = name === "islands" && points[0][0] > 45;
+  const left = second ? 47 : 33;
+  const [x0, y0, x1, y1] = name === "roof"
+    ? [28 + inset, 23, 38 - inset, 31] : [left, 27, left + 10, 35];
+  for (const [x, y] of points) {
+    assert.ok(x > x0 && y > y0 && x < x1 && y < y1);
+  }
+  return second;
+}
+
+// Each layer contains a path count and each path a point count and signed XY pairs.
+function inspectPaths(name, data) {
+  let offset = 0, count = 0;
+  const word = () => {
+    const n = data.readInt32LE(offset);
+    offset += 4;
+    return n;
+  };
+  for (let layer = 0; layer < 15; ++layer) {
+    const paths = word();
+    const cavity = (name === "hollow" || name === "islands") && layer >= 3 && layer <= 12;
+    assert.equal(paths, 1 + Number(cavity) + Number(name === "islands"));
+    count += paths;
+    let second = 0;
+    for (let path = 0; path < paths; ++path) {
+      const points = word();
+      assert.ok(points >= 2 && points <= (data.length - offset) / 8);
+      const line = Array.from({ length: points }, () => [word() / 1e6, word() / 1e6]);
+      second += Number(inspectLine(name, layer, line));
+    }
+    assert.equal(second, Number(name === "islands"));
+  }
+  assert.equal(offset, data.length);
+  return count;
+}
+
+async function infill(page, name) {
+  const xyz = await fixture(`${name}.xyz`);
+  const expected = await fixture(`${name}.paths`);
+  const paths = await compare(page, "infill", xyz, expected);
+  const count = inspectPaths(name, paths);
+  const retry = await attempt(page, "infill_conformance", xyz, paths.length);
+  assert.deepEqual(retry, paths);
+  console.log(`${name}: ${count} infill paths, ${paths.length} bytes ${hash(paths)}`);
+}
+
+async function refuseEmptyFill(page, box) {
+  // The second island is closed and sliceable but too thin for this
+  // spacing. Returning just the first island would look like success.
+  const thin = Buffer.from(box);
+  for (let i = 0; i < thin.length; i += 12)
+    thin.writeFloatLE(14 + thin.readFloatLE(i) / 100, i);
+  const islands = Buffer.concat([box, thin]);
+  assert.ok(Buffer.isBuffer(await attempt(page, "slice", islands)));
+  assert.equal(await attempt(page, "infill", islands), "refused");
+}
+
 async function geometry(page) {
   const box = await fixture("box.xyz");
   assert.equal(await attempt(page, "slice", box, capacity, "0".repeat(64)), "digest");
@@ -79,6 +143,9 @@ async function geometry(page) {
   const invalid = Buffer.from(box);
   invalid.writeFloatLE(NaN);
   assert.equal(await attempt(page, "slice", invalid), "refused");
+  assert.equal(await attempt(page, "infill", box.subarray(36)), "refused");
+  assert.equal(await attempt(page, "infill", invalid), "refused");
+  await refuseEmptyFill(page, box);
   for (const name of ["box", "roof", "hollow"]) {
     const xyz = await fixture(`${name}.xyz`);
     const expected = await fixture(`${name}.layers`);
@@ -88,6 +155,7 @@ async function geometry(page) {
     assert.deepEqual(retry, layers);
     console.log(`${name}: ${xyz.length / 36} triangles, ${layers.length} contour bytes ${hash(layers)}`);
   }
+  for (const name of ["box", "roof", "hollow", "islands"]) await infill(page, name);
 }
 
 function commands(text) {

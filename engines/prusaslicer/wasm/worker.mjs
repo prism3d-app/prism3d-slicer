@@ -1,7 +1,7 @@
 // Local experiment only. Never instantiate package JavaScript or provide
 // WASI, a filesystem, callbacks, shared memory or any other imports.
 const capacity = 128 * 1024;
-const operations = ["slice", "conformance", "encode", "decode"];
+const operations = ["slice", "conformance", "encode", "decode", "infill", "infill_conformance"];
 
 function valid(bytes, limit) {
   return Number.isSafeInteger(limit) && limit >= 0 && limit <= capacity &&

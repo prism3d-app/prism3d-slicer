@@ -14,7 +14,6 @@ struct Mesh {
 // output. The mesh never goes through a file reader or repair pipeline.
 class Contours {
     indexed_triangle_set mesh;
-    Layers layers;
 
     bool prepare_solid()
     {
@@ -22,6 +21,9 @@ class Contours {
         return !Slic3r::its_num_degenerate_faces(mesh) && !Slic3r::its_num_open_edges(mesh) &&
                Slic3r::its_volume(mesh) > 0;
     }
+
+protected:
+    Layers layers;
 
 public:
     inline static unsigned active = 0;
