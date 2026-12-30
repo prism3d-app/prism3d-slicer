@@ -37,7 +37,8 @@ void pipeline(bool cancel)
     auto source = tbb::make_filter<void, Token>(order, [&](tbb::flow_control &control) -> Token {
         if (next == 3)
             control.stop();
-        return next++ == 2 ? nullptr : std::make_unique<int>(next);
+        ++next;
+        return next == 3 ? nullptr : std::make_unique<int>(next);
     });
     Token held;
     auto delay = tbb::make_filter<Token, Token>(order, [&](Token in) {
@@ -49,10 +50,14 @@ void pipeline(bool cancel)
     auto sink = tbb::make_filter<Token, void>(order, [&](Token in) { output.push_back(in ? *in : 0); });
     try {
         tbb::parallel_pipeline(12, source & delay & sink);
-        assert(!cancel && next == 4 && !held);
+        assert(!cancel);
+        assert(next == 4);
+        assert(!held);
         assert((output == std::vector<int>{0, 1, 2}));
     } catch (const std::runtime_error &) {
-        assert(cancel && next == 2 && output == std::vector<int>{0});
+        assert(cancel);
+        assert(next == 2);
+        assert(output == std::vector<int>{0});
     }
 }
 } // namespace
