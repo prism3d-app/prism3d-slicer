@@ -1,5 +1,9 @@
-# The frozen ARM64 toolchain used for #19. No upstream or application tree.
-FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS native
+# Emscripten 6.0.10 multi-platform index, including the original #19 ARM64 image.
+FROM emscripten/emsdk@sha256:e077d54e2b8970575ebc4f185ac1de0b95c05f2b266134d4ba27449af7aebf65 AS native
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+ARG TARGETARCH
+RUN --network=none test "$BUILDPLATFORM" = "$TARGETPLATFORM" && test "$(dpkg --print-architecture)" = "$TARGETARCH"
 WORKDIR /src
 COPY adapter.hpp bounded_output.hpp conformance.hpp ./
 COPY tests/extensions.hpp tests/conformance.cpp tests/module.cpp tests/
