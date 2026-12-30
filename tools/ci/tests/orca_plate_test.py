@@ -241,6 +241,7 @@ class Evidence(unittest.TestCase):
             "layers": 700,
             "printEnd": True,
             "elapsedMs": 1,
+            "memory": {"export": {"endPeak": 32}},
             "digest": "b" * 64,
             "estimates": {},
         }
@@ -254,9 +255,11 @@ class Evidence(unittest.TestCase):
             )
 
         self.assertEqual(check(row)["layers"], 700)
+        self.assertEqual(check(row)["runs"][1]["memory"], row["memory"])
         for field, value in (
             ("digest", "c" * 64),
             ("placed", [capacity.WIDE]),
+            ("memory", None),
             ("events", []),
             ("printEnd", False),
             ("layers", 699),

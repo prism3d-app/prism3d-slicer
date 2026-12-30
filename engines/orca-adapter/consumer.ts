@@ -89,6 +89,8 @@ async function host(pins: Pins, example: Example) {
   };
 }
 
+const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
+
 async function attempt(pins: Pins, example: Example) {
   const { transforms, points, mode } = example;
   const { client, description, report, failed, close } = await host(pins, example);
@@ -100,6 +102,10 @@ async function attempt(pins: Pins, example: Example) {
   const events: SliceEvent[] = [];
   const onEvent = (event: SliceEvent) => {
     events.push(event);
+    if (example.bulk && event.op === "progress") {
+      const phase = phases.get(event.percent);
+      if (phase) console.debug(`orca-memory:${phase}`);
+    }
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
   try {
@@ -110,6 +116,7 @@ async function attempt(pins: Pins, example: Example) {
     const control = JSON.stringify({ ...common, op: "slice", recipe: checked.recipe });
     const done = await client.request(control, { ...options, signal: controller.signal, onEvent });
     if (done.op !== "slice") throw Error("Expected slice");
+    if (example.bulk) console.debug("orca-memory:download");
     const blob = done.file.download();
     done.file.dispose();
     const artifact = await download(blob, done.result.output, example.bulk);

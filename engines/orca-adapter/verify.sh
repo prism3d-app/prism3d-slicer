@@ -46,6 +46,7 @@ docker run --rm --pull never --network none --read-only --user pwuser --tmpfs /t
     -v "$PWD/node_modules:/project/node_modules:ro" \
     -v "$temp/web:/project/target/orca-adapter:ro" \
     -v "$PWD/$src/browser.mjs:/project/$src/browser.mjs:ro" \
+    -v "$PWD/$src/memory.mjs:/project/$src/memory.mjs:ro" \
     -v "$PWD/qualification/resources:/project/qualification/resources:ro" \
     -w /project mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
     timeout "$guard" node "$src/browser.mjs" "$mode" > "$temp/capture.json"
