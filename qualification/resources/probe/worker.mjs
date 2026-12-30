@@ -58,8 +58,9 @@ function configureLimits(engine, outputLimit, wallLimit) {
   engine._set_wall_limit(wallLimit);
 }
 
-export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wallLimit }) {
+export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wallLimit, reuse }) {
   configureLimits(engine, outputLimit, wallLimit);
+  if (reuse === true) engine._enable_reuse();
   const fs = engine.FS;
   const stats = boundScratch(fs, scratchLimit, engine._no_space());
   const result = engine._probe(triangles, outputLimit, fault === "revoke", fault === "pressure");
@@ -68,6 +69,10 @@ export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wal
     blockBytes: engine._block_bytes(), pressureBytes: engine._pressure_bytes(),
   };
   if (wallLimit !== undefined) evidence.refusedCall = engine._refused_call();
+  if (reuse !== undefined) {
+    evidence.hits = engine._reuse_hits();
+    evidence.builds = engine._diagram_builds();
+  }
   const outcome = classify(engine.UTF8ToString(result), evidence);
   return { outcome, evidence, length: outcome === "returned" ? evidence.acceptedBytes : 0 };
 }

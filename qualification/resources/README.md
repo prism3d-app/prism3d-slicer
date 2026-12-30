@@ -13,6 +13,8 @@ fixed ceilings and recovery in Chromium, Firefox and WebKit.
 The [wall-phase diagnostic](phases/README.md) (`--phases`) adds a third
 mode with its own artifact lock. It measures work behind the 15% milestone
 and tests a refusal before export, without replacing the deadline test.
+The separate [Voronoi reuse experiment](reuse/README.md) (`--reuse`)
+compares diagram builds and complete native exports with reuse off and on.
 
 ## Run
 

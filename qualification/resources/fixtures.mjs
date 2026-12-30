@@ -32,14 +32,18 @@ function box() {
 
 // Check the original zero-normal binary STL identity, then send only its
 // Float32 positions, as in the app proof. Not a general-purpose STL reader.
-function fixture(faces, sha256) {
-  const stl = Buffer.alloc(84 + faces.length * 50);
-  stl.writeUInt32LE(faces.length, 80);
-  const points = new Float32Array(faces.flat(2));
+export function binaryStl(points) {
+  const stl = Buffer.alloc(84 + points.length / 9 * 50);
+  stl.writeUInt32LE(points.length / 9, 80);
   for (const [i, value] of points.entries()) {
     stl.writeFloatLE(value, 96 + Math.floor(i / 9) * 50 + (i % 9) * 4);
   }
-  assert.equal(createHash("sha256").update(stl).digest("hex"), sha256);
+  return stl;
+}
+
+function fixture(faces, sha256) {
+  const points = new Float32Array(faces.flat(2));
+  assert.equal(createHash("sha256").update(binaryStl(points)).digest("hex"), sha256);
   return points;
 }
 
@@ -66,4 +70,15 @@ export function phaseFixtures() {
     one5: fixture(knurls(5, 1), "9b71b1c41e713bba68e94dfcc5a87da9738fccb8fa445e82feb431c5bdb59428"),
     nine5: fixture(knurls(5, 9), "8e2ce146e8d1bf9c26c14900c8143af44d10c6df99e29221df464f4c9964afc1"),
   };
+}
+
+export function reuseFixtures() {
+  const meshes = phaseFixtures();
+  const moved = meshes.box.map((value, i) => i % 3 === 0 ? value + 30 : value);
+  // Same face order and Z as short, but every section has a new outline.
+  const taper = meshes.short.map((value, i, points) =>
+    i % 3 !== 2 && points[i - i % 3 + 2] === 1 ? 50 + (value - 50) * 0.85 : value);
+  assert.equal(createHash("sha256").update(binaryStl(taper)).digest("hex"),
+    "5ca2265b41908a7c00447ebac2029312511e85714d0dc88ad4040007f39ad40d");
+  return { ...meshes, moved, taper };
 }

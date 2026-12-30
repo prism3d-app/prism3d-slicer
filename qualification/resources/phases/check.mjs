@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 
 const timers = ["arachneMs", "skeletonMs", "voronoiMs", "pathsMs"];
 
-function checkSample(sample, previous, shells, layers) {
+function checkSample(sample, previous, shells, layers, innerSingle) {
   const { done, ms, arachneMs, skeletonMs, voronoiMs, pathsMs } = sample;
   assert.equal(sample.layers, layers);
   assert.equal(sample.progress, 15);
   assert.ok(Number.isFinite(ms) && ms >= (previous?.ms ?? 0));
-  // Single inset on every island, plus a multi-inset pass except at the top.
-  assert.equal(sample.single, shells * Math.max(0, done));
-  assert.equal(sample.multiple, shells * Math.max(0, Math.min(done, layers - 1)));
+  // A shrinking section exposes top surface: the second call then
+  // makes a single inner inset rather than regenerating both walls.
+  const second = shells * Math.max(0, Math.min(done, layers - 1));
+  assert.equal(sample.single, shells * Math.max(0, done) + (innerSingle ? second : 0));
+  assert.equal(sample.multiple, innerSingle ? 0 : second);
   for (const key of timers) {
     assert.ok(Number.isFinite(sample[key]) && sample[key] >= (previous?.[key] ?? 0));
     if (done <= 0) assert.equal(sample[key], 0);
@@ -17,7 +19,7 @@ function checkSample(sample, previous, shells, layers) {
   assert.ok(voronoiMs <= skeletonMs && skeletonMs + pathsMs <= arachneMs);
 }
 
-export function checkWalls({ walls, outcome, elapsedMs, progress }, shells, layers) {
+export function checkWalls({ walls, outcome, elapsedMs, progress }, shells, layers, innerSingle = false) {
   const last = walls.at(-1);
   const steps = [-1, 0, 1];
   for (let n = 25; n < layers; n += 25) steps.push(n);
@@ -30,7 +32,7 @@ export function checkWalls({ walls, outcome, elapsedMs, progress }, shells, laye
     assert.equal(last.done, layers);
   }
   assert.deepEqual(walls.map(({ done }) => done), steps.slice(0, walls.length));
-  walls.forEach((sample, i) => checkSample(sample, walls[i - 1], shells, layers));
+  walls.forEach((sample, i) => checkSample(sample, walls[i - 1], shells, layers, innerSingle));
   assert.ok(last.ms <= elapsedMs && last.arachneMs <= last.ms - walls[1].ms);
   for (const key of timers) assert.ok(last[key] > 0);
 }
