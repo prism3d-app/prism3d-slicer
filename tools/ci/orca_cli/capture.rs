@@ -50,12 +50,18 @@ async fn main() {
         Some("moved") => "/moved/box.stl",
         Some("south") => "/south/box.stl",
         Some("west") => "/west/box.stl",
+        Some("unsupported" | "tree" | "supported" | "dual") => "/ledge/box.stl",
         _ => panic!("unknown fixture"),
     };
     let pair = fixture.as_deref() == Some("pair");
+    let dual = fixture.as_deref() == Some("dual");
     let slice = fixture.is_some() && !pair;
     let pla = format!("{profiles}/filament/Generic PLA @U1 0.4 nozzle.json");
-    let filaments = if pair { format!("{pla};{pla}") } else { pla };
+    let filaments = if pair || dual {
+        format!("{pla};{pla}")
+    } else {
+        pla
+    };
     let mut args = Vec::from(
         [
             "--datadir",
@@ -80,6 +86,23 @@ async fn main() {
         ]
         .map(OsString::from),
     );
+    if matches!(fixture.as_deref(), Some("tree" | "supported" | "dual")) {
+        args.push("--enable-support".into());
+    }
+    if dual || fixture.as_deref() == Some("supported") {
+        args.extend(["--support-type", "normal(auto)"].map(OsString::from));
+    }
+    if dual {
+        args.extend(
+            [
+                "--support-filament",
+                "2",
+                "--support-interface-filament",
+                "2",
+            ]
+            .map(OsString::from),
+        );
+    }
     if slice {
         args.extend(["--slice", "1"].map(OsString::from));
     }
