@@ -10,7 +10,8 @@ from pathlib import Path
 from fixtures import BEDS, MODELS, digest
 
 WARNING_CONTROLS = {"one-box": 1, "no-slowdown": 0}
-FACTORY_MODES = ("factory", "rib", *WARNING_CONTROLS)
+RESOLUTION_CONTROLS = ("project", "omit-empty", "nozzle-2")
+FACTORY_MODES = ("factory", "rib", *WARNING_CONTROLS, *RESOLUTION_CONTROLS)
 SLICE_MODES = ("slice", *FACTORY_MODES)
 
 
@@ -23,6 +24,22 @@ def meshes(target, mode):
     return [black]
 
 
+def resolution_options(target, mode):
+    if mode == "nozzle-2":
+        # Deliberately impossible on either printer. Release diagnostic only.
+        return ["--filament-map", "1,2" if target == "ECC2" else "2"]
+    if mode in ("project", "omit-empty"):
+        return [
+            "--filament-map",
+            "1,1" if target == "ECC2" else "1",
+            "--filament-colour-type",
+            "1",
+            "--filament-multi-colour",
+            '""',
+        ]
+    return []
+
+
 def command(target, bed, mode, out):
     inputs = Path("/in") / target
     multi = target == "ECC2"
@@ -33,6 +50,8 @@ def command(target, bed, mode, out):
         path = inputs / f"{kind}.json"
         if mode == "no-slowdown" and kind == "process":
             return "/tmp/presets/no-slowdown.json"
+        if mode == "omit-empty" and kind in ("process", "filament"):
+            return f"/tmp/presets/{kind}-omit-empty.json"
         if mode in FACTORY_MODES:
             return f"/tmp/presets/{kind}.json"
         if mode == "leaves":
@@ -78,6 +97,7 @@ def command(target, bed, mode, out):
         "2",
         "--export-settings",
         str(out / "export.json"),
+        *resolution_options(target, mode),
         *action,
         *objects,
     ]
