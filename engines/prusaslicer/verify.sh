@@ -11,15 +11,24 @@ cleanup() {
 }
 id="$tmp/image.id"
 trap cleanup EXIT
+mode=${1-}
+browser=
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
     1:--config-wasm-build) target=config-wasm-digest ;;
-    1:--config|1:--snapshot)
+    1:--config|1:--snapshot|1:--config-wasm)
         target=config-replay
         if [ ! -s "$dir/config/config-reference.sha256" ]; then
             echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
             exit 1
+        fi
+        if [ "$mode" = --config-wasm ]; then
+            browser='browser-config'
+            if [ ! -s "$dir/config/config.sha256" ] || [ ! -s "$dir/config/snapshots.json" ]; then
+                echo 'Missing reviewed configuration WASM or snapshot pins.' >&2
+                exit 1
+            fi
         fi
         ;;
     1:--wasm) target=fixtures; browser=browser ;;
@@ -58,7 +67,7 @@ case "$#:${1-}" in
             exit 1
         fi
         ;;
-    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
+    *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -84,9 +93,14 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ]; then
         exit 0
     fi
     cp "$dir/config/config-reference.sha256" "$dir/config/run.sh" "$tmp/"
-elif [ "$target" != native ]; then
-    if [ "$target" = config-wasm-digest ]; then
-        mkdir "$tmp/config"
+    if [ "$mode" = --config-wasm ]; then
+        cp "$dir/config/config.sha256" "$dir/config/measurements.json" "$dir/config/snapshots.json" \
+            "$dir/config/browser.mjs" "$dir/config/worker.mjs" "$dir/config/verify.mjs" "$tmp/config/"
+    fi
+fi
+if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ]; then
+    if [ "$target" = config-wasm-digest ] || [ "$mode" = --config-wasm ]; then
+        mkdir -p "$tmp/config"
         cp "$dir/config/module.cpp" "$dir/config/options.hpp" "$dir/config/reader.hpp" "$dir/config/record.hpp" "$tmp/config/"
     fi
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
@@ -96,7 +110,7 @@ elif [ "$target" != native ]; then
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
     # Build the same C++ objects for a proposal and its pinned replay.
     case "$1" in
-        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build)
+        --compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton|--config-wasm-build|--config-wasm)
             set -- --build-arg PLANNER_CXX_OPT=-O2 ;;
         *) set -- ;;
     esac
@@ -127,13 +141,22 @@ native() {
         --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
         --memory 1g --cpus 1 --pids-limit 32 "$@" "$(cat "$id")"
 }
+run_browser() {
+    docker run -i --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
+        --user pwuser --cap-drop ALL --security-opt no-new-privileges \
+        --memory 1g --cpus 1 --pids-limit 128 "$(cat "$tmp/browser.id")"
+}
 if [ "$target" = native ]; then
     native
 elif [ "$target" = config-replay ]; then
     # Independent processes and tmpfs mounts. No daemon logs of the streams.
     native --log-driver none > "$tmp/first.configs"
     native --log-driver none > "$tmp/second.configs"
-    if [ "$1" = --snapshot ]; then
+    if [ "$mode" = --config-wasm ]; then
+        python3 -B -m engines.prusaslicer.config.snapshot "$tmp/source.tgz" \
+            "$tmp/first.configs" "$tmp/second.configs" --browser
+        run_browser < "$tmp/transfer"
+    elif [ "$mode" = --snapshot ]; then
         python3 -B -m engines.prusaslicer.config.snapshot "$tmp/source.tgz" "$tmp/first.configs" "$tmp/second.configs"
     else
         python3 -B -m engines.prusaslicer.config.replay "$tmp/first.configs" "$tmp/second.configs"
@@ -141,7 +164,5 @@ elif [ "$target" = config-replay ]; then
 else
     # Don't let a consumer's exit code mask a failed native run.
     native > "$tmp/fixtures.tar"
-    docker run -i --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
-        --user pwuser --cap-drop ALL --security-opt no-new-privileges \
-        --memory 1g --cpus 1 --pids-limit 128 "$(cat "$tmp/browser.id")" < "$tmp/fixtures.tar"
+    run_browser < "$tmp/fixtures.tar"
 fi

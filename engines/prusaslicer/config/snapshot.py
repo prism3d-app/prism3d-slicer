@@ -108,7 +108,14 @@ def select(row, mode, snapshot):
     return settings
 
 
-def exercise(bundle, results):
+def write_pair(transfer, snapshot, settings):
+    # Keep the native control separate: only the envelope enters the worker.
+    for frame in (snapshot, settings):
+        transfer.write(len(frame).to_bytes(4, "little"))
+        transfer.write(frame)
+
+
+def exercise(bundle, results, transfer=None):
     verify_sources(bundle)
     for row in profiles.STOCK:
         for mode in FORMATS:
@@ -116,14 +123,23 @@ def exercise(bundle, results):
             snapshot = generate(row, mode, settings)
             if select(row, mode, snapshot) != settings:
                 raise ValueError("selected settings mismatch")
+            if transfer is not None:
+                write_pair(transfer, snapshot, settings)
             print(f"stock snapshot {row[0]} {mode} bytes={len(snapshot)} "
                   f"snapshotSha256={digest(snapshot)}")
 
 
 if __name__ == "__main__":
     try:
-        archive, first, second = sys.argv[1:]
+        archive, first, second = sys.argv[1:4]
         records = replay.compare(replay.read(first), replay.read(second))
-        exercise(profiles.catalog(Path(archive)), records)
+        bundle = profiles.catalog(Path(archive))
+        if sys.argv[4:] == ["--browser"]:
+            with Path(first).with_name("transfer").open("xb") as transfer:
+                exercise(bundle, records, transfer)
+        elif len(sys.argv) == 4:
+            exercise(bundle, records)
+        else:
+            raise ValueError("unexpected snapshot arguments")
     except ValueError as error:
         sys.exit(str(error))

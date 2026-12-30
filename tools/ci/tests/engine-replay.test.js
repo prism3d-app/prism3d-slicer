@@ -34,6 +34,7 @@ const commands = {
   "prusa-config": "engines/prusaslicer/verify.sh --config",
   "prusa-snapshot": "engines/prusaslicer/verify.sh --snapshot",
   "prusa-config-wasm-build": "engines/prusaslicer/verify.sh --config-wasm-build",
+  "prusa-config-wasm": "engines/prusaslicer/verify.sh --config-wasm",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -367,14 +368,60 @@ fi
 `);
 });
 
-test("Prusa configuration WASM has no execution or native fallback", () => {
-  expect(replay(["prusa-config-wasm"], full).exitCode).toBe(2);
+test("Prusa configuration WASM requires the locked replay, without native fallback", () => {
+  expect(replay(["prusa-config-wasm"], full, 17).exitCode).toBe(17);
   expect(replay(["prusa-config-wasm-build"], full, 17).exitCode).toBe(17);
-  prusaLauncher("exit 17", run => {
-    expect(run("--config-wasm").exitCode).toBe(2);
+  prusaLauncher("exit 17", (run, withoutLock) => {
+    expect(withoutLock("--config-wasm").exitCode).toBe(1);
+    expect(run("--config-wasm").exitCode).toBe(17);
+    expect(run("--config-wasm", "--config-wasm-build").exitCode).toBe(2);
     expect(run("--config-wasm-build", "--snapshot").exitCode).toBe(2);
     expect(run("--config-wasm-build").exitCode).toBe(17);
   });
+});
+
+test.each([0, 19])("Prusa passes private frames to Chromium only after successful comparison (%i)", code => {
+  prusaLauncher(`
+case "$1" in
+    build)
+        target=$5
+        if [ "$target" = browser-config ]; then
+            test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+            shift 2
+        fi
+        for context do :; done
+        for file in config.sha256 measurements.json snapshots.json browser.mjs verify.mjs worker.mjs observer.cpp module.cpp; do
+            test -s "$context/config/$file"
+        done
+        echo "$target" > "$7"
+        ;;
+    run)
+        for image do :; done
+        echo "$image" >&2
+        case "$image" in
+            config-replay) echo private ;;
+            browser-config) test "$(cat)" = frames ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    image) test "$2" = rm ;;
+    *) exit 2 ;;
+esac
+`, run => {
+    const result = run("--config-wasm");
+    expect(result.exitCode).toBe(code);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toBe("config-replay\nconfig-replay\n" + (code ? "" : "browser-config\n"));
+  }, `
+if [ "$2" = -m ]; then
+    test "$3" = engines.prusaslicer.config.snapshot
+    test "$(cat "$5")" = private
+    test "$(cat "$6")" = private
+    test "$7" = --browser
+    echo frames > "$(dirname "$5")/transfer"
+    exit ${code}
+fi
+`);
 });
 
 test("single-binary proposals use the selected compiler flags without running a container", () => {
