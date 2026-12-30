@@ -70,13 +70,14 @@ def slice_plate(mode):
         *files,
     ]
     warnings = execute(args, target)
+    resolved = [json.loads(f.read_bytes()) for f in filaments]
     expected = {
         "version": VERSION,
         "printer_model": machine["printer_model"],
         "printer_settings_id": machine["name"],
         "print_settings_id": machine["default_print_profile"],
-        "filament_settings_id": [json.loads(f.read_bytes())["name"] for f in filaments],
-        "filament_ids": [json.loads(f.read_bytes())["filament_id"] for f in filaments],
+        "filament_settings_id": [f["name"] for f in resolved],
+        "filament_ids": [f["filament_id"] for f in resolved],
         "filament_colour": colors,
         "nozzle_diameter": ["0.4"],
         "curr_bed_type": "Textured PEI Plate",

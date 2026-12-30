@@ -65,6 +65,25 @@ class Inheritance(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.catalog.read("../outside")
 
+    def test_untrusted_or_incompatible_native_settings_are_not_executed(self):
+        preset = {
+            "type": "filament",
+            "from": "system",
+            "instantiation": "true",
+            "compatible_printers": ["H3C"],
+        }
+        presets.validate_leaf(preset, "H3C")
+        for change in (
+            {"from": "user"},
+            {"instantiation": "false"},
+            {"compatible_printers": ["P1S"]},
+            {"post_process": ["command"]},
+            {"plugins": ["external"]},
+            {"slicing_pipeline_plugin": ["hook"]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                presets.validate_leaf(preset | change, "H3C")
+
 
 class SlicedArchive(unittest.TestCase):
     def test_wrong_or_missing_nozzle_and_material_assignments(self):

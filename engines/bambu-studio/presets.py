@@ -15,6 +15,20 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def validate_leaf(preset, machine_name):
+    if preset["instantiation"] != "true" or preset["from"] != "system":
+        raise ValueError("Not a system leaf")
+    if (
+        preset["type"] != "machine"
+        and machine_name not in preset["compatible_printers"]
+    ):
+        raise ValueError("Incompatible machine")
+    if any(
+        preset.get(k) for k in ("post_process", "plugins", "slicing_pipeline_plugin")
+    ):
+        raise ValueError("Unsupported host hook")
+
+
 class Catalog:
     def __init__(self, root):
         self.root = root
@@ -61,19 +75,8 @@ class Catalog:
         }
         if target == "H3C":
             result["matte"] = self.resolve("filament", "Bambu PLA Matte @BBL H3C")
-        for key, preset in result.items():
-            if preset["instantiation"] != "true" or preset["from"] != "system":
-                raise ValueError("Not a system leaf")
-            if (
-                key != "machine"
-                and machine["name"] not in preset["compatible_printers"]
-            ):
-                raise ValueError("Incompatible machine")
-            if any(
-                preset.get(k)
-                for k in ("post_process", "plugins", "slicing_pipeline_plugin")
-            ):
-                raise ValueError("Unsupported host hook")
+        for preset in result.values():
+            validate_leaf(preset, machine["name"])
         return result
 
 
