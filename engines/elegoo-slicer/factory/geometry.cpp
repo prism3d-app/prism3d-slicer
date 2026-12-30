@@ -63,11 +63,9 @@ static TriangleMesh load_box(const char *file)
     return mesh;
 }
 
-static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, const TriangleMesh &mesh, unsigned tool)
+static std::vector<ExPolygons> intersect_planes(const FullPrintConfig &cfg, const TriangleMesh &mesh,
+                                              const std::vector<coordf_t> &bounds)
 {
-    const auto params = SlicingParameters::create_from_config(cfg, cfg, mesh.stats().max.z(), {tool}, Vec3d::Ones());
-    const auto profile = layer_height_profile_from_ranges(params, {});
-    const auto bounds = generate_object_layers(params, profile, cfg.precise_z_height);
     std::vector<float> planes;
     for (size_t i = 0; i < bounds.size(); i += 2)
         planes.push_back(0.5 * (bounds[i] + bounds.at(i + 1)));
@@ -78,7 +76,15 @@ static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, con
     auto slices = slice_mesh_ex(mesh.its, planes, options);
     if (slices.size() != planes.size() || slices.size() != 5)
         throw std::runtime_error("unexpected object layer count");
+    return slices;
+}
 
+static std::vector<LayerSlice> slice_mesh_layers(const FullPrintConfig &cfg, const TriangleMesh &mesh, unsigned tool)
+{
+    const auto params = SlicingParameters::create_from_config(cfg, cfg, mesh.stats().max.z(), {tool}, Vec3d::Ones());
+    const auto profile = layer_height_profile_from_ranges(params, {});
+    const auto bounds = generate_object_layers(params, profile, cfg.precise_z_height);
+    auto slices = intersect_planes(cfg, mesh, bounds);
     std::vector<LayerSlice> layers;
     for (size_t i = 0; i < slices.size(); ++i) {
         if (slices[i].size() != 1 || !slices[i].front().holes.empty())
