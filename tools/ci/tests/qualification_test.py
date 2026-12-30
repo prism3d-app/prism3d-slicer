@@ -202,6 +202,61 @@ class Comparisons(unittest.TestCase):
             u1.browser(self.case, {"gcode": "fixture", "log": [], "warnings": False})
 
 
+class OtherFormat(unittest.TestCase):
+    def test_support_required_by_an_independent_decoder(self):
+        # The generic gate must not assume the stock U1's support-free G-code.
+        def inspect(data):
+            model = json.loads(data)
+            roles = model["deposition"]
+            present = tuple(key for key, count in roles.items() if count > 0)
+            return gate.Inspection(data, gate.sha(b"effective"), present, model)
+
+        model = {
+            "dimensions": [12, 15, 7],
+            "deposition": {"walls": 8, "infill": 3, "supports": 2},
+            "travel": 10,
+            "tools": [0],
+            "temperatures": [210],
+            "estimates": {"grams": 1, "seconds": 90},
+            "speeds": [1800],
+        }
+        data = json.dumps(model).encode()
+        scope = gate.Subject(
+            "second",
+            "1.0",
+            "f" * 40,
+            "other",
+            600,
+            gate.sha(b"catalog"),
+            gate.sha(b"overhang"),
+            "test-json",
+            ("walls", "infill", "supports"),
+        )
+        native = gate.Build("linux", gate.sha(b"native"), gate.sha(b"build"))
+        worker = gate.Build("wasm", gate.sha(b"worker"), gate.sha(b"recipe"))
+        case = gate.Case(
+            scope, native, worker, gate.sha(data), gate.sha(b"settings"), 1024
+        )
+        reference = gate.Capture(scope, native, data, b"settings", ())
+        first = replace(reference, build=worker)
+        self.assertEqual(
+            gate.compare(case, reference, first, first, inspect)["status"], "match"
+        )
+        model["deposition"]["supports"] = 0
+        repeat = replace(first, output=json.dumps(model).encode())
+        row = gate.compare(case, reference, first, repeat, inspect)
+        self.assertIn("repeat: missing supports", row["reasons"])
+        del model["temperatures"]
+        with self.assertRaisesRegex(ValueError, "temperatures"):
+            gate.compare(
+                case,
+                reference,
+                first,
+                replace(first, output=json.dumps(model).encode()),
+                inspect,
+            )
+
+
 class Limits(unittest.TestCase):
     def test_incomplete_swapped_or_leaking_recovery_is_not_evidence(self):
         def session(target):
