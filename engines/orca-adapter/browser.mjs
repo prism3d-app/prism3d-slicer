@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
+import { profile } from "./memory.mjs";
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -118,9 +119,10 @@ function completed(name, row) {
 
 // The SDK validates the recipe and raw bytes and the consumer re-hashes
 // its actual Blob. Normalize in the page, not across the debugger channel.
-async function invoke(page, example) {
+async function invoke(page, example, enter) {
   const handle = await page.evaluateHandle(([pins, input]) => window.attempt(pins, input), [pins, example]);
   try {
+    enter?.("inspect");
     const downloaded = await handle.evaluate(row => row.output !== undefined);
     const inspection = downloaded ? await handle.evaluate(inspectOutput) : null;
     const row = await handle.jsonValue();
@@ -213,7 +215,9 @@ try {
   async function job(name, options = {}) {
     const example = { ...base, ...options, name };
     const start = performance.now();
-    const row = await invoke(page, example);
+    const row = name === "nine"
+      ? await profile(page, enter => invoke(page, example, enter))
+      : await invoke(page, example);
     row.elapsedMs = performance.now() - start;
     if (row.loaded || row.result) {
       launches++;

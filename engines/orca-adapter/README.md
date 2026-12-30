@@ -240,6 +240,21 @@ to succeed. Heap capacity is measured separately for each run: a smaller
 reservation on the second run can change that number without changing
 any byte of the normalized result.
 
+For each completed 700-layer job, `capacity.nine.runs[].memory` samples
+the whole test cgroup every 50 ms and at phase boundaries. `startup`
+includes host preparation and module load. The page reports SDK progress
+30 (`process`), 85 (`export`) and 100 (`transfer`, including worker and
+host output checks). `download` starts before Blob creation and `inspect`
+after the page has rehashed the download. `endMs` is cumulative within
+the run. Markers are observed asynchronously, not engine timings.
+
+Compare each phase's highest sampled `high.current` with `endCurrent`
+and the kernel's `endPeak` (cumulative across **all** jobs). All sizes
+are bytes. `high.anon`, `high.file` and `high.shmem` are nearby readings,
+not an atomic partition: shared memory is included in file pages. Short
+spikes can escape sampling. These numbers include Node and Chromium;
+they are neither WASM capacity nor a per-process allocation trace.
+
 The [native driver](reference.patch) reads the original profile chains,
 loads two separate STLs for the pair and one for the knurls, and calls
 `Print` directly. Its vector storage and G-code writer are unmodified.

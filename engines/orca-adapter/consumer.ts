@@ -100,6 +100,11 @@ async function attempt(pins: Pins, example: Example) {
   const events: SliceEvent[] = [];
   const onEvent = (event: SliceEvent) => {
     events.push(event);
+    if (example.bulk && event.op === "progress") {
+      if (event.percent === 30) console.debug("orca-memory:process");
+      if (event.percent === 85) console.debug("orca-memory:export");
+      if (event.percent === 100) console.debug("orca-memory:transfer");
+    }
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
   try {
@@ -110,6 +115,7 @@ async function attempt(pins: Pins, example: Example) {
     const control = JSON.stringify({ ...common, op: "slice", recipe: checked.recipe });
     const done = await client.request(control, { ...options, signal: controller.signal, onEvent });
     if (done.op !== "slice") throw Error("Expected slice");
+    if (example.bulk) console.debug("orca-memory:download");
     const blob = done.file.download();
     done.file.dispose();
     const artifact = await download(blob, done.result.output, example.bulk);

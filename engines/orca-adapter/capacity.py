@@ -50,6 +50,7 @@ def measurement(row, mesh, layers, settings):
         "scratch": evidence["scratchBytes"],
         "firstPass": evidence["firstPassBytes"],
         "elapsedMs": row["elapsedMs"],
+        **({"memory": row["memory"]} if layers == 700 else {}),
     }
 
 
