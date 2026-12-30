@@ -8,10 +8,11 @@ namespace prism3d::prusa {
 
 // One synthetic plate, not an arbitrary config loader or an exporter.
 class Plan : public Contours {
+    Slic3r::DynamicPrintConfig config;
     Slic3r::Model model;
     Slic3r::Print print;
 
-    bool attach(const Slic3r::DynamicPrintConfig &config)
+    bool attach()
     {
         using namespace Slic3r;
         if (!prepare_solid())
@@ -41,15 +42,19 @@ class Plan : public Contours {
     }
 
 public:
-    template<class Check>
-    bool slice(Check check)
+    bool setup(const Mesh &input)
     {
-        using namespace Slic3r;
-        auto config = DynamicPrintConfig::full_print_config();
+        config = Slic3r::DynamicPrintConfig::full_print_config();
         config.set_deserialize_strict("layer_height", "0.2");
         config.set_deserialize_strict("first_layer_height", "0.2");
         config.normalize_fdm();
-        if (!config.validate().empty() || config.opt_bool("complete_objects") || !attach(config) || check())
+        return config.validate().empty() && !config.opt_bool("complete_objects") && Contours::setup(input);
+    }
+
+    template<class Check>
+    bool slice(Check check)
+    {
+        if (!attach() || check())
             return false;
         print.set_status_callback([this, check](const auto &) {
             if (check())
@@ -60,7 +65,7 @@ public:
             if (print.empty() || !print.validate().empty() || check())
                 return false;
             print.process();
-        } catch (const CanceledException &) {
+        } catch (const Slic3r::CanceledException &) {
             return false;
         }
         return !check() && complete();

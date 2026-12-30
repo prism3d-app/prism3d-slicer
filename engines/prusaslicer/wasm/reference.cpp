@@ -46,6 +46,25 @@ void infill(const std::string &name, const prism3d::prusa::Layers &layers)
     out.close();
 }
 
+void write_word(std::ofstream &out, int32_t n)
+{
+    out.write(reinterpret_cast<const char *>(&n), sizeof(n));
+}
+
+void write_collection(std::ofstream &out, const ExtrusionEntityCollection &collection, const Point &shift)
+{
+    write_word(out, std::lround(collection.total_volume() * 1000));
+    auto paths = collection.as_polylines();
+    write_word(out, paths.size());
+    for (const auto &path : paths) {
+        write_word(out, path.points.size());
+        for (const auto &p : path.points) {
+            write_word(out, p.x() + shift.x());
+            write_word(out, p.y() + shift.y());
+        }
+    }
+}
+
 // Unlike the browser, apply the placement via the native model instance.
 void plan(const std::string &name, const indexed_triangle_set &mesh)
 {
@@ -67,22 +86,11 @@ void plan(const std::string &name, const indexed_triangle_set &mesh)
     const auto &shift = object.instances().at(0).shift;
     std::ofstream out(name + ".plan", std::ios::binary);
     out.exceptions(std::ios::badbit | std::ios::failbit);
-    const auto word = [&](int32_t n) { out.write(reinterpret_cast<const char *>(&n), sizeof(n)); };
     for (const auto *layer : object.layers()) {
-        word(std::lround(layer->print_z * 1000));
+        write_word(out, std::lround(layer->print_z * 1000));
         const auto &region = *layer->regions().at(0);
-        for (auto *collection : {&region.perimeters(), &region.fills()}) {
-            word(std::lround(collection->total_volume() * 1000));
-            auto paths = collection->as_polylines();
-            word(paths.size());
-            for (const auto &path : paths) {
-                word(path.points.size());
-                for (const auto &p : path.points) {
-                    word(p.x() + shift.x());
-                    word(p.y() + shift.y());
-                }
-            }
-        }
+        write_collection(out, region.perimeters(), shift);
+        write_collection(out, region.fills(), shift);
     }
     out.close();
 }

@@ -218,7 +218,7 @@ box shifted 14 mm along X (`islands`):
 These are observations, not size pins. The conversion test does not
 compare the two different kinds of binary file for byte equality.
 
-The 14,257,097-byte planner emits 15 records of little-endian 32-bit
+The 14,257,215-byte planner emits 15 records of little-endian 32-bit
 words: print Z in µm, then perimeter and fill collections. Each collection
 has total volume rounded to nL, a path count, and each path's point count
 and XY pairs in Prusa units after the instance shift. This does not record

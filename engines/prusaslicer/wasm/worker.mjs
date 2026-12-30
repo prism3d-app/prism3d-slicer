@@ -9,14 +9,13 @@ function valid(bytes, limit) {
 }
 
 async function run({ pin, op, bytes, limit }) {
-  const planner = op === "plan" || op === "plan_conformance";
-  const payload = await (await fetch(planner ? "/plan.wasm" : "/probe.wasm")).arrayBuffer();
+  const index = operations.indexOf(op);
+  if (index === -1 || !valid(bytes, limit)) return "input";
+  const payload = await (await fetch(op.startsWith("plan") ? "/plan.wasm" : "/probe.wasm")).arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", payload);
   if (new Uint8Array(digest).toHex() !== pin) return "digest";
   const module = await WebAssembly.compile(payload);
   if (WebAssembly.Module.imports(module).length !== 0) return "imports";
-  const index = operations.indexOf(op);
-  if (index === -1 || !valid(bytes, limit)) return "input";
 
   const { exports: wasm } = await WebAssembly.instantiate(module, {});
   wasm._initialize();
