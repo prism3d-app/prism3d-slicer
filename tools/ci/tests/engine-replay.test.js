@@ -9,6 +9,7 @@ const commands = {
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
+  "orca-extent-build": "engines/orca-adapter/extent-build.sh",
   "orca-history": "qualification/resources/run.sh --history",
   "orca-paths-build": "qualification/resources/run.sh --paths-build",
   "orca-paths": "qualification/resources/run.sh --paths",
@@ -82,6 +83,12 @@ test("a compact run cannot report the baseline or another worker's evidence", ()
   const other = { ...full, variant: "compact", artifacts: { "plate.wasm": "other" } };
   expect(replay(["orca-compact-capacity"], other).exitCode).not.toBe(0);
   expect(replay(["orca-compact-build"], full, 17).exitCode).toBe(17);
+});
+
+test("extent dispatch only proposes digests and propagates build failures", () => {
+  expect(replay(["orca-extent-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["orca-extent-build", "--capacity"], full).exitCode).toBe(2);
+  expect(replay(["orca-extent-capacity"], full).exitCode).toBe(2);
 });
 
 test("Snapmaker wall replay requires release translation and propagates comparison failure", () => {
