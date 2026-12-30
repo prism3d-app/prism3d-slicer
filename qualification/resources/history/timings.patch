@@ -1,0 +1,23 @@
+--- a/orca/src/libslic3r/GCode/GCodeProcessor.cpp
++++ b/orca/src/libslic3r/GCode/GCodeProcessor.cpp
+@@ -104 +104,3 @@
++#include <boost/crc.hpp>
++#include <emscripten/heap.h>
+ #include <emscripten.h>
+@@ -4103,3 +4105,14 @@
++        // Regression witness before either file limit can stop the second pass.
++        // Hash scalar values, never the layout or padding of MoveVertex.
++        boost::crc_32_type timing;
++        for (const auto& move : m_result.moves) {
++            timing.process_bytes(&move.gcode_id, sizeof(move.gcode_id));
++            timing.process_bytes(&move.type, sizeof(move.type));
++            timing.process_byte(move.internal_only);
++            for (const float& duration : move.time)
++                timing.process_bytes(&duration, sizeof(duration));
++        }
+         EM_ASM({
+-            postMessage({ moves: { count: $0, stride: $1 } });
+-        }, m_result.moves.size(), sizeof(GCodeProcessorResult::MoveVertex));
++            postMessage({ moves: { count: $0, stride: $1, timingCrc: $2 >>> 0, heapMax: $3 >>> 0 } });
++        }, m_result.moves.size(), sizeof(GCodeProcessorResult::MoveVertex),
++           timing.checksum(), emscripten_get_heap_max());

@@ -1,0 +1,68 @@
+--- a/orca/src/libslic3r/GCode/GCodeProcessor.hpp
++++ b/orca/src/libslic3r/GCode/GCodeProcessor.hpp
+@@ -244 +244 @@
+-            unsigned char cp_color_id{ 0 };
++            bool internal_only{ false };
+@@ -252 +252,0 @@
+-            float travel_dist{ 0.0f }; // mm
+@@ -255,6 +254,0 @@
+-// ORCA: Add Pressure Advance visualization support
+-            float pressure_advance{ 0.0f };
+-            // ORCA: Add Acceleration visualization support
+-            float acceleration{ 0.0f }; // mm/s^2
+-            // ORCA: Add Jerk visualization support
+-            float jerk{ 0.0f }; // mm/s
+@@ -262 +255,0 @@
+-            float layer_duration{ 0.0f }; // s
+@@ -264 +256,0 @@
+-            bool internal_only{ false };
+--- a/orca/src/libslic3r/GCode/GCodeProcessor.cpp
++++ b/orca/src/libslic3r/GCode/GCodeProcessor.cpp
+@@ -7740,31 +7740,0 @@
+-    const auto normal_mode = PrintEstimatedStatistics::ETimeMode::Normal;
+-    const size_t normal_mode_id = static_cast<size_t>(normal_mode);
+-    const float delta_x = std::abs(m_end_position[X] - m_start_position[X]);
+-    const float delta_y = std::abs(m_end_position[Y] - m_start_position[Y]);
+-    const float delta_z = std::abs(m_end_position[Z] - m_start_position[Z]);
+-    const float delta_e = std::abs(m_end_position[E] - m_start_position[E]);
+-    const bool has_x = delta_x > 0.0f;
+-    const bool has_y = delta_y > 0.0f;
+-    const bool has_z = delta_z > 0.0f;
+-    const bool has_e = delta_e > 0.0f;
+-    const float move_acceleration =
+-        (type == EMoveType::Travel) ? get_travel_acceleration(normal_mode) :
+-        ((type == EMoveType::Retract || type == EMoveType::Unretract) ? get_retract_acceleration(normal_mode) :
+-                                                                    get_acceleration(normal_mode));
+-    const float junction_deviation = get_option_value(m_time_processor.machine_limits.machine_max_junction_deviation, normal_mode_id);
+-    const bool use_jd_jerk = (m_flavor == gcfMarlinFirmware && junction_deviation > 0.0f);
+-    const auto axis_jerk_for_preview = [this, use_jd_jerk, move_acceleration](Axis axis) {
+-        return use_jd_jerk ? get_axis_max_jerk_with_jd(normal_mode, axis, move_acceleration) : get_axis_max_jerk(normal_mode, axis);
+-    };
+-    const float jerk_x = axis_jerk_for_preview(X);
+-    const float jerk_y = axis_jerk_for_preview(Y);
+-    const float jerk_z = axis_jerk_for_preview(Z);
+-    const float jerk_e = axis_jerk_for_preview(E);
+-    const float move_jerk =
+-        (has_e && !has_x && !has_y && !has_z) ? jerk_e :
+-        (has_z && !has_x && !has_y) ? jerk_z :
+-        (has_x && has_y) ? std::min(jerk_x, jerk_y) :
+-        has_x ? jerk_x :
+-        has_y ? jerk_y :
+-        has_z ? jerk_z :
+-                std::min(jerk_x, jerk_y);
+@@ -7801 +7770 @@
+-        m_cp_color.current,
++        internal_only,
+@@ -7810 +7779,0 @@
+-        m_travel_dist,
+@@ -7813,6 +7781,0 @@
+-// ORCA: Add Pressure Advance visualization support
+-        m_pressure_advance,
+-        // ORCA: Add Acceleration visualization support
+-        move_acceleration,
+-        // ORCA: Add Jerk visualization support
+-        move_jerk,
+@@ -7820 +7782,0 @@
+-        static_cast<float>(m_layer_id), //layer_duration: set later
+@@ -7822 +7783,0 @@
+-        internal_only,

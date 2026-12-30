@@ -4,24 +4,42 @@ import { checkWalls } from "../phases/check.mjs";
 import { checkDiagrams, control } from "../reuse/check.mjs";
 
 export const compactLimits = { ...fullLimits, heapLimit: 2560 * 1024 ** 2 };
+const historyLimits = { ...fullLimits, heapLimit: 2047 * 1024 ** 2 };
 const plate = { outputLimit: 149_463_694, scratchLimit: 299_117_005, wallLimit: 12_591, reuse: true };
 
+export function exportLimits(target) {
+  switch (target) {
+    case "trace": return fullLimits;
+    case "history": return historyLimits;
+    case "history-control":
+    case "compact": return compactLimits;
+    default: throw new Error("Unknown export worker");
+  }
+}
+
 export function checkStorage({ moves, heapBytes }, target) {
-  assert.equal(moves.stride, 96);
+  assert.equal(moves.stride, target === "history" ? 72 : 96);
   assert.equal(moves.count, 15_003_316);
+  if (target === "history" || target === "history-control") {
+    assert.equal(moves.heapMax, exportLimits(target).heapLimit);
+    assert.equal(moves.timingCrc, 668_586_106, "Move timings differ from the 96-byte control");
+  }
   if (target === "trace") {
     assert.equal(moves.oldSlots, 8_388_608);
     assert.equal(moves.newSlots, 16_777_216);
     assert.ok(moves.before > 0 && moves.after <= heapBytes);
     assert.equal(moves.after - moves.before, moves.newSlots * moves.stride);
   } else {
-    assert.equal(target, "compact");
-    assert.ok(heapBytes >= moves.count * moves.stride && heapBytes <= compactLimits.heapLimit);
+    assert.ok(heapBytes >= moves.count * moves.stride && heapBytes <= exportLimits(target).heapLimit);
   }
 }
 
-export function checkEdge({ outcome, evidence }) {
+export function checkEdge({ outcome, evidence }, target = "compact") {
   const { acceptedBytes, blockBytes, scratchBytes, refusedGrowth } = evidence;
+  if (target === "history") {
+    assert.equal(blockBytes, 11_155);
+    if (outcome === "scratch-limit") assert.equal(refusedGrowth, blockBytes);
+  }
   if (outcome === "output-limit") {
     assert.equal(acceptedBytes + blockBytes, plate.outputLimit);
     assert.equal(scratchBytes + blockBytes, plate.scratchLimit);
@@ -52,18 +70,18 @@ export async function exportJobs(job, target) {
   } finally {
     await recover(job, plate);
   }
-  if (target === "compact") await checkBoundaries(job);
+  if (target === "compact" || target === "history") await checkBoundaries(job, target);
 }
 
-export async function checkBoundaries(job) {
+export async function checkBoundaries(job, target = "compact") {
   for (const [expected, change] of [
     ["output-limit", { outputLimit: plate.outputLimit - 1 }],
     ["scratch-limit", { scratchLimit: plate.scratchLimit - 1 }],
   ]) {
     try {
       const result = await job("nine", expected, undefined, { ...plate, ...change });
-      checkPlate(result, "compact");
-      checkEdge(result);
+      checkPlate(result, target);
+      checkEdge(result, target);
     } finally {
       checkCapacity(await control(job, "pair", pairLimits(true)));
     }

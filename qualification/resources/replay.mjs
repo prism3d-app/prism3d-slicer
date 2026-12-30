@@ -9,16 +9,19 @@ import { scaleJobs } from "./probe/scale.mjs";
 import { phaseJobs } from "./phases/check.mjs";
 import { digest, reuseJobs } from "./reuse/check.mjs";
 import { fullJobs, fullLimits, inspectOutput } from "./full/check.mjs";
-import { compactLimits, exportJobs } from "./export/check.mjs";
+import { exportJobs, exportLimits } from "./export/check.mjs";
 
 const [target, browserName, suite, arm] = process.argv.slice(2);
-const full = suite === "--full" || suite === "--export";
-const ceilings = target === "compact" ? compactLimits : full ? fullLimits : undefined;
+const measureExport = suite === "--export" || suite === "--history";
+const full = suite === "--full" || measureExport;
+const ceilings = measureExport ? exportLimits(target) : full ? fullLimits : undefined;
 const reuse = suite === "--reuse" || full;
 const timed = suite === "--phases" || reuse;
 const bounded = suite === "--scale" || timed;
 const makeFixtures = reuse ? reuseFixtures : timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
-if (suite === "--export") {
+if (suite === "--history") {
+  assert.ok(["history-control", "history"].includes(target));
+} else if (suite === "--export") {
   assert.ok(["trace", "compact"].includes(target));
 } else if (full) {
   assert.equal(target, "full");
@@ -93,7 +96,7 @@ async function compareOutput(result, session) {
 
 function deadlineFor(fixture, expected) {
   if (!full || fixture !== "nine") return deadlineMs;
-  return expected === "returned" || (suite === "--export" && expected !== "cancelled")
+  return expected === "returned" || (measureExport && expected !== "cancelled")
     ? fullLimits.deadlineMs : deadlineMs;
 }
 
@@ -141,6 +144,7 @@ function runJobs(job) {
     case "--phases": return phaseJobs(job);
     case "--reuse": return reuseJobs(job);
     case "--full": return fullJobs(job, arm === "on");
+    case "--history":
     case "--export": return exportJobs(job, target);
     default: throw new Error("Unknown replay suite");
   }
