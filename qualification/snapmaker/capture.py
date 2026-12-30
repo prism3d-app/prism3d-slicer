@@ -9,6 +9,7 @@ from pathlib import Path
 INPUT = Path("/in")
 CATALOG = Path("/app/resources/profiles/Snapmaker")
 GENERATOR = "Snapmaker Orca 2.4.3"
+SYSTEM = ("factory", "triangle", "moved")
 
 
 def digest(data: bytes) -> str:
@@ -16,11 +17,11 @@ def digest(data: bytes) -> str:
 
 
 def command(out: Path, mode: str) -> list[str]:
-    if mode not in ("leaves", "flat", "slice", "factory", "triangle"):
+    if mode not in ("leaves", "flat", "slice", *SYSTEM):
         raise ValueError(f"Unknown Snapmaker control: {mode}")
 
     def preset(kind):
-        if mode in ("factory", "triangle"):
+        if mode in SYSTEM:
             return str(out / f"{kind}.json")
         path = INPUT / f"{kind}.json"
         if mode == "leaves":
@@ -50,8 +51,8 @@ def command(out: Path, mode: str) -> list[str]:
         "2",
         "--export-settings",
         str(out / "export.json"),
-        *(["--slice", "0"] if mode in ("slice", "factory") else []),
-        str(INPUT / "original.stl"),
+        *(["--slice", "0"] if mode in ("slice", "factory", "moved") else []),
+        str(INPUT / ("moved.stl" if mode == "moved" else "original.stl")),
     ]
 
 
@@ -64,7 +65,7 @@ def check_loader(trace: str, inventory: str) -> list[str]:
 
 
 def run(mode: str, presets: dict[str, bytes] | None = None) -> tuple[bytes, dict]:
-    if (mode in ("factory", "triangle")) != (presets is not None):
+    if (mode in SYSTEM) != (presets is not None):
         raise ValueError("Unexpected or missing factory presets")
     out = Path("/tmp") / mode
     args = command(out, mode)

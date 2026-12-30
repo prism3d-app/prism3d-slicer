@@ -65,4 +65,8 @@ int main()
     std::cout << "exclusion vertices: " << vertices(excluded)
               << ", control: " << vertices({{2, 2}, {12, 2}, {2, 12}}) << std::endl;
     config.save_to_json("source.json", "project_settings", "project", Snapmaker_VERSION);
+#ifdef SNAPMAKER_PIPELINE
+    void slice_boxes(const DynamicPrintConfig &);
+    slice_boxes(config);
+#endif
 }

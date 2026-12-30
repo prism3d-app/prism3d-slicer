@@ -127,9 +127,9 @@ def check_plate(log: dict, control: dict, pins: dict) -> None:
         raise ValueError("unexpected factory G-code")
 
 
-def main() -> None:
+def replay(bundle: dict) -> tuple[dict, dict[str, bytes]]:
     pins = json.loads(Path("/pins.json").read_bytes())
-    source, presets = prepare(json.load(sys.stdin), pins)
+    source, presets = prepare(bundle, pins)
     selection = json.loads((capture.INPUT / "selection.json").read_bytes())
     capture.check_export(source, selection)
     control = capture.capture()
@@ -148,8 +148,9 @@ def main() -> None:
         "same executable block; exclusion error absent only on triangle control",
         file=sys.stderr,
     )
-    print(json.dumps(control, indent=2, sort_keys=True))
+    return control, presets
 
 
 if __name__ == "__main__":
-    main()
+    report, _ = replay(json.load(sys.stdin))
+    print(json.dumps(report, indent=2, sort_keys=True))
