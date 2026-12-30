@@ -244,8 +244,14 @@ equivalence claim. A change on either side requires investigation.
 [plan trace](wasm/plan-trace.mjs) on those same native and browser bytes.
 Keep the box as the exact control. Expect five `first fill difference`
 records: `roof` 1, `hollow` 3 and 14, `islands` 14 and 15. The harness
-checks the original whole-stream hashes, layer set, walls, path counts,
-rounded volumes and exact retry before reporting the trace.
+checks the original whole-stream hashes, layer set, walls, path counts
+and rounded volumes before reporting each trace. It then requires the
+conformance suite and exact retry for every mesh. The [first ARM64
+replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52701518922)
+timed out in the cavity conformance worker before it could report the
+cavity or islands traces. Each such worker runs multiple planning calls.
+The five-second deadline is unchanged: a timeout still fails the run,
+even when all five differences have already been reported.
 
 - `raw` locates the first observable choice in the ordered fill: where
   to start, which XY to visit next, or whether to end the path. Layer,

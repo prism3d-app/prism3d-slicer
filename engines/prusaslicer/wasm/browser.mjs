@@ -18,7 +18,7 @@ async function attempt(page, op, input, limit = capacity, expectedPin = op.start
     let timer;
     try {
       return await new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(Error("worker timeout")), 5000);
+        timer = setTimeout(() => reject(Error(`${job.op} worker timeout`)), 5000);
         worker.onerror = event => reject(Error(event.message));
         worker.onmessage = ({ data }) =>
           resolve(typeof data === "string" ? { error: data } : { output: data.toBase64() });
@@ -203,6 +203,7 @@ async function planning(page) {
   for (let i = 0; i < outside.length; i += 12)
     outside.writeFloatLE(160 + outside.readFloatLE(i), i);
   assert.equal(await attempt(page, "plan", outside), "refused"); // extends to X203 on a 200 mm bed
+  const controls = [];
   for (const [name, expected] of Object.entries(plans)) {
     const xyz = await fixture(`${name}.xyz`);
     const reference = await fixture(`${name}.plan`);
@@ -213,11 +214,17 @@ async function planning(page) {
     const comparison = comparePlans(reference, actual);
     const different = comparison.differences.map(change => change.layer);
     assert.deepEqual(different, expected.different);
-    const retry = await attempt(page, "plan_conformance", xyz, actual.length);
-    assert.deepEqual(retry, actual);
+    controls.push({ name, xyz, actual });
     const status = different.length ? `BLOCKED: fill differs on layers ${different.join(", ")}` : "exact";
     console.log(`${name}: Print::process ${reference.length} native / ${actual.length} wasm bytes; ${status}`);
     await tracePlan(page, name, xyz, comparison);
+  }
+  // A single conformance worker runs several complete plans. Keep its
+  // five-second gate, but don't lose later meshes' independent traces.
+  for (const { name, xyz, actual } of controls) {
+    console.log(`${name}: checking plan conformance and exact retry`);
+    const retry = await attempt(page, "plan_conformance", xyz, actual.length);
+    assert.deepEqual(retry, actual);
   }
 }
 
