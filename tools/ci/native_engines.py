@@ -64,21 +64,25 @@ def receipt(arch, replica, runner, portable, native):
     ))
 
 
+def read_receipt(outputs, arch, replica):
+    key = f"{arch}_{replica}"
+    fields = outputs.get(key, "").split(":")
+    if len(fields) != 5 or fields[:2] != [arch, replica]:
+        raise ValueError(f"missing or misplaced {key} evidence")
+    for digest in fields[2:]:
+        check_digest(digest)
+    return fields[2:]
+
+
 def compare(outputs, repeat):
     hosts = set()
     portable = set()
     for arch in ARCHES:
         native = set()
         for replica in (("first", "repeat") if repeat else ("first",)):
-            key = f"{arch}_{replica}"
-            fields = outputs.get(key, "").split(":")
-            if len(fields) != 5 or fields[:2] != [arch, replica]:
-                raise ValueError(f"missing or misplaced {key} evidence")
-            for digest in fields[2:]:
-                check_digest(digest)
-            host, shared, local = fields[2:]
+            host, shared, local = read_receipt(outputs, arch, replica)
             if host in hosts:
-                raise ValueError(f"reused runner for {key}")
+                raise ValueError(f"reused runner for {arch} {replica}")
             hosts.add(host)
             portable.add(shared)
             native.add(local)

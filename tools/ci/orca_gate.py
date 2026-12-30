@@ -73,18 +73,23 @@ def engines(base: str, head: str) -> list[str]:
     ]
 
 
-def verify(event: str, needs: dict) -> None:
-    """Allow only selected skips, never a missing result."""
-    outputs = needs.get("plan", {}).get("outputs", {})
-    proof = outputs.get("proof")
-    if proof != "run" and not (event == "pull_request" and proof == "skip"):
-        raise SystemExit("Missing or invalid frozen proof selection")
+def native_result(outputs: dict) -> str:
+    """Only the ordered subset emitted by the selector can authorize a skip."""
     try:
         selected = json.loads(outputs.get("engines", ""))
     except (TypeError, ValueError):
         raise SystemExit("Missing native selection") from None
     if not isinstance(selected, list) or selected != [key for key in ENGINE_INPUTS if key in selected]:
         raise SystemExit("Invalid native selection")
+    return "success" if selected else "skipped"
+
+
+def verify(event: str, needs: dict) -> None:
+    """Allow only selected skips, never a missing result."""
+    outputs = needs.get("plan", {}).get("outputs", {})
+    proof = outputs.get("proof")
+    if proof != "run" and not (event == "pull_request" and proof == "skip"):
+        raise SystemExit("Missing or invalid frozen proof selection")
     expected = {
         "plan": "success",
         "sdk": "success",
@@ -92,7 +97,7 @@ def verify(event: str, needs: dict) -> None:
         "semgrep": "success",
         "attribution": "skipped" if event == "push" else "success",
         "orca": "skipped" if proof == "skip" else "success",
-        "native": "success" if selected else "skipped",
+        "native": native_result(outputs),
     }
     results = {job: data.get("result") for job, data in needs.items()}
     if results != expected:

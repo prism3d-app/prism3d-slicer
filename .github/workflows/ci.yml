@@ -92,7 +92,7 @@ jobs:
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
       - run: python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
-      - run: shellcheck tools/ci/verify-orca.sh tools/ci/build-sdk-consumer.sh tools/ci/verify-slic3r.sh tools/ci/native-platform.sh
+      - run: shellcheck tools/ci/verify-orca.sh tools/ci/build-sdk-consumer.sh tools/ci/verify-slic3r.sh tools/ci/native-platform.sh tools/ci/native-replay.sh
 
   adapter:
     name: Slic3r adapter conformance (${{ matrix.arch }})

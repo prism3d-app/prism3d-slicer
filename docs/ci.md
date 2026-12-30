@@ -73,9 +73,9 @@ From the repository root, the gate tests need Git and Python 3.11+, not
 Docker. Use actionlint to check the Actions syntax and expressions:
 
 ```sh
-python3 -B -m unittest tools.ci.tests.orca_gate_test
-bun test tools/ci/tests/native-platform.test.js
-actionlint .github/workflows/ci.yml
+python3 -B -m unittest tools.ci.tests.orca_gate_test tools.ci.tests.native_engines_test
+bun test tools/ci/tests/native-platform.test.js tools/ci/tests/engine-replay.test.js
+actionlint .github/workflows/*.yml
 ```
 
 For the full suite use the [local checks](../README.md#what-works-here),
