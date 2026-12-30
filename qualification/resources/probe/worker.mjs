@@ -48,8 +48,8 @@ function classify(outcome, { refusedGrowth, refusedCall, remainingJobs, openFile
   return outcome === "failed" ? "scratch-limit" : "unexpected-export";
 }
 
-function configureLimits(engine, outputLimit, wallLimit) {
-  if (!Number.isSafeInteger(outputLimit) || outputLimit < 0 || outputLimit > 512 * 1024)
+function configureLimits(engine, outputLimit, wallLimit, ceiling) {
+  if (!Number.isSafeInteger(outputLimit) || outputLimit < 0 || outputLimit > ceiling)
     throw new RangeError("Bad output limit");
   if (wallLimit === undefined) return;
   // Both the limit and the first refused call must fit a signed Wasm i32.
@@ -58,8 +58,8 @@ function configureLimits(engine, outputLimit, wallLimit) {
   engine._set_wall_limit(wallLimit);
 }
 
-export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wallLimit, reuse }) {
-  configureLimits(engine, outputLimit, wallLimit);
+export function probe(engine, triangles, { outputLimit, scratchLimit, fault, wallLimit, reuse }, ceiling = 512 * 1024) {
+  configureLimits(engine, outputLimit, wallLimit, ceiling);
   if (reuse === true) engine._enable_reuse();
   const fs = engine.FS;
   const stats = boundScratch(fs, scratchLimit, engine._no_space());

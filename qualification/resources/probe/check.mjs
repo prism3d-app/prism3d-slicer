@@ -30,9 +30,9 @@ export async function probeJobs(job) {
   await job("short", "returned", 5, control);
 }
 
-function checkMemory(result) {
+function checkMemory(result, heapLimit = 512 * 1024 * 1024) {
   assert.ok(result.heapBytes >= result.initialHeapBytes);
-  assert.ok(result.heapBytes <= 512 * 1024 * 1024);
+  assert.ok(result.heapBytes <= heapLimit);
   if (result.outcome === "allocation-failed") {
     assert.equal(result.evidence.pressureBytes, result.initialHeapBytes);
     assert.ok(result.heapBytes > result.initialHeapBytes);
@@ -70,7 +70,7 @@ function checkFiles(stats, expected, limits) {
   }
 }
 
-export function checkProbe(result, expected, layers, limits) {
+export function checkProbe(result, expected, layers, limits, ceilings) {
   if (expected === "deadline" || expected === "cancelled") {
     assert.equal(result.evidence, undefined);
     return check(result, expected, layers);
@@ -78,10 +78,10 @@ export function checkProbe(result, expected, layers, limits) {
   assert.equal(result.outcome, expected);
   assert.equal(result.retained, true);
   assert.ok(result.progress > 0 && result.sliceMs > 0);
-  checkMemory(result);
+  checkMemory(result, ceilings?.heapLimit);
   checkFiles(result.evidence, expected, limits);
   if (expected === "returned") {
-    check(result, expected, layers);
+    check(result, expected, layers, ceilings?.outputLimit);
     assert.equal(result.outputBytes, result.evidence.acceptedBytes);
   } else {
     assert.equal(result.outputBytes, 0);

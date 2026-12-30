@@ -8,17 +8,23 @@ import { checkProbe, probeJobs } from "./probe/check.mjs";
 import { scaleJobs } from "./probe/scale.mjs";
 import { phaseJobs } from "./phases/check.mjs";
 import { digest, reuseJobs } from "./reuse/check.mjs";
+import { fullJobs, fullLimits, inspectOutput } from "./full/check.mjs";
 
-const [target, browserName, suite] = process.argv.slice(2);
-const reuse = suite === "--reuse";
+const [target, browserName, suite, arm] = process.argv.slice(2);
+const full = suite === "--full";
+const reuse = suite === "--reuse" || full;
 const timed = suite === "--phases" || reuse;
 const bounded = suite === "--scale" || timed;
 const makeFixtures = reuse ? reuseFixtures : timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
-if (timed) assert.equal(target, reuse ? "reuse" : "timed");
+if (full) {
+  assert.equal(target, "full");
+  assert.ok(["off", "on"].includes(arm));
+} else if (timed) assert.equal(target, reuse ? "reuse" : "timed");
 else assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
 const browserType = { chromium, firefox, webkit }[browserName];
 const identity = { target, browser: browserName, suite: suite || "frozen" };
+if (full) identity.arm = arm;
 const readCgroup = (name) => readFileSync(`/sys/fs/cgroup/${name}`, "utf8").trim();
 
 function report(event, fields) {
@@ -37,7 +43,7 @@ function record(event, fields = {}) {
 function environment() {
   const memoryMax = Number(readCgroup("memory.max"));
   const cpuMax = readCgroup("cpu.max");
-  assert.equal(memoryMax, 4 * 1024 ** 3, "Unsupported environment: expected a 4 GiB cgroup");
+  assert.equal(memoryMax, (full ? 5 : 4) * 1024 ** 3, "Unsupported cgroup memory limit");
   const [quota, period] = cpuMax.split(" ").map(Number);
   assert.equal(quota, 2 * period, "Unsupported environment: expected a two-CPU quota");
   return { memoryMax, cpuMax };
@@ -58,6 +64,7 @@ async function setup(page) {
   const source = [
     readFileSync(`${target}/browser.mjs`, "utf8"),
     `const encoded = "${readFileSync(`${target}/browser.wasm`, "base64")}";`,
+    `const outputCeiling = ${full ? fullLimits.outputLimit : 512 * 1024};`,
     target === "diagnostic" || timed ? readFileSync("probe/worker.mjs", "utf8") : "",
     readFileSync("worker.mjs", "utf8"),
   ].join("\n");
@@ -77,24 +84,30 @@ async function replay(page, session, unexpected) {
 
   async function job(fixture, expected, layers, limits) {
     assert.equal(page.workers().length, 0);
+    const timeout = full && fixture === "nine" && expected === "returned" ? fullLimits.deadlineMs : deadlineMs;
     const start = performance.now();
     const closed = page.waitForEvent("worker").then(async (worker) => {
-      await worker.waitForEvent("close", { timeout: deadlineMs + 10_000 });
+      await worker.waitForEvent("close", { timeout: timeout + 10_000 });
       return performance.now() - start;
     });
     const [result, closedMs] = await Promise.all([
-      page.evaluate(trial, { session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs, limits }),
+      page.evaluate(trial, {
+        session, fixture, cancelAt: expected === "cancelled" ? cancelAt : null, deadlineMs: timeout, limits, full,
+      }),
       closed,
     ]);
     result.closedMs = closedMs;
-    if (reuse && result.outputBytes) {
+    if (full) result.deadlineMs = timeout;
+    if (full && result.outputBytes) {
+      Object.assign(result, await session.evaluate(inspectOutput));
+    } else if (reuse && result.outputBytes) {
       result.digest = digest(result.gcode);
       delete result.gcode;
     }
     record(fixture, { ...result, expected, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
-    if (limits) checkProbe(result, expected, layers, limits);
+    if (limits) checkProbe(result, expected, layers, limits, full ? fullLimits : undefined);
     else check(result, expected, layers);
     return result;
   }
@@ -106,7 +119,9 @@ async function replay(page, session, unexpected) {
 }
 
 async function runJobs(job) {
-  if (reuse) {
+  if (full) {
+    await fullJobs(job, arm === "on");
+  } else if (reuse) {
     await reuseJobs(job);
   } else if (timed) {
     await phaseJobs(job);
