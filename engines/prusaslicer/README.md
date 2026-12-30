@@ -355,12 +355,33 @@ Compile the result for static import and export checks only, never
 instantiate it. BuildKit exports just the proposed SHA-256 line, not
 the module. No browser, fixture replay, lock update or speed claim.
 
-Compare two fresh `prusa-optimized-build` runs at the same commit before
-reviewing a new pin. Even matching digests only demonstrate reproducibility.
-The original `--wasm` path is unchanged. Any later candidate replay must
-keep all five expected refusals, exact box, sensitivity probes, single-instance
-conformance and exact retries, including the five-second worker deadline
-and 120-second harness guard.
+### Optimized planner replay
+
+Two fresh ARM64 builds at `dea4552b202fcb0da160da40c31349e9de3655e3`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52755936107/job/163284326332),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52755936252/job/163284313279))
+verified the original 14,257,317-byte planner. Binaryen 132 produced
+identical SHA-256s for the 6,508,157-byte `plan-optimized.wasm`. The
+[separate diagnostic pin](wasm/plan-optimized.sha256) records that result.
+Size and reproducibility do not establish faster execution or equivalence.
+
+```sh
+sh engines/prusaslicer/verify.sh --optimized
+```
+
+The `prusa-optimized` replay rebuilds from the verified original and
+checks the optimized bytes against the committed lock, **not** the
+build's proposed digest. Only that verified pair supplies `plan.wasm`
+and `plan.sha256` in the optimized browser image. The worker rechecks
+the digest and zero imports before instantiation. `--wasm` still selects
+the original pair. Neither mode can fall back to the other.
+
+Both run the same native suite, probe and browser harness. Require the
+exact box, all five pinned fill refusals, sensitivity probes and exact
+retries. Keep the 16 MiB fixed memory, seven planning passes per
+conformance instance, five-second worker deadline and 120-second harness
+guard. Compare phase timings only alongside the checks that completed;
+a timeout remains a failure and a changed discrepancy requires review.
 
 ### Next blockers
 

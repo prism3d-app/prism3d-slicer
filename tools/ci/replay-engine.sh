@@ -38,6 +38,7 @@ case "$1" in
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     prusa) exec sh engines/prusaslicer/verify.sh --wasm ;;
     prusa-optimized-build) exec sh engines/prusaslicer/verify.sh --optimized-build ;;
+    prusa-optimized) exec sh engines/prusaslicer/verify.sh --optimized ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;
