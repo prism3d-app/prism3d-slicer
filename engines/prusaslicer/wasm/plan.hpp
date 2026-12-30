@@ -29,6 +29,20 @@ class Plan : public Contours {
         return true;
     }
 
+    template<class Check>
+    bool process(Check check)
+    {
+        print.set_status_callback([this, check](const auto &) {
+            if (check())
+                print.cancel();
+        });
+        print.apply(model, config);
+        if (print.empty() || !print.validate().empty() || check())
+            return false;
+        print.process();
+        return !check();
+    }
+
     bool complete() const
     {
         using namespace Slic3r;
@@ -56,19 +70,11 @@ public:
     {
         if (!attach() || check())
             return false;
-        print.set_status_callback([this, check](const auto &) {
-            if (check())
-                print.cancel();
-        });
         try {
-            print.apply(model, config);
-            if (print.empty() || !print.validate().empty() || check())
-                return false;
-            print.process();
+            return process(check) && complete();
         } catch (const Slic3r::CanceledException &) {
             return false;
         }
-        return !check() && complete();
     }
 
     template<class Write>

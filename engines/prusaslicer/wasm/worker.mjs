@@ -18,6 +18,10 @@ async function run({ pin, op, bytes, limit }) {
   if (WebAssembly.Module.imports(module).length !== 0) return "imports";
 
   const { exports: wasm } = await WebAssembly.instantiate(module, {});
+  return exercise(wasm, index, bytes, limit);
+}
+
+function exercise(wasm, index, bytes, limit) {
   wasm._initialize();
   const memory = wasm.memory.buffer;
   if (!(memory instanceof ArrayBuffer) || memory.byteLength !== 16 * 1024 * 1024) throw Error("memory");
