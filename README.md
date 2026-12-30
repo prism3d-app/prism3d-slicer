@@ -56,6 +56,11 @@ The first command needs no engine or Docker. The second fetches pinned build
 inputs, runs the real smoke test without networking and checks the browser
 artifacts. It does not run a browser or publish anything.
 
+For [native vs browser qualification](qualification/comparisons/README.md),
+the opt-in U1 replay checks the frozen failures, a later candidate against
+two native paths, and the original resource deadlines. A successful
+regression test must still report that candidate as **blocked**.
+
 ## Relationship to Prism3D
 
 The build history comes from
