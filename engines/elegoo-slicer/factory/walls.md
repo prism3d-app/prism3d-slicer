@@ -70,6 +70,9 @@ the release switches tools between objects and reverses order by layer.
 
 ## Build boundary and next blockers
 
+The [scheduled paths replay](paths.md) runs these same wall checks and
+addresses part of the list below. `--walls` alone is still tool-major.
+
 The [CMake extension](geometry.cmake) uses the [pinned factory
 toolchain](README.md#how-much-runs-without-the-cloud) and source archive.
 `-j1`, one CPU, 4 GiB, serial TBB; GCC collects its internal data more

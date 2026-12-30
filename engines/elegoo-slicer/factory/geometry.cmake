@@ -77,3 +77,7 @@ target_sources(factory PRIVATE
     ${deps}/admesh/shared.cpp ${deps}/admesh/stlinit.cpp ${deps}/admesh/util.cpp ${deps}/admesh/stl_io.cpp
     geometry.cpp)
 target_link_libraries(factory PRIVATE tbbmalloc)
+
+if(PATHS)
+    include(paths.cmake)
+endif()

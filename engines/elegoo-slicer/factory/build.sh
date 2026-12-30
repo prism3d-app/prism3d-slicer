@@ -2,12 +2,17 @@
 # Only in the offline, bounded ARM64 container. Keep stdout for the comparison.
 set -eu
 geometry=OFF
+paths=OFF
 binary=9eef4fbff5ab7ee956da52f2965dfcc24b71fd36624c354f975e6f6729724ea2
 libraries=01d8c725be463b37a66b4c0beb4184e4978e5c756a3ba365e003eb2be92a06b8
-if test "$1" = --walls; then
+if test "$1" = --walls || test "$1" = --paths; then
     geometry=ON
-    binary=efd8c3f5d719f91d60a04c957ae4b9054b5d12813a66afd299afbbdaea912db5
+    binary=b33cb4254b2c9d6148a48f4410d57467cdc4f33087e613a8daf93bbd8501a84c
     libraries=bf02a60fe9c30214f14ba486d27e6f375d1878419a1dff529f2cb1bdd75f2cd2
+    if test "$1" = --paths; then
+        paths=ON
+        binary=913d92d2904e7da7ed620dcdb41bcd608934c4b09f0be3df8ea816bb00d398db
+    fi
     python3 -I -c '
 import json, sys
 from pathlib import Path
@@ -25,7 +30,7 @@ for name, x, target, colour in [
     Path(name + ".stl").write_bytes(data)
 '
 fi
-cmake -GNinja -S /probe -B build -DGEOMETRY="$geometry" >&2
+cmake -GNinja -S /probe -B build -DGEOMETRY="$geometry" -DPATHS="$paths" >&2
 cmake --build build -j1 >&2
 echo "$binary  build/factory" | sha256sum -c - >&2
 /lib/ld-linux-aarch64.so.1 --list build/factory > loader
@@ -44,5 +49,6 @@ import json
 from pathlib import Path
 bundle = {p.stem: p.read_text() for p in Path.cwd().glob("ECC*.json")}
 bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.walls")})
+bundle.update({p.name: p.read_text() for p in Path.cwd().glob("ECC*.paths")})
 print(json.dumps(bundle))
 '

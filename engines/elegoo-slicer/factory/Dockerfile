@@ -19,6 +19,7 @@ RUN --network=none --mount=type=bind,source=source.tar.gz,target=/src.tgz \
         '*/src/libslic3r/*' '*/deps_src/*' '*/resources/profiles/Elegoo*' '*/version.inc' \
         '*/src/slic3r/Utils/ColorSpaceConvert.*' '*/src/slic3r/GUI/Plater.cpp' '*/resources/flush/*'
 COPY CMakeLists.txt probe.cpp build.sh geometry.cpp geometry.cmake fixtures.py ECC.json ECC2.json /probe/
+COPY paths.cmake paths.cpp paths.hpp /probe/
 USER 65534:65534
 ENV LC_ALL=C HOME=/tmp
 WORKDIR /tmp

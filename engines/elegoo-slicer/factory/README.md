@@ -111,7 +111,8 @@ or changed warnings fail replay. The expected pair is printed as no-go.
 
 ## How much runs without the cloud?
 
-**Settings, these flush calculations and the [classic wall stage](walls.md)
+**Settings, these flush calculations, [classic walls](walls.md) and
+[scheduled model and tower paths](paths.md)
 run; a full source slice is unproven.** The [ARM64 build](Dockerfile) checks the same [source][tag]
 archive as the release test. Debian Bookworm by digest, signed main and
 security snapshots (2026-12-20; historical security metadata expiry
@@ -137,7 +138,8 @@ probe. For `--factory`, check the ELF digest before loading it, then the 15-entr
 and library manifest before running. No wx, Sentry, MQTT, Agora or
 ElegooLink required in this link. Both containers run offline without
 host mounts, non-root with read-only roots and dropped capabilities.
-Only settings (and wall traces for `--walls`) cross via temporary JSON and stdin. Release slicing keeps
+Only settings and the selected comparison traces cross via temporary JSON
+and stdin. Release slicing keeps
 the [separate limits and dependencies](../README.md#replay).
 
 The [standard build][build] still requires Sentry; the shipped ELF
