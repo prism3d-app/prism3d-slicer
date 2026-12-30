@@ -112,6 +112,7 @@ timings as native measurements.
 | `prusa-pattern` | Verify the [locked pattern pair](../engines/prusaslicer/README.md#pattern-replay) and compare ordered outputs independently of trial choices after the surface and plan checks |
 | `prusa-singleton-build` | Verify the uninstrumented compiler planner, then propose a [singleton index candidate](../engines/prusaslicer/README.md#singleton-index-candidate-build-only) digest without running it |
 | `prusa-singleton` | Run the locked compiler and observer controls, then require [repeatable singleton candidate plans](../engines/prusaslicer/README.md#singleton-candidate-replay) identical to native on all four meshes |
+| `prusa-config-build` | Verify the native control and propose a [stock configuration observer](../engines/prusaslicer/README.md#native-effective-configuration-build-only) checksum without executing it |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -163,6 +164,11 @@ separately pinned; this option cannot run the candidate or update a lock.
 `prusa-singleton` requires the reviewed candidate lock in addition to
 the complete `prusa-pattern` checks. The five expected compiler refusals
 are not acceptable differences for the candidate.
+
+For `prusa-config-build`, compare the final `config-reference` executable
+SHA-256 from two fresh ARM64 builds of the same commit. It is not an
+effective configuration hash, a catalog pin or authorization to run it.
+There is no corresponding replay yet.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

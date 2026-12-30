@@ -35,6 +35,9 @@ class PrusaSelection(unittest.TestCase):
     def test_stock_combinations_without_upstream(self) -> None:
         self.compile_and_run("selection_test.cpp")
 
+    def test_typed_config_record_without_upstream(self) -> None:
+        self.compile_and_run("config/record_test.cpp")
+
     def test_serial_scheduler_without_upstream(self) -> None:
         self.compile_and_run("wasm/serial_test.cpp")
 
