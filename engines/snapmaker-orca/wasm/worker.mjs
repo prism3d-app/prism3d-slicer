@@ -1,3 +1,5 @@
+import { preparePlate, processLayers } from "./plate.mjs";
+
 // No host services. libc initializes its locale against an empty environment.
 // Only a bounded diagnostic stream may write to stderr.
 const deny = () => { throw Error("unexpected WASI call"); };
@@ -7,6 +9,13 @@ function checkImports(module, wasi) {
     if (namespace !== "wasi_snapshot_preview1" || !Object.hasOwn(wasi, name) || kind !== "function")
       deny();
   }
+}
+
+function slice(api, mesh) {
+  new Float32Array(api.memory.buffer, api.input(), mesh.length).set(mesh);
+  const n = api.slice(mesh.length);
+  if (n < 0 || n > 375) throw Error("invalid contour count");
+  return Array.from(new Int32Array(api.memory.buffer, api.output(), n));
 }
 
 self.onmessage = async ({ data: { input, pin } }) => {
@@ -44,12 +53,12 @@ self.onmessage = async ({ data: { input, pin } }) => {
       return 0;
     }
     api._initialize();
-    if (input.length !== 75) return postMessage("input");
-    new Float32Array(api.memory.buffer, api.input(), input.length).set(input);
-    const n = api.slice(input.length);
-    if (n < 0 || n > 375) throw Error("invalid contour count");
-    const words = Array.from(new Int32Array(api.memory.buffer, api.output(), n));
-    postMessage({ words, diagnostic });
+    const plate = Array.isArray(input) ? null : await preparePlate(input);
+    const mesh = plate ? plate.input : input;
+    if (mesh.length !== 75) return postMessage("input");
+    const words = slice(api, mesh);
+    const result = plate ? { mesh, ...processLayers(words, plate.printZ) } : {};
+    postMessage({ words, diagnostic, ...result });
   } catch (error) {
     postMessage({ error: String(error) });
   }

@@ -44,9 +44,27 @@ async function compare(page, name, { vertices, indices, planes, layers }) {
   assert.deepEqual(words, expected);
   const digest = createHash("sha256").update(new Int32Array(words)).digest("hex");
   console.log(`${name}: ${diagnostic}; ${layers.length} native rings match (${digest})`);
+  return { input, words, diagnostic };
 }
 
-const contours = JSON.parse(readFileSync(0, "utf8"));
+async function comparePlate(page, name, { stl, contours, layers, markers }, first, step) {
+  const control = await compare(page, name, JSON.parse(contours));
+  const job = { name, stl, first, step };
+  if (name === "original") {
+    await assert.rejects(run(page, { ...job, name: "moved" }), /STL digest/);
+    await assert.rejects(run(page, { ...job, first: step }), /unsupported layer heights/);
+  }
+  // Unlike the control, this worker gets no native mesh, planes or expected results.
+  const actual = await run(page, job);
+  assert.deepEqual(actual.mesh, control.input);
+  assert.deepEqual(actual.words, control.words);
+  assert.equal(actual.diagnostic, control.diagnostic);
+  assert.deepEqual(actual.layers, layers);
+  assert.deepEqual(actual.markers, markers);
+  console.log(`${name}: indexed STL, slice planes, ${layers.length} Print areas/Z and layer tags match`);
+}
+
+const { plates, first, step } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -59,6 +77,7 @@ try {
     if (url.origin === origin && route.request().method() === "GET") {
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<title>U1</title>" });
       if (url.pathname === "/worker.mjs") return route.fulfill({ path: "worker.mjs", contentType: "text/javascript" });
+      if (url.pathname === "/plate.mjs") return route.fulfill({ path: "plate.mjs", contentType: "text/javascript" });
       if (url.pathname === "/mesh.wasm") return route.fulfill({ path: "mesh.wasm" });
     }
     unexpected.push(url.href);
@@ -66,14 +85,15 @@ try {
   });
   await page.goto(`${origin}/`);
   for (const [name, hash] of Object.entries(native)) {
-    const reference = contours[name];
-    assert.equal(createHash("sha256").update(reference).digest("hex"), hash);
-    await compare(page, name, JSON.parse(reference));
+    const reference = plates[name];
+    assert.equal(createHash("sha256").update(reference.contours).digest("hex"), hash);
+    await comparePlate(page, name, reference, first, step);
   }
   await Promise.all(closed);
+  assert.equal(closed.length, 9);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
-  console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; geometry only (no-go)`);
+  console.log(`Chromium ${browser.version()}, ${closed.length} workers closed; no browser toolpaths (no-go)`);
 } finally {
   await browser.close();
 }
