@@ -40,7 +40,9 @@ export async function trial({ session, fixture, cancelAt, deadlineMs, limits }) 
       if (data.evidence) stats.evidence = data.evidence;
       if (data.output instanceof ArrayBuffer) {
         stats.outputBytes = data.output.byteLength;
-        const text = new TextDecoder().decode(data.output);
+        const compare = limits?.reuse !== undefined;
+        const text = new TextDecoder("utf-8", { fatal: compare, ignoreBOM: compare }).decode(data.output);
+        if (compare) stats.gcode = text;
         stats.layers = Number(/^; total layers count = (\d+)$/m.exec(text)?.[1]);
         stats.printEnd = /^PRINT_END\b/m.test(text);
       }

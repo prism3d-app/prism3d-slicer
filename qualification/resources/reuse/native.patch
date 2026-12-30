@@ -1,0 +1,9 @@
+--- a/engine/reference.cpp
++++ b/engine/reference.cpp
+@@ -103 +103 @@
+-    muon::write_binary_stl(input, box(name == "original" ? 0 : 30));
++    std::filesystem::copy_file("/fixtures/" + name + ".stl", input);
+@@ -120 +120,2 @@
+-    if (argc != 2 || (std::string(argv[1]) != "original" && std::string(argv[1]) != "moved"))
++    if (argc != 2 || (std::string(argv[1]) != "short" && std::string(argv[1]) != "taper" &&
++                      std::string(argv[1]) != "pair"))

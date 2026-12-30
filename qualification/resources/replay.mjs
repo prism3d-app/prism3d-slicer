@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium, firefox, webkit } from "./driver/index.mjs";
-import { fixtures, phaseFixtures, scaleFixtures } from "./fixtures.mjs";
+import { fixtures, phaseFixtures, reuseFixtures, scaleFixtures } from "./fixtures.mjs";
 import { trial } from "./trial.mjs";
 import { cancelAt, check, deadlineMs } from "./check.mjs";
 import { checkProbe, probeJobs } from "./probe/check.mjs";
 import { scaleJobs } from "./probe/scale.mjs";
 import { phaseJobs } from "./phases/check.mjs";
+import { digest, reuseJobs } from "./reuse/check.mjs";
 
 const [target, browserName, suite] = process.argv.slice(2);
-const timed = suite === "--phases";
+const reuse = suite === "--reuse";
+const timed = suite === "--phases" || reuse;
 const bounded = suite === "--scale" || timed;
-const makeFixtures = timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
-assert.ok(timed ? target === "timed" : ["browser", "browser-fine", "diagnostic"].includes(target));
+const makeFixtures = reuse ? reuseFixtures : timed ? phaseFixtures : bounded ? scaleFixtures : fixtures;
+if (timed) assert.equal(target, reuse ? "reuse" : "timed");
+else assert.ok(["browser", "browser-fine", "diagnostic"].includes(target));
 const fine = target === "browser-fine";
 const browserType = { chromium, firefox, webkit }[browserName];
 const identity = { target, browser: browserName, suite: suite || "frozen" };
@@ -84,6 +87,10 @@ async function replay(page, session, unexpected) {
       closed,
     ]);
     result.closedMs = closedMs;
+    if (reuse && result.outputBytes) {
+      result.digest = digest(result.gcode);
+      delete result.gcode;
+    }
     record(fixture, { ...result, expected, limits });
     assert.equal(page.workers().length, 0);
     assert.deepEqual(unexpected, []);
@@ -92,7 +99,16 @@ async function replay(page, session, unexpected) {
     return result;
   }
 
-  if (timed) {
+  await runJobs(job);
+  await session.evaluate(({ url }) => URL.revokeObjectURL(url));
+  await page.close();
+  record("closed");
+}
+
+async function runJobs(job) {
+  if (reuse) {
+    await reuseJobs(job);
+  } else if (timed) {
     await phaseJobs(job);
   } else if (bounded) {
     await scaleJobs(job);
@@ -105,9 +121,6 @@ async function replay(page, session, unexpected) {
     await job("box", "returned", fine ? 28 : 15);
     await job("short", "returned", fine ? 9 : 5);
   }
-  await session.evaluate(({ url }) => URL.revokeObjectURL(url));
-  await page.close();
-  record("closed");
 }
 
 let browser;
