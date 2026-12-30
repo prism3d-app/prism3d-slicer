@@ -4,6 +4,9 @@ import hashlib
 import json
 import re
 import sys
+from collections import Counter
+from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 
 
@@ -216,14 +219,53 @@ def model_moves(body, role):
             yield line
 
 
-def release_model(model, tool, z):
+NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+
+
+def source_seam(lines):
+    """Recover the fixed upper-right start, not the clipped last endpoint."""
+    points = []
+    for line in lines:
+        move = re.fullmatch(rf"G1 X({NUMBER}) Y({NUMBER}) E{NUMBER}", line)
+        if not move:
+            raise ValueError(f"expected rectangular wall extrusion: {line}")
+        points.append(move.groups())
+    (left, top), (x2, bottom), (right, y3), (x4, clipped) = points
+    if (x2, y3, x4) != (left, bottom, right) or not (
+        Decimal(left) < Decimal(right)
+        and Decimal(bottom) < Decimal(clipped) < Decimal(top)
+    ):
+        raise ValueError("expected counterclockwise rectangle with a clipped seam")
+    return f"X{right} Y{top}"
+
+
+def wall_arrival(before, kind):
+    """Travel precedes the destination TYPE. A slope may precede the final G1."""
+    moves = [line for line in outside_wipes(before) if xy_move(line)]
+    if kind == "wall":
+        # Four inner edges, then one short move. Do not lose a detour or
+        # accept an entry embedded in the middle of the preceding loop.
+        if len(moves) != 5 or any(" E" not in line for line in moves[:4]):
+            raise ValueError("expected one inner-to-outer travel after four edges")
+    if not moves:
+        raise ValueError(f"missing {kind} arrival")
+    travel = re.fullmatch(
+        rf"G1 (X{NUMBER} Y{NUMBER})(?: Z{NUMBER})?(?: F\d+)?", moves[-1]
+    )
+    if not travel:
+        raise ValueError(f"unexpected {kind} arrival: {moves[-1]}")
+    return kind, travel[1]
+
+
+def release_model(model, tool, z, entry, arrivals):
     """One uninterrupted model run. Wall completeness is also checked per tool."""
     if re.search(r"(?m)^T\d+$", model):
         raise ValueError("unexpected tool change outside tower")
     started = False
-    for section in model.split(";TYPE:")[1:]:
+    for before, section in pairwise(model.split(";TYPE:")):
         role, body = section.split("\n", 1)
         if role in ("Inner wall", "Outer wall"):
+            arrivals.append(wall_arrival(before, "wall" if started else entry))
             if not started:
                 yield f"{tool} Z{z}"
                 started = True
@@ -240,7 +282,7 @@ def release_model(model, tool, z):
         yield from model_moves(body, role)
 
 
-def release_paths(data):
+def release_paths(data, arrivals):
     _, rest = data.decode().split("; EXECUTABLE_BLOCK_START\n")
     body, _ = rest.split("; EXECUTABLE_BLOCK_END\n")
     start, *layers = body.split(";Z:")
@@ -248,26 +290,43 @@ def release_paths(data):
     for layer in layers:
         z, body = layer.split("\n", 1)
         model, *blocks = body.split("SET_CONDITION A=WIPE_TOWER\n")
-        yield from release_model(model, tool, z)
+        yield from release_model(model, tool, z, "layer", arrivals)
         for block in blocks:
             tower, model = block.split("SET_CONDITION_END A=WIPE_TOWER\n")
             trace = tower_trace(tower)
             yield from trace
             tool = next((line for line in trace if re.fullmatch(r"T\d+", line)), tool)
-            yield from release_model(model, tool, z)
+            yield from release_model(model, tool, z, "tower", arrivals)
+
+
+def compare_arrivals(paths, arrivals):
+    walls = [i for i, role in enumerate(paths) if role in ("Inner wall", "Outer wall")]
+    if not walls:
+        raise ValueError("missing scheduled walls")
+    counts = Counter()
+    for i, (kind, xy) in zip(walls, arrivals, strict=True):
+        seam = source_seam(paths[i + 1 : i + 5])
+        if xy != seam:
+            raise ValueError(f"{kind} arrival at {paths[i]}: expected {seam}, got {xy}")
+        counts[kind] += 1
+    return counts
 
 
 def compare_paths(target, bed, trace, data):
     actual = source_paths(trace)
-    expected = list(release_paths(data))
+    arrivals = []
+    expected = list(release_paths(data, arrivals))
     if not actual or actual != expected:
         raise ValueError(f"{target} {bed}: scheduled paths differ")
+    counts = compare_arrivals(actual, arrivals)
     digest = hashlib.sha256(("\n".join(actual) + "\n").encode()).hexdigest()
     print(
         f"{target} {bed} NO-GO: {sum(s.startswith('G1 ') for s in actual)} identical "
         f"scheduled G1 lines, {actual.count('Tower')} tower blocks, SHA-256 {digest}; "
         f"{actual.count('Internal solid infill')} interior and "
-        f"{actual.count('Gap infill')} gap runs; not full travel/export",
+        f"{actual.count('Gap infill')} gap runs; wall arrival XY: "
+        f"{counts['layer']} layer, {counts['tower']} tower, {counts['wall']} wall; "
+        "not full travel/export",
         file=sys.stderr,
     )
 
