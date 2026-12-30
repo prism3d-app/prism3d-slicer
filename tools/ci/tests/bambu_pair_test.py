@@ -9,6 +9,28 @@ from importlib import import_module
 from unittest.mock import Mock, patch
 
 evidence = import_module("engines.bambu-studio.evidence")
+transition = import_module("engines.bambu-studio.core.transition")
+
+
+class TowerControl(unittest.TestCase):
+    def test_one_off_bed_input_fits_both_rounded_entries(self):
+        crossings = [(222.910, 223.734), (236.110, 236.676)]
+        lo, hi, x = transition.shared_control(crossings)
+        self.assertAlmostEqual(lo, 1647.645841, places=6)
+        self.assertAlmostEqual(hi, 1648.878151, places=6)
+        self.assertEqual(x, 1648)
+        for y, printed in crossings:
+            hit = y + (42.020 - 9.939) * (265 - y) / (x - 9.939)
+            self.assertEqual(round(hit, 3), printed)
+
+    def test_no_shared_witness_for_box_centers_or_ambiguous_bins(self):
+        for crossings in (
+            [(222.910, 234.347), (236.110, 242.922)],
+            [(222.910, 223.734), (222.910, 223.734)],
+            [(222.910, 222.910)],
+        ):
+            with self.subTest(crossings=crossings), self.assertRaises(ValueError):
+                transition.shared_control(crossings)
 
 
 def trace(lines):
