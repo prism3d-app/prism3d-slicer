@@ -2,9 +2,24 @@
 # Run from the repository root. Reuse the pinned source stages and compatibility patches.
 set -eu
 [ "$#" -le 1 ] || exit 2
-case "$(docker info --format '{{.Architecture}}')" in
-    aarch64|arm64) ;;
-    *) echo 'Use native ARM64 Docker' >&2; exit 2 ;;
+platform=linux/arm64
+runner=ARM64
+if [ "${1-}" = --amd64 ]; then
+    platform=linux/amd64
+    runner=X64
+fi
+if [ "${GITHUB_ACTIONS-}" = true ] || [ -n "${RUNNER_ARCH+x}${RUNNER_OS+x}" ]; then
+    [ "${RUNNER_OS-}/${RUNNER_ARCH-}" = "Linux/$runner" ] || {
+        echo "Expected a native Linux/$runner runner" >&2
+        exit 2
+    }
+fi
+host=$(uname -sm)
+daemon=$(docker info --format '{{.OSType}}/{{.Architecture}}')
+case "$platform:$host:$daemon" in
+    "linux/amd64:Linux x86_64:linux/amd64"|"linux/amd64:Linux x86_64:linux/x86_64") ;;
+    "linux/arm64:Linux aarch64:linux/arm64"|"linux/arm64:Linux aarch64:linux/aarch64") ;;
+    *) echo "Expected native $platform, got $host and Docker $daemon" >&2; exit 2 ;;
 esac
 dir=engines/orca-adapter
 probe=tools/ci/compare_orca_u1_trace
@@ -13,11 +28,21 @@ hatch=tools/ci/compare_orca_u1_crosshatch
 cli=tools/ci/orca_cli
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cat engines/orca/Dockerfile "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
+if [ "$platform" = linux/amd64 ]; then
+    python3 -B -m engines.orca-adapter.amd64 > "$stage/Dockerfile"
+else
+    cp engines/orca/Dockerfile "$stage/Dockerfile"
+fi
+cat "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
     "$hatch/Dockerfile.append" "$cli/candidate/Dockerfile.append" "$cli/wipe/Dockerfile.append" \
-    "$cli/channel/Dockerfile.append" "$dir/Dockerfile.append" > "$stage/Dockerfile"
+    "$cli/channel/Dockerfile.append" "$dir/Dockerfile.append" >> "$stage/Dockerfile"
 case "${1-}" in
-    "") target=plate-artifacts; out=target/orca-adapter ;;
+    ""|--amd64)
+        target=plate-artifacts
+        out=target/orca-adapter
+        # The worker's pinned import path is shared across hosts. Never
+        # fill a partial export with another build's files.
+        rm -f "$out/catalog.json" "$out/plate.mjs" "$out/plate.wasm" "$out/test.worker.js" ;;
     --reference)
         target=plate-reference
         out=target/orca-adapter/reference
@@ -37,7 +62,7 @@ case "${1-}" in
         cat "$dir/compact.Dockerfile" "$dir/sections/Dockerfile" >> "$stage/Dockerfile" ;;
     *) exit 2 ;;
 esac
-docker buildx build --platform linux/arm64 --target "$target" \
+docker buildx build --platform "$platform" --target "$target" \
     --build-context probe="$probe" --build-context trial="$trial" --build-context hatch="$hatch" \
     --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" --build-context channel="$cli/channel" \
     --build-context family=families/slic3r --build-context scratch-guard=qualification/resources/probe \

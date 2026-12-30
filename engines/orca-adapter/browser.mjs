@@ -6,6 +6,9 @@ import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
 import { profile } from "./memory.mjs";
 
+const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
+assert.equal(platform, process.argv[3], "wrong Playwright platform");
+
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -259,7 +262,7 @@ try {
   assert.ok(peak > 0 && peak <= await memory("max"));
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
   const clientSha256 = hash(assets.get("/consumer.js"));
-  console.log(JSON.stringify({ pins, clientSha256, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
+  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();

@@ -195,6 +195,31 @@ class PlateProfiles(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_amd64_has_its_own_build_identity_not_its_own_artifact_lock(self):
+        pins = artifacts.reviewed("segmented")
+        platform = "linux/amd64"
+        capture = {"platform": platform, "large": None}
+        recipe = evidence.replay_inputs(capture, platform, "segmented", None, pins)
+        baseline = evidence.provenance.recipe()
+        self.assertEqual(recipe["upstream"]["arm64Baseline"], baseline)
+        self.assertEqual(recipe["upstream"]["platform"], platform)
+        self.assertIn(evidence.amd64.AMD64, recipe["upstream"]["emsdk"])
+        self.assertEqual(recipe["artifacts"], pins)
+        arm = evidence.replay_inputs(
+            {"platform": "linux/arm64"}, "linux/arm64", "segmented", None, pins
+        )
+        self.assertEqual(arm, evidence.build_inputs(baseline, "segmented", pins))
+        self.assertNotEqual(evidence.provenance.identity(recipe), evidence.provenance.identity(arm))
+        with self.assertRaisesRegex(ValueError, "wrong Playwright platform"):
+            evidence.replay_inputs(capture, "linux/arm64", "segmented", None, pins)
+        for variant, app, large in (
+            ("compact", None, None), ("segmented", "APP", None), ("segmented", None, {}),
+        ):
+            with self.subTest(variant=variant, app=app, large=large), self.assertRaisesRegex(
+                ValueError, "short SDK replay"
+            ):
+                evidence.replay_inputs({**capture, "large": large}, platform, variant, app, pins)
+
     def test_compact_requires_both_large_runs_inside_the_lower_ceiling(self):
         for variant in ("compact", "extent", "sections"):
             with self.assertRaisesRegex(ValueError, "native capacity"):

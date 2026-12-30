@@ -11,12 +11,97 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 ADAPTER = Path("engines/orca-adapter")
+amd64 = import_module("engines.orca-adapter.amd64")
 artifacts = import_module("engines.orca-adapter.artifacts")
 capacity = import_module("engines.orca-adapter.capacity")
 evidence = import_module("engines.orca-adapter.evidence")
 
 
-class SectionReuse(unittest.TestCase):
+class AdapterBuild(unittest.TestCase):
+    AMD64 = {"RUNNER_ARCH": "X64", "HOST_MACHINE": "Linux x86_64", "DAEMON": "linux/amd64"}
+
+    @staticmethod
+    def environment(root, **changes):
+        return {
+            **os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+            "GITHUB_ACTIONS": "true", "RUNNER_OS": "Linux", "RUNNER_ARCH": "ARM64",
+            "HOST_MACHINE": "Linux aarch64", "DAEMON": "linux/arm64", "CHANGE": "",
+            **changes,
+        }
+
+    def test_amd64_only_accepts_a_native_short_replay(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stage(root)
+        env = self.environment(root, **self.AMD64)
+        command = ["sh", ADAPTER / "verify.sh"]
+        for arg in ("--capacity", "APP", "--reference", "--compact", "--extent", "--sections", "--amd64"):
+            for args in (["--amd64", arg], [arg, "--amd64"]):
+                with self.subTest(args=args):
+                    run = subprocess.run([*command, *args], cwd=root, env=env, capture_output=True)
+                    self.assertEqual(run.returncode, 2, run.stderr)
+                    self.assertIn(b"Usage:", run.stderr)
+        for changed in (
+            {"RUNNER_ARCH": "ARM64"}, {"RUNNER_ARCH": ""}, {"RUNNER_OS": "Windows"},
+            {"HOST_MACHINE": "Linux aarch64"}, {"HOST_MACHINE": "Darwin x86_64"},
+            {"DAEMON": "linux/arm64"}, {"DAEMON": "windows/amd64"},
+        ):
+            with self.subTest(changed=changed):
+                run = subprocess.run(
+                    [*command, "--amd64"], cwd=root, env={**env, **changed}, capture_output=True
+                )
+                self.assertEqual(run.returncode, 2, run.stderr)
+        source = root / "engines/orca/Dockerfile"
+        source.write_text(source.read_text().replace(amd64.ARM64, "drift"))
+        run = subprocess.run([*command, "--amd64"], cwd=root, env=env, capture_output=True)
+        self.assertIn(b"Unexpected build input digest", run.stderr)
+        self.assertFalse((root / "built").exists())
+        self.assertFalse((root / "launched").exists())
+
+    def test_both_hosts_must_match_all_four_pins_before_launch(self):
+        for platform, args, changes in (
+            ("linux/amd64", ["--amd64"], self.AMD64),
+            ("linux/arm64", [], {}),
+        ):
+            with self.subTest(platform=platform):
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                self.stage(root)
+                env = self.environment(root, **changes)
+                command = ["sh", ADAPTER / "verify.sh", *args]
+                self.check_drift(root, env, command)
+                run = subprocess.run(command, cwd=root, env=env, capture_output=True)
+                self.assertEqual(run.returncode, 18, run.stderr)
+                self.assertEqual((root / "launched").read_text(), "packed-client")
+                self.assertIn(f"--platform {platform} --target plate-artifacts", (root / "built").read_text())
+                browser = (root / "browser").read_text()
+                self.assertIn(f"--platform {platform} --rm --pull never --network none", browser)
+                self.assertIn("--memory=4g --memory-swap=4g --cpus=2 --pids-limit=256", browser)
+                self.assertIn(f"timeout 240 node {ADAPTER}/browser.mjs  {platform}", browser)
+                self.check_staging(root, platform)
+
+    def check_drift(self, root, env, command):
+        lock = root / ADAPTER / "artifacts.sha256"
+        expected = lock.read_text()
+        for name in artifacts.FILES:
+            run = subprocess.run(command, cwd=root, env={**env, "CHANGE": name}, capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(f"{name}: FAILED".encode(), run.stderr)
+            for file in artifacts.FILES:
+                data = (root / "target/orca-adapter" / file).read_bytes()
+                self.assertIn(f"{hashlib.sha256(data).hexdigest()}  {file}".encode(), run.stderr)
+            self.assertEqual(lock.read_text(), expected)
+            self.assertFalse((root / "launched").exists())
+
+    def check_staging(self, root, platform):
+        frozen = (ROOT / "engines/orca/Dockerfile").read_text()
+        self.assertEqual((root / "engines/orca/Dockerfile").read_text(), frozen)
+        if platform == "linux/amd64":
+            frozen = frozen.replace(
+                f"{amd64.ARM64} AS deps\n",
+                f"{amd64.AMD64} AS deps\nARG BUILDPLATFORM\n"
+                'RUN --network=none test "$BUILDPLATFORM" = linux/amd64\n',
+            )
+        self.assertTrue((root / "staged").read_text().startswith(frozen))
+
     def test_exact_match_regeneration_eviction_and_unwind(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "sections"
@@ -33,7 +118,7 @@ class SectionReuse(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.stage(root)
-            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "CHANGE": ""}
+            env = self.environment(root)
             command = ["sh", ADAPTER / "build.sh", "--sections"]
             for change in ("bad-control", "same-wasm", "bad-catalog"):
                 result = subprocess.run(
@@ -52,7 +137,7 @@ class SectionReuse(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.stage(root)
-            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            env = self.environment(root)
             command = ["sh", ADAPTER / "verify.sh", "--sections", "--capacity", "APP"]
             missing = subprocess.run(command, cwd=root, env=env, capture_output=True)
             self.assertNotEqual(missing.returncode, 0)
@@ -96,6 +181,7 @@ class SectionReuse(unittest.TestCase):
         (root / "qualification").symlink_to(ROOT / "qualification")
         for fragment in (
             "engines/orca/Dockerfile",
+            "engines/orca/inputs.py",
             "tools/ci/*/Dockerfile.append",
             "tools/ci/orca_cli/*/Dockerfile.append",
         ):
@@ -112,6 +198,7 @@ class SectionReuse(unittest.TestCase):
             tool.write_text("#!/bin/sh\nset -eu\n" + code)
             tool.chmod(0o755)
 
+        stub("uname", 'test "$1" = -sm\necho "$HOST_MACHINE"\n')
         stub("bunx", 'test "$1" = tsc\n')
         (root / "tools/ci/build-sdk-consumer.sh").write_text(
             "set -eu\nmkdir -p target/sdk-browser/orca\n"
@@ -120,8 +207,12 @@ class SectionReuse(unittest.TestCase):
         stub("node", 'test "$1" = qualification/resources/reuse/fixtures.mjs\n')
         stub("bun", """
 test "$1" = build
-out=${3%/*}
+out=$7
 name=${out#target/orca-}
+if [ "$name" = adapter ]; then
+    name=artifacts
+    if [ "$CHANGE" = test.worker.js ]; then name=other; fi
+fi
 if [ "$name" = extent ] && [ "${CHANGE-}" = bad-control ]; then name=other; fi
 if [ "$name" = sections ]; then grep -Fq 'from "./sections";' "$3"; fi
 if [ "$name" = sections ] && [ "${CHANGE-}" = worker ]; then name=other; fi
@@ -130,9 +221,10 @@ printf '%s' "$name" > "$out/test.worker.js"
 """)
         stub("docker", """
 case "$1" in
-    info) echo arm64; exit ;;
-    buildx) test "$2" = build ;;
+    info) echo "$DAEMON"; exit ;;
+    buildx) test "$2" = build; echo "$*" > built ;;
     run)
+        echo "$*" > browser
         for arg in "$@"; do
             case "$arg" in
                 */web:/project/target/orca-adapter:ro)
@@ -153,6 +245,14 @@ mkdir -p "$out"
 name=${out#target/orca-}
 printf catalog > "$out/catalog.json"
 printf glue > "$out/plate.mjs"
+if [ "$name" = adapter ]; then
+    cp "$recipe" staged
+    name=old
+    case "$CHANGE" in
+        catalog.json|plate.mjs) printf drift > "$out/$CHANGE" ;;
+        plate.wasm) name=other ;;
+    esac
+fi
 if [ "$name" = sections ]; then
     grep -Fq 'FROM compact-plate AS sections-plate' "$recipe"
     printf loader > "$out/plate.mjs"
@@ -209,7 +309,7 @@ class SectionEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             capacity.read_section_counts({})
         with self.assertRaisesRegex(ValueError, "release comparison"):
-            evidence.main("sections", "missing.json")
+            evidence.main("sections", "missing.json", "linux/arm64")
 
     def test_matching_but_impossible_section_work(self):
         for calls, checks, hits in (

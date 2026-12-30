@@ -11,16 +11,42 @@ Snapmaker Orca distribution.
 
 ## Reproduce
 
-From the root with Bun 1.4.4, Python 3.11+, native Linux ARM64 Docker
-with BuildKit, cgroup v2 and `shasum`:
+From the root with Bun 1.4.4, Python 3.11+, native Linux ARM64 or AMD64,
+matching Docker with BuildKit, cgroup v2 and `shasum`:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun test engines/orca-adapter
-python3 -B -m unittest tools.ci.tests.orca_plate_test
+python3 -B -m unittest tools.ci.tests.orca_plate_test tools.ci.tests.orca_sections_test
 docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-sh engines/orca-adapter/verify.sh
 ```
+
+Choose **one** short replay for the native host:
+
+```sh
+sh engines/orca-adapter/verify.sh          # Linux ARM64
+sh engines/orca-adapter/verify.sh --amd64  # Linux AMD64, no other arguments
+```
+
+For [#176](https://github.com/prism3d-app/prism3d-slicer/issues/176),
+use fresh runners at the same revision, twice per architecture. Do not
+share a checkout or build cache between runs. The runner, kernel, Docker
+daemon and Playwright process must agree on `platform`. Do not use QEMU.
+On AMD64 the [staging step](amd64.py) verifies the frozen Dockerfile and
+changes only its `deps` stage in a temporary copy. It checks BuildKit's
+own platform and uses the AMD64 leaf of `emscripten/emsdk:6.0.10` (index
+`sha256:e077d54e2b8970575ebc4f185ac1de0b95c05f2b266134d4ba27449af7aebf65`).
+The [ARM64 proof](../../docs/orca-wasm-smoke.md) and native references
+remain ARM64 evidence. The AMD64 `buildSha256` binds that baseline and
+the separate compiler and staging inputs; compare the four **artifact**
+hashes across hosts, not the recipe hashes.
+
+Both runs require the same [segmented lock](artifacts.sha256). Inspect
+stderr for the observed hashes even if verification fails. Missing or
+different bytes stop the run before Chromium; investigate the first
+divergence, never repin from the logs or substitute a previous build.
+`--amd64` cannot request a variant, `--capacity` or an APP comparison.
+Those need separate native references before they can run on AMD64.
 
 This is the headless **API** replay (`orca-sdk` in Engine replay). No
 Prism3D checkout, editor, HTTP service or printer is needed. The
@@ -38,8 +64,8 @@ normalized command digest, estimates and warning codes. Raw G-code and
 full receipts stay on the runner. The short replay verifies checked
 downloads and regression fixtures, **not** independent release parity.
 
-For the independent comparison, run the following **instead of** the last
-line. It also needs the [existing ARM64 CLI launcher prerequisites](../../tools/ci/orca_cli/README.md#reproduce-locally),
+For the independent comparison on **ARM64 only**, run the following
+instead of the short replay. It also needs the [existing ARM64 CLI launcher prerequisites](../../tools/ci/orca_cli/README.md#reproduce-locally),
 including a local Prism3D Git checkout containing `e3ac339c`. This checks
 both references via the [#7 gate](../../qualification/comparisons/README.md),
 not a second invocation of the SDK as the native oracle.

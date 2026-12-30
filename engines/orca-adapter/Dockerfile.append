@@ -31,6 +31,7 @@ RUN --network=none echo '62d082e678568b8292a891fd641782f9c81d8219675785025d4f826
     python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), Path("session.patch").read_bytes())' && \
     cp engine/bridge/slice_job.cpp engine/bridge/session.hpp && \
     python3 -B catalog.py orca/resources/profiles plate-data && \
+    sha256sum plate-data/catalog.json && \
     echo 'd04138d38e554d050c06930bb4b000fb68e9c0d7565fc11d7a1426b6eb3e2e9c  plate-data/catalog.json' | sha256sum -c -
 COPY --from=family adapter.hpp bounded_output.hpp conformance.hpp engine/
 COPY --from=adapter reserve.patch ./

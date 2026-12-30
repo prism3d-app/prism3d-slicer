@@ -8,7 +8,7 @@ from pathlib import Path
 from qualification.comparisons import gate, provenance, u1
 from tools.ci.orca_cli.candidate import report
 
-from . import artifacts, capacity, diagnostics
+from . import amd64, artifacts, capacity, diagnostics
 
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
@@ -276,14 +276,35 @@ def acquire(app):
     return root
 
 
-def main(variant, path, app=None):
+def replay_inputs(capture, platform, variant, app, pins):
+    require(capture["platform"] == platform, "wrong Playwright platform")
+    manifest = provenance.recipe()
+    if platform == "linux/amd64":
+        require(
+            variant == "segmented" and app is None and capture["large"] is None,
+            "AMD64 supports only the short SDK replay",
+        )
+        # The frozen recipe describes the ARM64 controls, not this toolchain
+        # or a native AMD64 reference. Bind the actual compiler separately.
+        manifest = {
+            "arm64Baseline": manifest,
+            "platform": platform,
+            "emsdk": "emscripten/emsdk@sha256:" + amd64.AMD64,
+            "staging": provenance.files(HERE / "amd64.py"),
+        }
+    else:
+        require(platform == "linux/arm64", "unknown plate platform")
+    return build_inputs(manifest, variant, pins)
+
+
+def main(variant, path, platform, app=None):
     if variant == "sections":
         require(app, "sections requires the release comparison")
     capture = json.loads(Path(path).read_bytes())
     pins = artifacts.reviewed(variant)
+    recipe = replay_inputs(capture, platform, variant, app, pins)
     out = OUT if variant == "segmented" else Path(f"target/orca-{variant}")
     catalog = verify_build(capture, pins, out)
-    recipe = build_inputs(provenance.recipe(), variant, pins)
     jobs = summarize(capture, catalog)
     for group in (capture["expanded"], capture["large"]):
         if group is not None:
@@ -292,6 +313,7 @@ def main(variant, path, app=None):
     resources = capacity.evaluate(capture, jobs, OUT / "reference", variant)
     result = {
         "status": "blocked",
+        "platform": platform,
         "variant": variant,
         "artifacts": pins,
         "clientSha256": capture["clientSha256"],
