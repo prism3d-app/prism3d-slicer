@@ -10,6 +10,16 @@ from pathlib import Path
 COMMIT = "9d6d12461f0ac466fa3f923a266a6ba818ef464a"
 CATALOG = "a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839"
 
+# Independent expectations for both the source audit and the native trace.
+STOCK = (
+    ("COREONEL", "Prusa CORE One L HF0.4 nozzle",
+     "0.20mm SPEED @COREONEL HF0.4", "Prusament PLA @COREONE HF0.4"),
+    ("MK4S", "Original Prusa MK4S HF0.4 nozzle",
+     "0.20mm SPEED @MK4S HF0.4", "Prusament PLA @MK4S HF0.4"),
+    ("MINIIS", "Original Prusa MINI & MINI+ Input Shaper",
+     "0.20mm SPEED @MINIIS 0.4", "Prusament PLA @MINIIS"),
+)
+
 
 def catalog(archive: Path) -> configparser.ConfigParser:
     source_pin = Path(__file__).with_name("inputs.sha256").read_text().split()[0]
@@ -48,24 +58,28 @@ def resolve(config, name, ancestors=()):
     return ordered, values
 
 
-def audit(config, printer, model, temperature):
+def audit(config, row):
+    model, printer, process_id, filament_id = row
     machine, settings = resolve(config, "printer:" + printer)
-    process, printing = resolve(config, "print:" + settings["default_print_profile"])
+    process, printing = resolve(config, "print:" + process_id)
     pla = settings["default_filament_profile"].strip('"')
     if model == "MK4S":
         # The named default is a parent whose condition excludes MK4S.
         if pla != "Prusament PLA @HF0.4":
             raise ValueError("review changed MK4S default")
-        pla = "Prusament PLA @MK4S HF0.4"
-    filament, material = resolve(config, "filament:" + pla)
+    elif pla != filament_id:
+        raise ValueError("review changed filament default")
+    filament, material = resolve(config, "filament:" + filament_id)
+    temperature = "220" if model == "MINIIS" else "230"
     if (
+        settings["default_print_profile"],
         settings["printer_model"],
         settings["nozzle_diameter"],
         settings["binary_gcode"],
         printing["layer_height"],
         material["temperature"],
         material["bed_temperature"],
-    ) != (model, "0.4", "1", "0.2", temperature, "60"):
+    ) != (process_id, model, "0.4", "1", "0.2", temperature, "60"):
         raise ValueError(f"unexpected stock configuration for {model}")
     for chain in (machine, process, filament):
         encoded = json.dumps(chain, sort_keys=True, separators=(",", ":")).encode()
@@ -74,6 +88,5 @@ def audit(config, printer, model, temperature):
 
 if __name__ == "__main__":
     bundle = catalog(Path(sys.argv[1]))
-    audit(bundle, "Prusa CORE One L HF0.4 nozzle", "COREONEL", "230")
-    audit(bundle, "Original Prusa MK4S HF0.4 nozzle", "MK4S", "230")
-    audit(bundle, "Original Prusa MINI & MINI+ Input Shaper", "MINIIS", "220")
+    for row in STOCK:
+        audit(bundle, row)

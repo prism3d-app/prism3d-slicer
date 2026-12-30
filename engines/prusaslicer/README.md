@@ -69,7 +69,7 @@ validation. Check the resolved `binary_gcode` flag against each request.
 Stock template strings are data only: no slicing, template expansion,
 external scripts or export.
 
-For a future locked replay, the private [record](config/record.hpp)
+For the locked replay, the private [record](config/record.hpp)
 is bounded to 1 MiB **total** before writing `/tmp/stock.configs`. It
 starts with the string `prusa-config-v1` and row count. Each row records
 the model, printer, print and filament strings, binary flag and key count.
@@ -82,6 +82,38 @@ binary64; float-or-percent values append their percentage flag. Empty
 vectors, empty strings, nil and zero remain distinct. This is a comparison
 format, not a browser input.
 
+## Native configuration replay
+
+```sh
+sh engines/prusaslicer/verify.sh --config
+```
+
+The [observer lock](config/config-reference.sha256) matches both ARM64 builds
+at `9904e50280400508eeaf2497d04c67e6e574738a`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52825064231/job/163520233418),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52825084516/job/163520298951)):
+20,232,336 bytes each. `prusa-config` rebuilds the same observer but never
+trusts the generated proposal. Each of two fresh offline native containers
+[checks](config/run.sh) the pinned control, toolchain, runtime manifest,
+libraries, catalog and observer **before** running it. Use the native limits
+above, a separate 60 s observer timeout per run and a fresh tmpfs. Both
+processes must pass the MK4S refusal. Neither runs `prusa-check` or exports
+printer instructions.
+
+The [comparison](config/replay.py) requires byte equality of both entire
+streams, then checks all six typed records in order, including embedded
+preset IDs, single 0.4 mm nozzle, empty postprocessors and requested format.
+`bytes` and `settingsSha256` cover one row from its key count through its
+last value, excluding the request header. These are diagnostic identities,
+not approved recipe pins. Compare every option's original encoded bytes
+between formats; report the count and first 16 changed key names per model.
+Any change beyond `binary_gcode`, including added or missing keys, fails.
+
+The launcher disables Docker logging for these containers and redirects
+the binary streams to a private temporary directory removed on exit.
+Observer diagnostics are suppressed because they can contain preset data.
+Do not publish the records, print template contents or infer export parity.
+
 ### Subsequent browser comparison
 
 The [#24 decision](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8232332364)
@@ -89,7 +121,7 @@ is to resolve and validate these three stock selections with pinned native
 PrusaSlicer at build time. The browser will select, verify and apply
 immutable typed settings, not parse the INI or resolve inheritance. Compare
 the complete applied configuration to the native observer in both output
-modes. No snapshots are produced or trusted by this build proposal.
+modes. The native replay does not create or approve browser snapshots.
 
 Follow [recipe identity](../../docs/recipe-identity.md): bind each snapshot
 to the distribution and upstream revision, the verified build and source
