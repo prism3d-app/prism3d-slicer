@@ -46,8 +46,8 @@ RUN --network=none printf '%s\n' \
 
 FROM native AS fixtures
 COPY --from=comparator /build/reference /reference
-COPY wasm/reference.sha256 /
-CMD ["sh", "-ec", "sha256sum -c candidate.sha256 reference.sha256 >&2; sha256sum --quiet -c build.sha256 >&2; timeout 360 /prusa-check >&2; cd /tmp; timeout 20 /reference >&2; sha256sum * >&2; tar cf - *"]
+COPY wasm/reference.sha256 wasm/fixtures.sh /
+CMD ["sh", "/fixtures.sh"]
 
 FROM cross AS schedule
 COPY --from=configured /usr/local/include/nanosvg include/nanosvg/
@@ -192,6 +192,12 @@ RUN --network=none rm /build/src/libslic3r/CMakeFiles/libslic3r.dir/Fill/Fill.cp
 FROM scratch AS surface-native-digest
 COPY --from=surface-native /build/proposed.sha256 /
 
+FROM fixtures AS surface-fixtures
+COPY --from=surface-native /build/surface-reference /
+COPY wasm/surface.sha256 /
+RUN --network=none grep -Ex '[0-9a-f]{64}  surface-reference' surface.sha256 | sha256sum -c -
+CMD ["sh", "/fixtures.sh", "--surface"]
+
 FROM compiler AS surface-wasm
 COPY wasm/plan-compiler.sha256 .
 RUN --network=none sha256sum -c plan-compiler.sha256
@@ -269,14 +275,20 @@ COPY wasm/browser.mjs wasm/worker.mjs wasm/run-worker.mjs wasm/plan-trace.mjs ./
 ENV HOME=/tmp
 CMD ["sh", "-ec", "mkdir /tmp/data; tar xf - --no-same-owner -C /tmp/data; timeout 120 node browser.mjs"]
 
-# Each final image contains exactly one planner. Bind the same offline
-# route and worker digest check to the reviewed pair, never the proposal.
+# Bind the same offline route and worker digest check to the reviewed
+# planner, never the proposal. The observer runs only after its control.
 FROM browser-base AS browser-compiler
 COPY --from=compiler /cross/plan-compiler.wasm .
 COPY wasm/plan-compiler.sha256 .
 RUN --network=none sha256sum -c plan-compiler.sha256 && \
     ln -s plan-compiler.wasm plan.wasm && ln -s plan-compiler.sha256 plan.sha256
 USER pwuser
+
+FROM browser-compiler AS browser-surface
+COPY --from=surface-wasm /cross/plan-surface.wasm .
+COPY wasm/surface.sha256 wasm/surface-trace.mjs ./
+RUN --network=none grep -Ex '[0-9a-f]{64}  plan-surface\.wasm' surface.sha256 | sha256sum -c -
+ENV PRUSA_SURFACE=1
 
 FROM browser-base AS browser-optimized
 COPY --from=optimized /cross/plan-optimized.wasm .
