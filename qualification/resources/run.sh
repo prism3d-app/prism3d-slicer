@@ -70,8 +70,18 @@ build_probe() {
 }
 
 if [ -n "$pins" ]; then
-    cat engines/orca/Dockerfile qualification/resources/probe/Dockerfile \
-        qualification/resources/phases/Dockerfile > "$temp/Dockerfile"
+    # The core inherits -j8 from the frozen recipe, but all appended
+    # diagnostics have a two-CPU, 4 GiB builder step. Keep the stock lock.
+    awk '
+        $0 == "RUN --network=none cmake --build build --target libslic3r -j8" {
+            sub(/-j8$/, "-j2")
+            changed++
+        }
+        { print }
+        END { if (changed != 1) exit 1 }
+    ' engines/orca/Dockerfile > "$temp/Dockerfile"
+    cat qualification/resources/probe/Dockerfile \
+        qualification/resources/phases/Dockerfile >> "$temp/Dockerfile"
 fi
 oracle=
 case "$pins" in
