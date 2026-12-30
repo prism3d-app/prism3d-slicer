@@ -16,6 +16,13 @@ struct Line {
     std::size_t size() const { return junctions.size(); }
 };
 using VariableWidthLines = std::vector<Line>;
+struct WallToolPathsParams {
+    float min_bead_width, min_feature_size, min_length_factor;
+    float wall_transition_length, wall_transition_angle, wall_transition_filter_deviation;
+    int wall_distribution_count;
+    bool is_top_or_bottom_layer;
+    coord_t wall_maximum_resolution, wall_maximum_deviation;
+};
 }
 #include "cache.hpp"
 
@@ -23,7 +30,8 @@ using namespace Slic3r::Arachne;
 using namespace Slic3r::Arachne::sections;
 const Polygons ring{{10, 20, 30}};
 const Paths raw{{{0, true, false, {7, 8, 9}}}};
-const Key params{1, 2, 3, 0.0, true, 4, 5, 0.4, 0.6, 2, 6, 7, 0.1, 8, 9, 10, 1e-6};
+const Key params{1, 2, 3, 0.0, true, 4, 5, 0.4, 0.6, 2, 6, 7, 0.1, 8, 9, 10, 1e-6,
+                 1, 0.2, {0.34f, 0.1f, 0.5f, 0.4f, 10.f, 0.2f, 1, false, 11, 12}};
 
 static void exercise(const Key &key, const Polygons &outline, bool hit)
 {
@@ -49,19 +57,52 @@ static void different_inputs()
     exercise(params, {{20, 30, 10}}, false);
     exercise(params, {{30, 20, 10}}, false);
     exercise(params, {{10, 20, 31}}, false);
-    auto changed = params;
-    changed.max_beads = 4;
-    exercise(changed, ring, false);
-    changed = params;
-    changed.angle = -0.0;
-    exercise(changed, ring, false);
-    changed = params;
-    changed.split = std::nextafter(params.split, 1.0);
-    exercise(changed, ring, false);
-    changed = params;
-    changed.scale *= 10;
-    exercise(changed, ring, false);
     exercise(params, ring, true);
+}
+
+template<class Member>
+static void must_miss(Member change)
+{
+    Cache scope;
+    exercise(params, ring, false);
+    exercise(params, ring, false);
+    Key other = params;
+    change(other);
+    exercise(other, ring, false);
+    exercise(other, ring, false);
+    exercise(other, ring, true);
+    exercise(params, ring, true);
+}
+
+static void different_passes()
+{
+    // Hold the entire outline fixed. Change one factory or skeleton input.
+    for (auto field : {&Key::outer, &Key::inner, &Key::transition, &Key::minimum_width,
+                       &Key::minimum_feature, &Key::inset, &Key::step, &Key::filter_distance,
+                       &Key::deviation})
+        must_miss([field](Key &key) { ++(key.*field); });
+    for (auto field : {&Key::angle, &Key::split, &Key::add, &Key::strategy_angle, &Key::scale,
+                       &Key::layer_height})
+        must_miss([field](Key &key) { key.*field = std::nextafter(key.*field, 1.0); });
+    must_miss([](Key &key) { key.angle = -0.0; });
+    must_miss([](Key &key) { key.thin = false; });
+    must_miss([](Key &key) { key.max_beads = 4; });
+    must_miss([](Key &key) { ++key.inset_count; });
+    must_miss([](Key &key) { ++key.distribution; });
+}
+
+static void different_policy()
+{
+    // Hold even the scaled and clamped inputs fixed.
+    using Policy = WallToolPathsParams;
+    for (auto field : {&Policy::min_bead_width, &Policy::min_feature_size, &Policy::min_length_factor,
+                       &Policy::wall_transition_length, &Policy::wall_transition_angle,
+                       &Policy::wall_transition_filter_deviation})
+        must_miss([field](Key &key) { key.source.*field = std::nextafter(key.source.*field, 100.f); });
+    must_miss([](Key &key) { key.source.is_top_or_bottom_layer = true; });
+    must_miss([](Key &key) { ++key.source.wall_distribution_count; });
+    must_miss([](Key &key) { ++key.source.wall_maximum_resolution; });
+    must_miss([](Key &key) { ++key.source.wall_maximum_deviation; });
 }
 
 static void different_outputs()
@@ -116,22 +157,28 @@ static void repeating_sections()
     for (int layer = 0; layer < 700; ++layer) {
         for (int island = 0; island < 9; ++island) {
             const Polygons outline{{1, 2, island + 3}};
-            exercise(params, outline, layer >= 2);
+            auto single = params;
+            single.source.is_top_or_bottom_layer = layer == 0 || layer == 699;
+            const bool hit = layer >= 3 && layer < 699;
+            exercise(single, outline, hit);
             if (layer == 699) continue;
-            auto full = params;
+            auto full = single;
+            full.inset_count = 2;
             full.max_beads = 4;
-            exercise(full, outline, layer >= 2);
+            exercise(full, outline, hit);
         }
     }
     assert(calls - start_calls == 12591);
     assert(checks - start_checks == 18);
-    assert(hits - start_hits == 12555);
+    assert(hits - start_hits == 12528);
 }
 
 int main()
 {
     exercise(params, ring, false); // outside the perimeter loop
     different_inputs();
+    different_passes();
+    different_policy();
     different_outputs();
     bounds();
     repeating_sections();

@@ -37,11 +37,27 @@ internal Boost warning/error logs are below the SDK's existing fatal-only
 log level. It must not be used for a build that surfaces those messages.
 No validation, print-status or processor warning path is modified.
 
+The [#131 warning against cross-pass reuse](../../../qualification/resources/paths/README.md#change)
+still applies. **The same geometry is not enough.** A single inset can
+widen a bead where the full pass adds one. The two passes have their own
+entries even if their outlines and first few output points coincide.
+Do not key by layer number: the [effective parameters](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Arachne/WallToolPaths.cpp#L47-L104)
+already reflect first-layer minimum width, and [the caller](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PerimeterGenerator.cpp#L2690-L2802)
+sets the top/bottom flag and selects each inset count. A hit returns
+from `Cache::generate`, not `WallToolPaths::generate`. The build checks
+that every byte following the original raw generation call, beginning
+with stitching, still immediately follows the cache call. In particular
+the caller still tests the top zone against the actual neighboring slices.
+
 - The [key](cache.hpp) includes the ordered prepared integer polygon
   (including its starting point), **all** explicit beading inputs,
   including the pass's maximum bead count, the skeleton parameters
-  and coordinate scale. Compare floating inputs by representation. No
-  hash-only lookup, translation, rotation, rounding or layer prediction.
+  and coordinate scale. It also compares the original inset count, layer
+  height and every `WallToolPathsParams` field, including top/bottom
+  policy and unscaled transition settings. Two policy values that round
+  to the same scaled distance still miss. Compare floating inputs by
+  representation. No hash-only lookup, translation, rotation, rounding
+  or layer prediction.
 - The first encounter stores a deep copy. The second **regenerates**
   the whole section and compares every ordered inset, line, odd/closed
   flag and junction (point, width and perimeter index). Disagreement
@@ -87,9 +103,11 @@ Require the same catalog as extent and different Wasm and worker.
 No lock is written, and there is no execution selector in this change.
 
 The synthetic [cache test](cache_test.cpp) with nine repeating inputs,
-two independent passes and a single-pass last layer exercises 12,591
-calls, 18 checks and 12,555 hits. It deliberately fixes all other
-parameters. Real prepared polygons, first-layer settings and capacities
+two independent passes, distinct top/bottom policy and a single-pass
+last layer exercises 12,591 calls, 18 checks and 12,528 hits. Negative
+controls vary one key field at a time (one representable step for
+floating inputs), shift and reverse point order, and change one coordinate.
+Real prepared polygons, first-layer settings and capacities
 may differ. This is a work-count control, not browser evidence.
 
 After separate review and pinning, compare against a fresh

@@ -37,13 +37,28 @@ struct Key {
     double strategy_angle;
     coord_t step, filter_distance, deviation;
     double scale;
+    std::size_t inset_count;
+    double layer_height;
+    WallToolPathsParams source;
+
+    // Keep the original policy separate even when scaling or clamping
+    // happens to yield identical factory inputs on two wall passes.
+    auto policy() const
+    {
+        return std::make_tuple(inset_count, bits(layer_height), bits(source.min_bead_width),
+                               bits(source.min_feature_size), bits(source.min_length_factor),
+                               bits(source.wall_transition_length), bits(source.wall_transition_angle),
+                               bits(source.wall_transition_filter_deviation), source.wall_distribution_count,
+                               source.is_top_or_bottom_layer, source.wall_maximum_resolution,
+                               source.wall_maximum_deviation);
+    }
 
     auto values() const
     {
         return std::make_tuple(outer, inner, transition, bits(angle), thin, minimum_width,
                                minimum_feature, bits(split), bits(add), max_beads, inset,
                                distribution, bits(strategy_angle), step, filter_distance,
-                               deviation, bits(scale));
+                               deviation, bits(scale), policy());
     }
 };
 
