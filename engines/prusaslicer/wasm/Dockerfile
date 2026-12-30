@@ -70,7 +70,8 @@ RUN --network=none case "$PLANNER_CXX_OPT" in -O0|-O2) ;; *) exit 2 ;; esac && \
         em++ @flags "$PLANNER_CXX_OPT" -c "src/libslic3r/$unit.cpp" -o "print/${unit##*/}.o" || exit 1; done
 
 FROM schedule AS planner
-RUN --network=none echo "$PLANNER_CXX_OPT -Ideps/prusa_fdm_mixer" >> flags && \
+RUN --network=none cp flags schedule-flags && \
+    echo "$PLANNER_CXX_OPT -Ideps/prusa_fdm_mixer" >> flags && \
     printf '%s\n' '#include <libslic3r/PrintConfig.hpp>' '#include <libslic3r/ExPolygon.hpp>' > common.hpp && \
     em++ @flags -x c++-header common.hpp -o common.pch && \
     echo '-include-pch common.pch' >> flags
@@ -143,17 +144,9 @@ RUN --network=none cd src/libslic3r && \
 RUN --network=none em++ @flags -c src/libslic3r/GCode/GCodeProcessor.cpp
 COPY families/slic3r/*.hpp families/slic3r/
 COPY wasm/layers.hpp wasm/mesh.hpp wasm/plan.hpp wasm/module.cpp wasm/deny.cpp wasm/offline.cpp ./
-# Keep the link at -O0 even in the compiler experiment: no additional
-# Emscripten optimization passes or changes to the runtime settings.
+COPY wasm/link-plan.sh .
 RUN --network=none em++ @flags -DPRUSA_PLANNER -c module.cpp deny.cpp offline.cpp && \
-    em++ @flags -O0 -sASSERTIONS=0 print/*.o *.o qhull-8.0.2/build/libqhullcpp.a qhull-8.0.2/build/libqhullstatic_r.a \
-    --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 \
-    -Wl,--wrap=clock,--wrap=time,--wrap=__wasi_proc_exit,--wrap=__wasi_clock_time_get,--wrap=__wasi_fd_read,--wrap=__syscall_dup3 \
-    -Wl,--error-limit=0,--wrap=getenv,--wrap=__wasi_fd_write,--wrap=__wasi_fd_seek,--wrap=__wasi_fd_close \
-    -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=16777216 -sSTACK_SIZE=1048576 \
-    -sABORTING_MALLOC=0 -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS=_input,_output,_exercise \
-    -o plan.wasm && sha256sum plan.wasm && wc -c plan.wasm && \
-    node -e 'require("assert").deepStrictEqual(WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync("plan.wasm"))), [])'
+    sh link-plan.sh plan.wasm && sha256sum plan.wasm && wc -c plan.wasm
 
 # Separate from the post-link experiment. Only inspect module metadata;
 # do not instantiate an unreviewed build or serve it to the browser.
@@ -175,6 +168,43 @@ RUN --network=none test "$PLANNER_CXX_OPT" = -O2 && \
 
 FROM scratch AS compiler-digest
 COPY --from=compiler /cross/proposed.sha256 /
+
+# Use the same two observation points in both builds. The source hash
+# guards the line numbers: before group_fills and before either fill call.
+FROM configured AS surface-source
+WORKDIR /src/src/libslic3r/Fill
+RUN --network=none echo '6b10441f06f16c94dfe573fab6843fe7060a1876ca76f8454ae689e3f936fde7  Fill.cpp' | sha256sum -c - && \
+    sed -i -e '1i#include "/port/surface-trace.hpp"' \
+        -e '484i\    auto *trace = prism3d::prusa::surface_trace::begin_layer(*this);' \
+        -e '555i\            if (trace) trace->pattern(\&surface_fill - surface_fills.data(), surface_fill, *f, params);' Fill.cpp
+
+FROM comparator AS surface-native
+COPY wasm/reference.sha256 /
+RUN --network=none cp /build/reference /reference && sha256sum -c /reference.sha256
+COPY wasm/surface-trace.hpp /port/
+COPY --from=surface-source /src/src/libslic3r/Fill/Fill.cpp src/libslic3r/Fill/
+RUN --network=none rm /build/src/libslic3r/CMakeFiles/libslic3r.dir/Fill/Fill.cpp.o && \
+    echo 'target_compile_definitions(reference PRIVATE PRUSA_SURFACE_TRACE)' >> CMakeLists.txt && \
+    cmake --build /build -j1 --target reference && \
+    cd /build && mv reference surface-reference && ! cmp -s /reference surface-reference && \
+    wc -c surface-reference && sha256sum surface-reference > proposed.sha256
+
+FROM scratch AS surface-native-digest
+COPY --from=surface-native /build/proposed.sha256 /
+
+FROM compiler AS surface-wasm
+COPY wasm/plan-compiler.sha256 .
+RUN --network=none sha256sum -c plan-compiler.sha256
+COPY wasm/surface-trace.hpp /port/
+COPY --from=surface-source /src/src/libslic3r/Fill/Fill.cpp src/libslic3r/Fill/
+# Fill.cpp was built in schedule, before the planner precompiled header.
+RUN --network=none em++ @schedule-flags "$PLANNER_CXX_OPT" -c src/libslic3r/Fill/Fill.cpp -o print/Fill.o && \
+    em++ @flags -I/port -DPRUSA_PLANNER -DPRUSA_SURFACE_TRACE -c module.cpp && \
+    sh link-plan.sh plan-surface.wasm && ! cmp -s plan-compiler.wasm plan-surface.wasm && \
+    wc -c plan-surface.wasm && sha256sum plan-surface.wasm > proposed.sha256
+
+FROM scratch AS surface-wasm-digest
+COPY --from=surface-wasm /cross/proposed.sha256 /
 
 # Opt-in post-link experiment. Use the pinned SDK's Binaryen on the
 # verified planner, without fast math or assumptions about trapping.

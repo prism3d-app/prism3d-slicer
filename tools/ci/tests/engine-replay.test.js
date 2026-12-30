@@ -22,6 +22,7 @@ const commands = {
   "prusa-optimized": "engines/prusaslicer/verify.sh --optimized",
   "prusa-compiler-build": "engines/prusaslicer/verify.sh --compiler-build",
   "prusa-compiler": "engines/prusaslicer/verify.sh --compiler",
+  "prusa-surface-build": "engines/prusaslicer/verify.sh --surface-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -148,7 +149,40 @@ function prusaLauncher(docker, check) {
   }
 }
 
-test("only the compiler proposal changes C++ optimization; neither digest build runs a container", () => {
+test("Prusa surface observation proposes both digests without executing or accepting a partial build", () => {
+  expect(replay(["prusa-surface-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-surface"], full).exitCode).toBe(2);
+  const build = `
+test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"
+case "$5" in
+    surface-native-digest) path=native ;;
+    surface-wasm-digest)
+        test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
+        shift 2
+        path=wasm-proposal
+        test -s "$8/native/proposed.sha256"
+        ;;
+    *) exit 2 ;;
+esac
+test "$6 $7" = "--output type=local,dest=$8/$path"
+mkdir "$8/$path"
+echo "$path" > "$8/$path/proposed.sha256"
+`;
+  prusaLauncher(build, run => {
+    const result = run("--surface-build");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe("native\nwasm-proposal\n");
+    expect(run("--surface").exitCode).toBe(2);
+    expect(run("--surface-build", "--compiler").exitCode).toBe(2);
+  });
+  prusaLauncher(`${build}if [ "$path" = wasm-proposal ]; then exit 17; fi`, run => {
+    const result = run("--surface-build");
+    expect(result.exitCode).toBe(17);
+    expect(result.stdout.toString()).toBe("");
+  });
+});
+
+test("compiler and post-link proposals use different flags; neither digest build runs a container", () => {
   prusaLauncher(`
 echo "$1 $5" >&2
 test "$1 $2 $3 $4" = "build --platform linux/arm64 --target"

@@ -38,6 +38,9 @@ class PrusaSelection(unittest.TestCase):
     def test_serial_scheduler_without_upstream(self) -> None:
         self.compile_and_run("wasm/serial_test.cpp")
 
+    def test_surface_trace_without_upstream(self) -> None:
+        self.compile_and_run("wasm/surface_test.cpp")
+
     def compile_and_run(self, source: str) -> None:
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as directory:

@@ -431,14 +431,66 @@ expected fill refusals, both sensitivity probes, fixed 16 MiB memory,
 seven planning passes per instance and the five-second watchdog.
 The 120-second outer guard and phase timing also stay in place.
 
+The [compiler replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52769609154/job/163330736929)
+completed all four conformance workers in 500–843.2 ms each and closed
+all 99 workers. It reproduced all five divergent fills. Neither probe
+changed any browser layer after normalization. This was one run, not a
+performance guarantee or evidence of native parity.
+
+### Classified surface observer (build only)
+
+```sh
+sh engines/prusaslicer/verify.sh --surface-build
+```
+
+Before attributing the first moves to a tie in the monotonic selector,
+check that both planners even enter that pattern with the same inputs.
+For example, pinned PrusaSlicer [switches internal solid and solid-over-bridge
+groups to `ipEnsuring`](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L351-L361).
+A nominal profile default or the `FillParams.monotonic` flag before
+pattern dispatch cannot identify the implementation that ran.
+
+The [build](wasm/Dockerfile) first requires the original native comparator
+and compiler-optimized WASM pins on their respective branches. Recompile
+only the diagnostic copies of `Fill.cpp` and the two drivers. Guard
+the insertion points by the pinned source file digest. Keep the original
+planner link, memory limits, zero imports and serial execution model.
+The two final targets export only proposed checksums for `surface-reference`
+and `plan-surface.wasm`. Compare both lines on two fresh ARM64 runners
+at one commit before reviewing any lock. No new binary runs here.
+
+The [observer](wasm/surface-trace.hpp) captures two boundaries in
+`Layer::make_fills` for **all** meshes on layers 1, 3, 14 and 15:
+
+1. Immediately before [grouping](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L480-L487),
+   record the single region's classified surfaces, including thickness,
+   bridge angle and exact ordered contours and holes in object coordinates.
+2. Immediately [before either pattern call](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L541-L562),
+   after clipping and spacing reset, record every grouped expolygon in
+   invocation order with its group index, pattern, flow, bounding box,
+   angle, spacing, linking limits and actual `FillParams`. A call is not
+   necessarily one path; keep both islands and all groups.
+
+Only observer builds prefix the normal plan with the instance XY shift,
+then four records in ascending layer order. Each record has payload byte
+length and call count followed by a payload of one-based layer, classified
+count, classified surfaces and pattern calls. Rings have a point count
+and signed XY pairs. Integers use 32 bits and real values use binary64
+(widening binary32 exactly), little-endian. Reject overflow at 16 KiB per
+layer and missing calls; the browser's 128 KiB output cap includes the
+prefix. The synthetic C++ test checks order, one-unit and one-ULP changes,
+overflow, write refusal and reset without executing either observer.
+
+Any later replay must run the original compiler checks, require each
+observer's trailing plan to match its own baseline exactly, then compare
+classification before grouping and grouping before pattern internals.
+Keep the box and unaffected layers as controls. Do not infer pre-connection
+line order, winning orientation or equivalence from matching inputs.
+
 ### Next blockers
 
-The trace sees `region.fills().as_polylines()`, not the first internal
-branch that differs. To establish cause, compare the classified surfaces
-and pattern parameters at [Layer::make_fills](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/Fill/Fill.cpp#L492-L565)
-before tracing intersections, eligible regions, orientation costs and the
-winning path in the selected pattern. The comparator shares upstream code and is not independent
-qualification. Still need bounded
+The observed plan differences remain unexplained. The comparator shares
+upstream code and is not independent qualification. Still need bounded
 profile resolution, the real G-code generator and postprocessor with
 bounded temporary ASCII and seekable BGCODE reread, estimates, warnings
 and preview. `GCode.cpp` reads `SLIC3R_PREPARED_BY_INFO` and seeds its

@@ -4,6 +4,10 @@
 #include <libslic3r/Layer.hpp>
 #include <libslic3r/Print.hpp>
 
+#ifdef PRUSA_SURFACE_TRACE
+#include "surface-trace.hpp"
+#endif
+
 namespace prism3d::prusa {
 
 // One synthetic plate, not an arbitrary config loader or an exporter.
@@ -39,6 +43,9 @@ class Plan : public Contours {
         print.apply(model, config);
         if (print.empty() || !print.validate().empty() || check())
             return false;
+#ifdef PRUSA_SURFACE_TRACE
+        surface_trace::reset();
+#endif
         print.process();
         return !check();
     }
@@ -82,6 +89,10 @@ public:
     {
         const auto *object = print.objects().front();
         const auto shift = object->instances().front().shift;
+#ifdef PRUSA_SURFACE_TRACE
+        if (!surface_trace::emit(write, shift))
+            return false;
+#endif
         const auto word = [&](int32_t value) {
             return write(reinterpret_cast<const char *>(&value), sizeof(value));
         };
