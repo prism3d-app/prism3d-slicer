@@ -7,6 +7,28 @@ from importlib import import_module
 
 check = import_module("engines.elegoo-slicer.factory.check")
 
+# Synthetic due-east travel from (133, 128) to (139, 128).
+LIFT = """G1 X133.951 Y128.458 Z0.457143
+G1 X134.186 Y129.488 Z0.514286
+G1 X133.528 Y130.313 Z0.571429
+G1 X132.472 Y130.313 Z0.628571
+G1 X131.814 Y129.488 Z0.685714
+G1 X132.049 Y128.458 Z0.742857
+G1 X133 Y128 Z0.8
+G1 X139 Y128 Z.8
+"""
+
+# Only the eight lines reported by replay 52749999686, job 163264313252.
+OBSERVED = """G1 X134.075 Y129.221 Z0.457143
+G1 X134.088 Y130.277 Z0.514286
+G1 X133.271 Y130.945 Z0.571429
+G1 X132.238 Y130.723 Z0.628571
+G1 X131.768 Y129.777 Z0.685714
+G1 X132.215 Y128.82 Z0.742857
+G1 X133.241 Y128.573 Z0.8
+G1 X139.398 Y129.898 Z.8
+"""
+
 
 def wall(left, right, inner=False):
     role = "Inner wall" if inner else "Outer wall"
@@ -18,12 +40,18 @@ def wall(left, right, inner=False):
 
 def model(tool, z):
     skin = "Bottom surface" if z == "0.2" else "Top surface"
-    paths = wall(tool, tool + 3) + f"{skin}\nG1 X2 Y4 E.04\n"
+    loop = wall(tool, tool + 3)
+    entry = f"G1 X{tool + 3} Y3 Z.6\n"
+    if tool == 1 and z == "0.4":
+        loop = wall(135, 139).replace(" Y3 ", " Y128 ")
+        entry = ";WIPE_START\nG1 X133 Y128 E-.1\n;WIPE_END\n" + LIFT
+    paths = loop + f"{skin}\nG1 X2 Y4 E.04\n"
     if skin == "Top surface":
         paths += "G1 X3 Y4 F6000\nG1 X4 Y2 E.03\n"
     source = f"T{tool} Z{z}\n" + paths
     release = (
-        f"G1 X{tool + 3} Y3 Z.6\nG1 Z{z.removeprefix('0')}\n;TYPE:"
+        entry
+        + f"G1 Z{z.removeprefix('0')}\n;TYPE:"
         + paths.replace(skin, ";TYPE:" + skin)
     )
     release += ";WIPE_START\nG1 X8 Y9 E-.1\n;WIPE_END\n"
@@ -110,6 +138,71 @@ def mixed_plate():
 
 
 class ScheduledPaths(unittest.TestCase):
+    def test_observed_ecc2_approach_and_exact_rejections(self):
+        # The preceding wipe wasn't in the log. Supply the closure as its
+        # synthetic endpoint, independently tested in the plate case below.
+        anchor = "G1 X133.241 Y128.573 E-.1"
+        check.spiral.check(OBSERVED.splitlines(), "0.4", anchor, OBSERVED)
+        for old, new in (
+            ("134.075", "134.076"),
+            ("130.277", "130.28"),
+            ("129.777", "129.7770"),
+            ("Z0.514286", "Z0.514287"),
+            ("Z0.8", "Z.8"),
+            ("Z.8", "Z.9"),
+            ("X139.398", "X134.398"),
+            ("Y129.221", "Y129.221 E.01"),
+            ("G1 X132.215", "G2 X132.215"),
+        ):
+            changed = OBSERVED.replace(old, new, 1)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check.spiral.check(changed.splitlines(), "0.4", anchor, changed)
+
+    def test_layer_spiral_is_required_and_bound_to_wipe_and_seam(self):
+        source, data = sample(True)
+        leg = b"G1 X139 Y128 Z.8\n"
+        for old, new in (
+            (LIFT.encode(), leg),
+            (b"G1 X133 Y128 E-.1", b"G1 X132 Y128 E-.1"),
+            (leg, b"G1 X139.001 Y128 Z.8\n"),
+            (leg, b"G1 Z.7\n" + leg),
+            (leg, leg * 2),
+            (b"G1 X132.049", b"G1 X131.049"),
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check.compare_paths("ECC2", "cool", source, data.replace(old, new, 1))
+        with self.assertRaisesRegex(ValueError, "direct or sloped"):
+            check.approach(LIFT.splitlines(), "tower")
+        changed = data.replace(leg, b"M73 P30 R1\n" + leg)
+        with redirect_stderr(io.StringIO()) as log:
+            check.compare_paths("ECC2", "cool", source, changed)
+        self.assertIn("1 segmented layer lifts", log.getvalue())
+
+    def test_lift_to_whole_and_above_one_mm(self):
+        for layer, top in (("0.6", "1"), ("0.8", "1.2"), ("1", "1.4")):
+            moves = LIFT.splitlines()
+            for i in range(7):
+                height = float(layer) + (i + 1) * 0.4 / 7
+                moves[i] = moves[i].split(" Z")[0] + f" Z{height:g}"
+            moves[-1] = f"G1 X139 Y128 Z{top}"
+            check.spiral.check(moves, layer, "G1 X133 Y128", "\n".join(moves))
+
+    def test_mismatch_diagnostics_identify_first_difference_and_bound_output(self):
+        source, data = sample(True)
+        for old, label in (
+            (b"G1 X133.951", "T1 Z0.4 layer"),
+            (b"G1 X135 Y128", "scheduled paths differ at"),
+            (b"CURRENT_LAYER=0", "print schedule at"),
+        ):
+            with (
+                self.subTest(label=label),
+                self.assertRaisesRegex(ValueError, label) as failure,
+            ):
+                check.compare_paths(
+                    "ECC2", "cool", source, data.replace(old, old + b"9" * 2000)
+                )
+            self.assertLess(len(str(failure.exception)), 1200)
+
     def test_initial_load_and_diagonal_reselection_follow_the_first_model(self):
         source, data = mixed_plate()
         for old, new in (
@@ -148,10 +241,10 @@ class ScheduledPaths(unittest.TestCase):
         for detail in (
             "start.extrusion=1",
             "model.arc-lift=2",
-            "model.wipe=4",
+            "model.wipe=5",
             "model.extrusion=22",
             "model.travel-xy=2",
-            "model.travel-xyz=4",
+            "model.travel-xyz=11",
             "tower.extrusion=4",
             "end.arc-lift=1",
         ):
