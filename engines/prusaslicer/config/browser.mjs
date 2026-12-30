@@ -1,20 +1,31 @@
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { runWorker } from "./run-worker.mjs";
-import { capacity, digest, selection } from "./verify.mjs";
+import { capacity, digest, planCapacity, selection } from "./verify.mjs";
 import measurements from "./measurements.json" with { type: "json" };
 
 const origin = "https://prusa.invalid";
 const pin = (await readFile("config.sha256", "utf8")).split(" ")[0];
+const planning = process.argv[2] === "--stock-plan";
+
+function frameSize(pending, index) {
+  // Six envelope/control pairs, then only the ten accepted stock plans.
+  if (index >= (planning ? 22 : 12)) throw Error("extra private frame");
+  const size = pending.readUInt32LE();
+  const limit = index < 12 ? capacity : planCapacity;
+  if (!size || size > limit) throw Error("invalid private frame size");
+  return size;
+}
 
 async function* frames(stream) {
   let pending = Buffer.alloc(0);
+  let count = 0;
   for await (const chunk of stream) {
     pending = Buffer.concat([pending, chunk]);
     while (pending.length >= 4) {
-      const size = pending.readUInt32LE();
-      if (!size || size > capacity) throw Error("configuration frame size");
+      const size = frameSize(pending, count);
       if (pending.length < 4 + size) break;
+      ++count;
       yield pending.subarray(4, 4 + size);
       pending = pending.subarray(4 + size);
     }
@@ -49,16 +60,32 @@ async function compare(page, index, envelope, native) {
   console.log(`${label} exact ${native.length} bytes ${row[format]}, refusal, limits and recovery passed`);
 }
 
-async function replay(page) {
-  const input = frames(process.stdin);
+async function configurations(page, input) {
+  const envelopes = [];
   for (let index = 0; index < 6; ++index) {
     const envelope = (await input.next()).value;
     const native = (await input.next()).value;
     if (!envelope || !native) throw Error("missing stock selection");
     if (index === 0) await refusals(page, envelope);
     await compare(page, index, envelope, native);
+    if (planning) envelopes.push(envelope);
   }
-  if (!(await input.next()).done) throw Error("extra configuration frame");
+  return envelopes;
+}
+
+async function replay(page) {
+  const input = frames(process.stdin);
+  const envelopes = await configurations(page, input);
+  if (planning) {
+    const { compareStock } = await import("./stock/compare.mjs");
+    const stockPin = (await readFile("plan-stock.sha256", "utf8")).split(" ")[0];
+    const run = (code, expectedPin = stockPin) =>
+      attempt(page, `stock:${code}`, envelopes[code % 6], expectedPin);
+    if (await run(0, pin) !== "module") throw Error("accepted configuration pin as planner");
+    console.log(`Verified distinct stock planner pin ${stockPin}`);
+    await compareStock(input, run, index => selection(index, measurements));
+  }
+  if (!(await input.next()).done) throw Error("extra private frame");
 }
 
 const browser = await chromium.launch();
@@ -70,6 +97,7 @@ try {
   page.on("websocket", () => { unexpected = true; });
   page.on("worker", worker => closed.push(worker.waitForEvent("close")));
   const files = ["worker.mjs", "verify.mjs", "config.wasm", "measurements.json", "snapshots.json"];
+  if (planning) files.push("plan-stock.wasm");
   await page.route("**/*", route => {
     const request = route.request();
     if (request.method() === "GET") {
@@ -83,7 +111,8 @@ try {
   await page.goto(`${origin}/`);
   await replay(page);
   await Promise.all(closed);
-  if (unexpected || closed.length !== 9 || page.workers().length) throw Error("unexpected browser activity");
+  if (unexpected || closed.length !== (planning ? 22 : 9) || page.workers().length)
+    throw Error("unexpected browser activity");
   console.log(`Chromium ${browser.version()} offline, ${closed.length} workers closed, configuration module ${pin}`);
 } finally {
   await browser.close();

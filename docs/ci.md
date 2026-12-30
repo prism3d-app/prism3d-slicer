@@ -119,6 +119,7 @@ timings as native measurements.
 | `prusa-config-wasm-build` | Verify the compiler control, then propose a [configuration-only WASM](../engines/prusaslicer/README.md#configuration-wasm-build-only) checksum without instantiating it |
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
+| `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -191,6 +192,9 @@ format refusal, output limits, same-instance recovery and worker closure.
 For `prusa-stock-plan-build`, compare both `stock-reference` and
 `plan-stock.wasm` from two fresh ARM64 builds of one commit. These are
 proposed executable identities, not plan measurements or replay locks.
+`prusa-stock-plan` requires both reviewed locks, all `prusa-config-wasm`
+checks and exactly two `-3` results at the MINI edge. A generic refusal,
+timeout or missing plan is not evidence of a bed-boundary check.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without

@@ -37,6 +37,7 @@ const commands = {
   "prusa-config-wasm-build": "engines/prusaslicer/verify.sh --config-wasm-build",
   "prusa-config-wasm": "engines/prusaslicer/verify.sh --config-wasm",
   "prusa-stock-plan-build": "engines/prusaslicer/verify.sh --stock-plan-build",
+  "prusa-stock-plan": "engines/prusaslicer/verify.sh --stock-plan",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
@@ -277,10 +278,12 @@ echo "$path" > "$8/$path/proposed.sha256"
   });
 });
 
-test("stock planner proposal cannot request execution", () => {
-  expect(replay(["prusa-stock-plan"], full).exitCode).toBe(2);
-  prusaLauncher("exit 17", run => {
-    expect(run("--stock-plan").exitCode).toBe(2);
+test("stock planner proposal and locked replay cannot substitute one another", () => {
+  expect(replay(["prusa-stock-plan"], full, 17).exitCode).toBe(17);
+  prusaLauncher("exit 17", (run, withoutLock) => {
+    expect(withoutLock("--stock-plan").exitCode).toBe(1);
+    expect(run("--stock-plan").exitCode).toBe(17);
+    expect(run("--stock-plan", "--stock-plan-build").exitCode).toBe(2);
     expect(run("--stock-plan-build", "--config-wasm").exitCode).toBe(2);
     expect(run("--stock-plan-build").exitCode).toBe(17);
   });
@@ -404,12 +407,15 @@ test("Prusa configuration WASM requires the locked replay, without native fallba
   });
 });
 
-test.each([0, 19])("Prusa passes private frames to Chromium only after successful comparison (%i)", code => {
+test.each([
+  ["config-wasm", 0], ["config-wasm", 19],
+  ["stock-plan", 0], ["stock-plan", 19], ["stock-plan", 23],
+])("Prusa %s passes private frames to Chromium only after successful controls (%i)", (mode, code) => {
   prusaLauncher(`
 case "$1" in
     build)
         target=$5
-        if [ "$target" = browser-config ]; then
+        if [ "$target" = browser-config ] || [ "$target" = browser-stock ]; then
             test "$6 $7" = "--build-arg PLANNER_CXX_OPT=-O2"
             shift 2
         fi
@@ -417,6 +423,11 @@ case "$1" in
         for file in config.sha256 measurements.json snapshots.json browser.mjs verify.mjs worker.mjs observer.cpp module.cpp; do
             test -s "$context/config/$file"
         done
+        if [ "$target" = stock-replay ] || [ "$target" = browser-stock ]; then
+            for file in stock-reference.sha256 plan-stock.sha256 run.sh compare.mjs; do
+                test -s "$context/stock/$file"
+            done
+        fi
         echo "$target" > "$7"
         ;;
     run)
@@ -425,6 +436,16 @@ case "$1" in
         case "$image" in
             config-replay) echo private ;;
             browser-config) test "$(cat)" = frames ;;
+            stock-replay)
+                case "$*" in
+                    *"--log-driver none --entrypoint /stock.sh stock-replay")
+                        echo plans
+                        if [ ${code} = 23 ]; then exit 23; fi ;;
+                    *"--log-driver none stock-replay") echo private ;;
+                    *) exit 2 ;;
+                esac ;;
+            browser-stock) test "$(cat)" = "frames
+plans" ;;
             *) exit 2 ;;
         esac
         ;;
@@ -432,10 +453,12 @@ case "$1" in
     *) exit 2 ;;
 esac
 `, run => {
-    const result = run("--config-wasm");
+    const result = run(`--${mode}`);
     expect(result.exitCode).toBe(code);
     expect(result.stdout.toString()).toBe("");
-    expect(result.stderr.toString()).toBe("config-replay\nconfig-replay\n" + (code ? "" : "browser-config\n"));
+    const kind = mode === "stock-plan" ? "stock" : "config";
+    const runs = kind === "stock" && code !== 19 ? 3 : 2;
+    expect(result.stderr.toString()).toBe(`${kind}-replay\n`.repeat(runs) + (code ? "" : `browser-${kind}\n`));
   }, `
 if [ "$2" = -m ]; then
     test "$3" = engines.prusaslicer.config.snapshot
@@ -443,7 +466,7 @@ if [ "$2" = -m ]; then
     test "$(cat "$6")" = private
     test "$7" = --browser
     echo frames > "$(dirname "$5")/transfer"
-    exit ${code}
+    exit ${code === 19 ? 19 : 0}
 fi
 `);
 });
