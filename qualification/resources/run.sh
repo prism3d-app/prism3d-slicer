@@ -14,7 +14,8 @@ case "$#:${1-}" in
     1:--reuse) targets=reuse; pins=reuse ;;
     1:--full) targets=full; pins=full; guard=18m; memory=5g ;;
     1:--export) targets="trace compact"; pins="export"; guard=48m; memory=5g ;;
-    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full|--export]" >&2; exit 2 ;;
+    1:--history) targets="history-control history"; pins=history; guard=48m; memory=5g ;;
+    *) echo "Usage: $0 [--probe|--scale|--phases|--reuse|--full|--export|--history]" >&2; exit 2 ;;
 esac
 
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
@@ -42,6 +43,9 @@ tar -xzf "$temp/driver.tgz" --strip-components=1 -C "$temp/proof/driver"
 build_probe() {
     stage=$1
     shift
+    if [ "$pins" = history ] && [ "$stage" != long-oracle ]; then
+        set -- "$@" --build-context records=qualification/resources/history
+    fi
     docker buildx build --quiet --platform linux/arm64 --target "$stage" \
         --resource memory=4g --resource cpu-quota=200000 \
         --build-context probe=qualification/resources/probe --build-context family=families/slic3r \
@@ -56,7 +60,7 @@ fi
 oracle=
 case "$pins" in
     reuse) oracle=oracle; meshes=--reuse ;;
-    full|export) oracle=long-oracle; meshes=--full ;;
+    full|export|history) oracle=long-oracle; meshes=--full ;;
 esac
 if [ -n "$oracle" ]; then
     mkdir "$temp/meshes"
@@ -70,8 +74,11 @@ if [ -n "$oracle" ]; then
         --build-context meshes="$temp/meshes"
     if [ "$oracle" != oracle ]; then mv "$temp/proof/$oracle" "$temp/proof/oracle"; fi
     python3 -B engines/orca/native/verify.py "$temp/proof/oracle"
-    if [ "$pins" = export ]; then
+    if [ "$pins" = export ] || [ "$pins" = history ]; then
         cat qualification/resources/export/Dockerfile >> "$temp/Dockerfile"
+    fi
+    if [ "$pins" = history ]; then
+        cat qualification/resources/history/Dockerfile >> "$temp/Dockerfile"
     fi
 fi
 
