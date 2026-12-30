@@ -13,8 +13,9 @@ class Regression(unittest.TestCase):
 
     def test_complete_matrix_stays_blocked(self):
         self.assertEqual(self.result["status"], "blocked")
+        self.assertEqual(self.result["blocked"], ["missing resource evidence"])
         self.assertEqual(
-            self.result["blocked"],
+            self.result["widthControl"]["blocked"],
             [
                 "south/release",
                 "west/release",
@@ -58,7 +59,7 @@ class Regression(unittest.TestCase):
             ("south", 1008),
             ("west", 722),
         ):
-            pair = self.result["candidate"][name]
+            pair = self.result["widthControl"]["comparisons"][name]
             self.assertEqual(pair["core"]["status"], "match")
             row = pair["release"]
             runs = list(row["runs"].values())
@@ -72,3 +73,18 @@ class Regression(unittest.TestCase):
             else:
                 self.assertEqual(row["status"], "blocked")
                 self.assertEqual(row["firstPath"]["native"]["index"], xyz)
+
+    def test_geometry_variant_matches_both_references_but_has_no_resource_pass(self):
+        expected = {"original": 1619, "moved": 1619, "south": 3524, "west": 3525}
+        for name, count in expected.items():
+            for reference in ("core", "release"):
+                row = self.result["comparisons"][name][reference]
+                old = self.result["widthControl"]["comparisons"][name][reference]
+                self.assertNotEqual(row["case"]["browser"], old["case"]["browser"])
+                self.assertEqual(row["status"], "match")
+                self.assertIsNone(row["first"])
+                self.assertIsNone(row["firstPath"])
+                self.assertTrue(row["normalizedRepeatable"])
+                self.assertEqual(
+                    row["runs"]["browser"]["measurements"]["commandCount"], count
+                )

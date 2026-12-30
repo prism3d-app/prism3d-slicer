@@ -83,8 +83,9 @@ historical deadline cases alone take at least two minutes.
 
 ## U1 evidence and limits
 
-[u1.py](u1.py) reuses the [#71 experiment](../../tools/ci/orca_cli/wipe/results.md)
-and [#21](../resources/README.md) without changing either. Check the
+[u1.py](u1.py) reuses the [#78 experiment](../../tools/ci/orca_cli/channel/results.md)
+including the [#71 controls](../../tools/ci/orca_cli/wipe/results.md)
+and [#21](../resources/README.md) without changing them. Check the
 manifest for the twelve ordered preset paths plus indexes/model, toolchain,
 recipe and patch digests, worker/glue locks, independent CLI ELF and
 actual Chromium version. Native and browser builds use stock OrcaSlicer
@@ -115,10 +116,13 @@ remains significant. Matching command hashes alone is insufficient.
   not export settings or warning counts. Only 787 of the helper's 790
   settings match the CLI. Both stock and fine workers time out on nine
   knurls with no output, then demonstrate cancellation and recovery.
-- The fused worker agrees with its separately compiled core on all four
+- The width-only worker (`widthControl`) agrees with its separately compiled core on all four
   fixtures and with the release on both boxes. Both channels have matching
   settings but differ from the release at XYZ command 1008 (south, layer 4)
   and 722 (west, layer 3). `first` includes feed and progress changes;
-  `firstPath` instead aligns spatial moves by layer. The historical
-  resource reports cannot satisfy the fused build. The candidate therefore
-  remains **blocked** even if a subsequent variant solves the path differences.
+  `firstPath` instead aligns spatial moves by layer.
+- The geometry worker (`comparisons`) additionally changes spacing and
+  clipping arithmetic. Require all four exports to match the release
+  and the source-built controls (contracted box core; `matrix/both` for
+  the channels). No historical resource report applies to this build.
+  The candidate therefore remains **blocked** despite eight matches.

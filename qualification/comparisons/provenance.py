@@ -47,6 +47,12 @@ def recipe() -> dict:
         "basePatches": core,
         "nativePatches": files(ENGINE / "native/dependencies.patch"),
         "finePatch": files(ENGINE / "fine.patch"),
+        "geometryPatches": files(CLI / "channel/geometry.patch"),
+        "channelNative": files(
+            CLI / "channel/trace.patch",
+            CLI / "channel/matrix.sh",
+            CLI / "channel/native.sha256",
+        ),
         "contractedPatches": files(
             CLI / "candidate/initialize.patch",
             CLI / "wipe/trace.patch",
@@ -88,6 +94,7 @@ def recipe() -> dict:
                     HATCH,
                     CLI / "candidate",
                     CLI / "wipe",
+                    CLI / "channel",
                 )
             ),
         ),
@@ -112,6 +119,7 @@ def recipe() -> dict:
             "stock": pins(ENGINE / "browser.sha256"),
             "fine": pins(ENGINE / "browser-fine.sha256"),
             "fused": pins(CLI / "wipe/worker.sha256"),
+            "geometry": pins(CLI / "channel/worker.sha256"),
         },
     }
 
@@ -126,7 +134,7 @@ def worker(root: Path, name: str, manifest: dict) -> Build:
     for path, digest in lock.items():
         if sha((folder / path).read_bytes()) != digest:
             raise ValueError(f"changed {name} worker: {path}")
-    module = "browser.wasm" if name == "stock" else "fused/browser.wasm"
+    module = "browser.wasm" if name == "stock" else f"{name}/browser.wasm"
     return Build(
         f"{DRIVER} / arm64 / wasm32-serial / {name}", lock[module], identity(manifest)
     )

@@ -1,4 +1,4 @@
-"""Exercise the gate with stock Orca, its historical refusals and the fused experiment."""
+"""Compare the original, width-only and geometry-corrected Orca U1 workers."""
 
 import argparse
 import json
@@ -19,7 +19,7 @@ FROZEN = {
     "original": "28f895935418317fd9f34be5cd9029ef6a8786840e60bf552adb517eb6c6ab03",
     "moved": "f93e3a0a0ee38a16322a4d7be29e7c0f964a3c34ee0862cabe8ff54f97cd1688",
 }
-CORE = {
+WIDTH_CORE = {
     **report.RELEASE,
     "south": "d3a4e6c0be947974dfa6993fc6e11c06a222f431ef8437803a5a289204fd2290",
     "west": "3c4e8adcc5765e63a6d05a372185172025dedc32f9f54be3728892b2a72f4946",
@@ -116,15 +116,23 @@ def historical(root, manifest, name, workers):
     return result
 
 
-def cases(root, manifest, name, worker):
+def cases(root, manifest, name, worker, geometry):
     scope = subject(root, name)
-    native = pins.native(root, name, manifest, frozen=False)
+    if geometry and name not in verify.MESHES:
+        # The --channel runner verifies the four ELFs before executing them.
+        both = pins.pins(pins.CLI / "channel/native.sha256")["both"]
+        native = gate.Build(
+            "linux-arm64 / spacing and clipping", both, pins.identity(manifest)
+        )
+    else:
+        native = pins.native(root, name, manifest, frozen=False)
+    expected = report.RELEASE if geometry else WIDTH_CORE
     release = gate.Build(
         "linux-arm64 / release CLI", pins.RELEASE_ELF, pins.identity(manifest)
     )
     return {
         "core": gate.Case(
-            scope, native, worker, CORE[name], settings.CLI, settings.LIMIT
+            scope, native, worker, expected[name], settings.CLI, settings.LIMIT
         ),
         "release": gate.Case(
             scope, release, worker, report.RELEASE[name], settings.CLI, settings.LIMIT
@@ -132,9 +140,13 @@ def cases(root, manifest, name, worker):
     }
 
 
-def candidate(root, name, workers, required):
+def candidate(root, name, workers, required, geometry):
     core_case, release_case = required["core"], required["release"]
-    base = root / "contracted" / name
+    folder = "matrix/both" if geometry and name not in verify.MESHES else "contracted"
+    base = root / folder / name
+    verify.check(
+        base.with_suffix(".stl").read_bytes(), core_case.subject.fixture_sha256, name
+    )
     core = gate.Capture(
         core_case.subject,
         core_case.native,
@@ -228,6 +240,23 @@ def flatten(rows):
     }
 
 
+def variant(root, manifest, variant_name, runs):
+    worker = pins.worker(root, variant_name, manifest)
+    geometry = variant_name == "geometry"
+    required = {
+        name: cases(root, manifest, name, worker, geometry) for name in report.RELEASE
+    }
+    rows = {
+        name: candidate(root, name, runs, references, geometry)
+        for name, references in required.items()
+    }
+    return {
+        # Neither frozen worker's limits can stand in for a later worker.
+        **gate.assess(flatten(required), flatten(rows), resources=None),
+        "comparisons": rows,
+    }
+
+
 def matrix(root: Path, limits: list[dict]) -> dict:
     verify.verify(root / "native")
     manifest = pins.recipe()
@@ -235,16 +264,13 @@ def matrix(root: Path, limits: list[dict]) -> dict:
         json.loads((root / file).read_bytes()) for file in ("worker.json", "fused.json")
     ]
     frozen = {name: historical(root, manifest, name, runs) for name in FROZEN}
-    worker = pins.worker(root, "fused", manifest)
-    required = {name: cases(root, manifest, name, worker) for name in CORE}
-    fused = {name: candidate(root, name, runs[1], required[name]) for name in CORE}
+    geometry = json.loads((root / "geometry.json").read_bytes())
     return {
-        # Neither frozen worker's limits can stand in for the fused worker.
-        **gate.assess(flatten(required), flatten(fused), resources=None),
+        **variant(root, manifest, "geometry", geometry),
         "manifest": manifest,
         "historical": frozen,
         "historicalResources": frozen_limits(limits),
-        "candidate": fused,
+        "widthControl": variant(root, manifest, "fused", runs[1]),
     }
 
 
@@ -252,14 +278,14 @@ def run(app: Path) -> dict:
     # Only consume captures from this invocation. Do not select the newest
     # directory in target/: another experiment may be running concurrently.
     proof = subprocess.run(
-        ["sh", "tools/ci/orca_cli/run.sh", str(app), "--wipe"],
+        ["sh", "tools/ci/orca_cli/run.sh", str(app), "--channel"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         check=True,
     )
     lines = proof.stdout.splitlines()
-    if [line for line in lines if line.startswith("Chromium ")] != [pins.DRIVER] * 2:
+    if [line for line in lines if line.startswith("Chromium ")] != [pins.DRIVER] * 3:
         raise ValueError("unreviewed browser")
     (root,) = [
         Path(line.removeprefix("Local evidence: "))
