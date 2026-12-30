@@ -6,7 +6,7 @@ engine=engines/snapmaker-orca
 case "$*" in
     "") module=capture ;;
     --factory|--pipeline|--project) module=${1#--} ;;
-    --wasm|--walls-build|--fill-build) module=project ;;
+    --wasm|--walls-build|--fill-build|--scan-build) module=project ;;
     --walls|--fill)
         module=project
         python3 -I -c '
@@ -21,7 +21,7 @@ if sys.argv[2] == "--fill":
     require(root / "fill/fill.sha256", rb"[0-9a-f]{64}  fill-observer\n[0-9a-f]{64}  fill\.wasm\n", "fill")
 ' "$engine" "$1"
         ;;
-    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--factory|--pipeline|--project|--wasm|--walls-build|--walls|--fill-build|--fill|--scan-build]" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 tag="snapmaker-reference:$(basename "$stage")"
@@ -60,25 +60,23 @@ if test "$module" != capture; then
     fi
 fi
 case "${1:-}" in
-    --wasm|--walls|--walls-build|--fill|--fill-build)
-        cp -R "$engine/wasm" "$stage/"
-        cat "$recipe" "$engine/wasm/Dockerfile" > "$stage/Dockerfile"
+    --wasm|--walls|--walls-build|--fill|--fill-build|--scan-build)
+        cp "$recipe" "$stage/Dockerfile"
         recipe="$stage/Dockerfile"
-        if test "$1" != --wasm; then
-            cp -R "$engine/walls" "$stage/"
-            cat "$engine/walls/Dockerfile" >> "$recipe"
-            source_target=wall_project
-            browser_target=wall_browser
-            probe_mode=walls
+        mode=${1%-build}
+        for part in wasm walls fill scan; do
+            cp -R "$engine/$part" "$stage/"
+            cat "$engine/$part/Dockerfile" >> "$recipe"
+            if test "$mode" = "--$part"; then break; fi
+        done
+        if test "$mode" != --wasm; then
+            probe_mode=${mode#--}
+            target=$probe_mode
+            if test "$target" = walls; then target=wall; fi
+            source_target=${target}_project
+            browser_target=${target}_browser
         fi
-        if test "$1" = --fill || test "$1" = --fill-build; then
-            cp -R "$engine/fill" "$stage/"
-            cat "$engine/fill/Dockerfile" >> "$recipe"
-            source_target=fill_project
-            browser_target=fill_browser
-            probe_mode=fill
-        fi
-        if test "$1" = --walls-build || test "$1" = --fill-build; then
+        if test "$mode" != "$1"; then
             docker build --progress=plain --target "${source_target%_project}_digests" --platform linux/arm64 \
                 --iidfile "$stage/probe" -t "$probe" "$stage"
             exit 0

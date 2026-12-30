@@ -66,7 +66,6 @@ class WallLauncher(unittest.TestCase):
 
     def test_build_only_stops_before_vendor_acquisition_and_execution(self):
         # The fake stage has no vendor AppImage or proposed digest file.
-        self.fill.unlink()
         for archive in ("snap.tgz", "profiles.tgz"):
             (self.inputs / archive).touch()
         shutil.copytree("qualification/snapmaker", self.root / "qualification/snapmaker")
@@ -77,8 +76,11 @@ class WallLauncher(unittest.TestCase):
             tool = self.root / name
             tool.write_text("#!/bin/sh\n" + script + "\n")
             tool.chmod(0o755)
-        for mode, target in (("--fill-build", "fill_digests"), ("--walls-build", "wall_digests")):
+        for mode, target in (("--scan-build", "scan_digests"), ("--fill-build", "fill_digests"),
+                             ("--walls-build", "wall_digests")):
             with self.subTest(mode=mode):
+                if mode == "--fill-build":
+                    self.fill.unlink()
                 if mode == "--walls-build":
                     self.lock.unlink()
                 result = self.launch(mode)

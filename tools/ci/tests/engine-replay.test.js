@@ -29,6 +29,7 @@ const commands = {
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
   "snapmaker-fill-build": "engines/snapmaker-orca/run.sh --fill-build",
   "snapmaker-fill": "engines/snapmaker-orca/run.sh --fill",
+  "snapmaker-scan-build": "engines/snapmaker-orca/run.sh --scan-build",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
 };
 
@@ -131,6 +132,13 @@ test("Snapmaker fill comparison needs translation but digest collection cannot e
   expect(replay(["snapmaker-fill"], short, 17).exitCode).toBe(17);
   expect(replay(["snapmaker-fill-build"], short, 17).exitCode).toBe(17);
   expect(replay(["snapmaker-fill-build", "--fill"], short).exitCode).toBe(2);
+});
+
+test("Snapmaker solid scan collection only builds the probe pair", () => {
+  const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).not.toContain("snapmaker-scan-build");
+  expect(replay(["snapmaker-scan-build"], short, 17).exitCode).toBe(17);
+  expect(replay(["snapmaker-scan-build", "--scan"], short).exitCode).toBe(2);
 });
 
 test("Snapmaker wall digest collection propagates failures without a release replay", () => {
