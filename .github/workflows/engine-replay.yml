@@ -19,6 +19,7 @@ on:
           - bambu
           - bambu-release
           - prusa
+          - prusa-optimized-build
           - snapmaker
           - snapmaker-walls-build
           - elegoo

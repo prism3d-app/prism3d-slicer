@@ -15,6 +15,7 @@ const commands = {
   bambu: "engines/bambu-studio/run.sh --compare",
   "bambu-release": "engines/bambu-studio/run.sh",
   prusa: "engines/prusaslicer/verify.sh --wasm",
+  "prusa-optimized-build": "engines/prusaslicer/verify.sh --optimized-build",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
@@ -83,6 +84,39 @@ test("Snapmaker wall digest collection propagates failures without a release rep
   const result = replay(["snapmaker-walls-build"], short, 17);
   expect(result.exitCode).toBe(17);
   expect(result.stderr.toString().trim()).toBe("engines/snapmaker-orca/run.sh --walls-build");
+});
+
+test("Prusa digest collection cannot request a replay and propagates build failure", () => {
+  expect(replay(["prusa-optimized-build"], full, 17).exitCode).toBe(17);
+  expect(replay(["prusa-optimized"], full).exitCode).toBe(2);
+  expect(replay(["prusa-optimized-build", "--wasm"], full).exitCode).toBe(2);
+});
+
+test("Prusa build-only launcher exits after the digest target, without running a container", () => {
+  const temp = mkdtempSync(join(tmpdir(), "prusa-"));
+  try {
+    for (const tool of ["curl", "python3"])
+      writeFileSync(join(temp, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(temp, "docker"), `#!/bin/sh
+set -eu
+echo "$1" >&2
+test "$1 $2 $3 $4 $5 $6" = "build --platform linux/arm64 --target optimized-digest --output"
+test "$7" = "type=local,dest=$8/proposal"
+mkdir "$8/proposal"
+echo 'proposal' > "$8/proposal/proposed.sha256"
+`, { mode: 0o755 });
+    const run = (...args) => Bun.spawnSync(["sh", "engines/prusaslicer/verify.sh", ...args], {
+      env: { ...process.env, TMPDIR: temp, PATH: `${temp}:${process.env.PATH}` },
+    });
+    const result = run("--optimized-build");
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("build\n");
+    expect(result.stdout.toString()).toBe("proposal\n");
+    expect(run("--optimized-build", "--wasm").exitCode).toBe(2);
+    expect(run("--wasm", "--optimized-build").exitCode).toBe(2);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("path digest collection cannot request a replay and propagates build failure", () => {

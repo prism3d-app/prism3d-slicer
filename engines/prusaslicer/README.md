@@ -336,6 +336,32 @@ phase before proposing a build or harness optimization.
 Run `bun test engines/prusaslicer/wasm` without Docker for synthetic
 trace, timing, timeout and cleanup tests.
 
+### Optimized planner (build only)
+
+The [ARM64 trace](https://github.com/prism3d-app/prism3d-slicer/issues/24#issuecomment-8221674685)
+measured 4,563 ms in execution for the cavity. Islands timed out after
+4,490 ms since entry into execution, not during loading. Test a single
+post-link optimization rather than changing how often planning runs.
+
+```sh
+sh engines/prusaslicer/verify.sh --optimized-build
+```
+
+The [dedicated target](wasm/Dockerfile) rebuilds the original `plan.wasm`
+and checks [its SHA-256](wasm/plan.sha256) **before** applying the same
+EMSDK image's Binaryen `wasm-opt -O2` offline with one Binaryen core.
+Keep WASM exceptions; no fast math, trap assumptions or source changes.
+Compile the result for static import and export checks only, never
+instantiate it. BuildKit exports just the proposed SHA-256 line, not
+the module. No browser, fixture replay, lock update or speed claim.
+
+Compare two fresh `prusa-optimized-build` runs at the same commit before
+reviewing a new pin. Even matching digests only demonstrate reproducibility.
+The original `--wasm` path is unchanged. Any later candidate replay must
+keep all five expected refusals, exact box, sensitivity probes, single-instance
+conformance and exact retries, including the five-second worker deadline
+and 120-second harness guard.
+
 ### Next blockers
 
 The trace sees `region.fills().as_polylines()`, not the first internal

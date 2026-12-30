@@ -11,10 +11,11 @@ cleanup() {
 }
 id="$tmp/image.id"
 trap cleanup EXIT
-case "${1:-}" in
-    "") target=native ;;
-    --wasm) target=fixtures ;;
-    *) echo "usage: sh $dir/verify.sh [--wasm]" >&2; exit 2 ;;
+case "$#:${1-}" in
+    0:) target=native ;;
+    1:--wasm) target=fixtures ;;
+    1:--optimized-build) target=optimized-digest ;;
+    *) echo "usage: sh $dir/verify.sh [--wasm|--optimized-build]" >&2; exit 2 ;;
 esac
 
 fetch() {
@@ -30,12 +31,18 @@ python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
-if [ "$target" = fixtures ]; then
+if [ "$target" != native ]; then
     fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip zlib.zip
     fetch https://github.com/qhull/qhull/archive/v8.0.2.zip qhull.zip
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
+    if [ "$target" = optimized-digest ]; then
+        docker build --platform linux/arm64 --target "$target" \
+            --output "type=local,dest=$tmp/proposal" "$tmp"
+        cat "$tmp/proposal/proposed.sha256"
+        exit 0
+    fi
     mkdir "$tmp/node_modules"
     cp -R node_modules/playwright node_modules/playwright-core "$tmp/node_modules/"
     docker build --platform linux/arm64 --target browser --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
