@@ -81,6 +81,10 @@ Changing width arithmetic did not move a single XYZ. The next investigation
 should trace the path choices independently. No inference about other
 geometries, toolchains, multi-material slicing, performance or enablement.
 
+The [cross-target contraction probe](contraction.md) isolates what
+`-ffp-contract=on` permits on baseline x86-64 and AArch64. It uses these
+box operands and the later channel controls, not new engine traces.
+
 ## Reproduce locally
 
 Use the [same ARM64 prerequisites and cached inputs as #65](../candidate/results.md#reproduce).
