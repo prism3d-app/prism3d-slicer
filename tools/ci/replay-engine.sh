@@ -4,6 +4,7 @@ set -eu
 [ "$#" -eq 1 ] || exit 2
 case "$1" in
     orca-contraction-build) exec sh engines/orca-adapter/contraction-build.sh ;;
+    orca-contraction-replay) exec sh engines/orca-adapter/contraction-replay.sh ;;
     orca-reference-amd64) exec sh engines/orca-adapter/verify-reference.sh --amd64 ;;
     orca-reference-arm64) exec sh engines/orca-adapter/verify-reference.sh --arm64 ;;
     orca-compact-build)

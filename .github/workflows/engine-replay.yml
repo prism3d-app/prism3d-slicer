@@ -12,6 +12,7 @@ on:
           - orca-sdk-native
           - orca-reference-native
           - orca-contraction-build
+          - orca-contraction-replay
           - orca-reference-amd64
           - orca-reference-arm64
           - prusa-stock-native
