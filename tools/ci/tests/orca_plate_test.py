@@ -17,33 +17,35 @@ sha = evidence.gate.sha
 class PlateProfiles(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        for vendor in (catalog.VENDOR, catalog.LIBRARY):
-            (self.root / (vendor + ".json")).write_text('{"filament_list":[]}')
+        for owner in catalog.OWNERS:
+            (self.root / (owner + ".json")).write_text("{}")
         self.index = catalog.Catalog(self.root)
-        self.write(catalog.LIBRARY, "base", flow="10")
-        self.write(catalog.VENDOR, "child", inherits="base", instantiation="true")
+        self.base = self.write(catalog.LIBRARY, "base", sub_path="filament/base/source.json", flow="10")
+        self.child = self.write(catalog.VENDOR, "child", inherits="base", instantiation="true")
         self.write(catalog.VENDOR, "extra")
 
-    def write(self, vendor, name, **values):
-        path = Path("filament") / (name + ".json")
-        dest = self.root / vendor / path
+    def write(self, owner, name, kind="filament", sub_path=None, **values):
+        path = sub_path or f"{kind}/{name}.json"
+        relative = f"{owner}/{path}"
+        dest = self.root / relative
         dest.parent.mkdir(exist_ok=True, parents=True)
         dest.write_text(
-            json.dumps({"type": "filament", "name": name, "from": "system", **values})
+            json.dumps({"type": kind, "name": name, "from": "system", **values}) + "\n"
         )
-        self.index.indexes[vendor]["filament_list"].append(
-            {"name": name, "sub_path": str(path)}
+        self.index.indexes[owner].setdefault(kind + "_list", []).append(
+            {"name": name, "sub_path": path}
         )
-        return dest
+        return relative
 
     def test_library_ancestor_is_pinned_and_unselected_profiles_are_excluded(self):
-        first, values = self.index.preset("filament", "child")
+        first, values = self.index.preset("filament", self.child)
         self.assertEqual(values["flow"], "10")
-        file = self.root / catalog.LIBRARY / "filament/base.json"
+        file = self.root / self.base
         file.write_text(file.read_text().replace('"10"', '"11"'))
-        second, values = self.index.preset("filament", "child")
+        second, values = self.index.preset("filament", self.child)
         self.assertEqual(values["flow"], "11")
         self.assertNotEqual(first["sha256"], second["sha256"])
+        self.assertEqual(self.index.selected[Path(self.base)], file.read_bytes())
         self.index.manifests()
         self.assertEqual(
             [
@@ -55,24 +57,127 @@ class PlateProfiles(unittest.TestCase):
 
     def test_vendor_parent_precedes_same_named_library_file(self):
         self.write(catalog.VENDOR, "base", flow="12")
-        _, values = self.index.preset("filament", "child")
+        _, values = self.index.preset("filament", self.child)
         self.assertEqual(values["flow"], "12")
-        self.assertNotIn(
-            Path(catalog.LIBRARY) / "filament/base.json", self.index.selected
+        self.assertNotIn(Path(self.base), self.index.selected)
+
+    def test_exact_leaf_path_wins_over_name_and_owner_conventions(self):
+        library = self.write(
+            catalog.LIBRARY, "child", sub_path="filament/nested/library.json",
+            inherits="base", instantiation="true",
         )
+        pin, values = self.index.preset("filament", library)
+        self.assertEqual(pin["path"], library)
+        self.assertEqual(pin["id"], "child")
+        self.assertEqual(values["flow"], "10")
+        self.assertNotIn(Path(self.child), self.index.selected)
+        with self.assertRaises(ValueError):
+            self.index.preset("filament", f"{catalog.LIBRARY}/filament/child.json")
 
     def test_reject_unbound_inputs(self):
-        self.write(catalog.VENDOR, "loop", inherits="loop")
-        self.write(catalog.VENDOR, "fragment", include=["extra"], instantiation="true")
-        self.write(catalog.VENDOR, "orphan", inherits="missing")
-        self.write(catalog.VENDOR, "duplicate")
-        self.write(catalog.VENDOR, "duplicate")
+        loop = self.write(catalog.VENDOR, "loop", inherits="loop")
+        fragment = self.write(catalog.VENDOR, "fragment", include=["extra"], instantiation="true")
+        orphan = self.write(catalog.VENDOR, "orphan", inherits="missing")
+        duplicate = self.write(catalog.VENDOR, "duplicate")
+        self.write(catalog.VENDOR, "duplicate", sub_path="filament/other.json")
         self.index.indexes[catalog.VENDOR]["filament_list"].append(
             {"name": "outside", "sub_path": "../outside.json"}
         )
-        for name in ("loop", "fragment", "orphan", "duplicate", "outside", "extra"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                self.index.preset("filament", name)
+        for path in (
+            loop, fragment, orphan, duplicate,
+            f"{catalog.VENDOR}/../outside.json", f"{catalog.VENDOR}/filament/extra.json",
+            "/" + self.child, self.child.replace("/", "//"), self.child.replace("/", "\\"),
+            self.child.replace("filament/", "./filament/"), "Unknown/filament/child.json",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.index.preset("filament", path)
+        with self.assertRaises(ValueError):
+            self.index.preset("process", self.child)
+
+    def generic_target(self, **compatibility):
+        machine = self.write(
+            catalog.CUSTOM, "Generic Printer", kind="machine", instantiation="true",
+            printer_model="Generic Model", nozzle_diameter=["0.4"],
+        )
+        self.write(
+            catalog.CUSTOM, "Generic Model", kind="machine_model",
+            sub_path="machine/model.json",
+        )
+        self.write(
+            catalog.CUSTOM, "process base", kind="process",
+            compatible_printers=["Generic Printer"], compatible_printers_condition="",
+        )
+        process = self.write(
+            catalog.CUSTOM, "Generic Process", kind="process", instantiation="true",
+            inherits="process base", layer_height="0.2",
+        )
+        filament = self.write(
+            catalog.LIBRARY, "Generic PLA @System", instantiation="true",
+            hot_plate_temp=["55"], **compatibility,
+        )
+        return {"machine": machine, "process": process, "filaments": [filament], "bed": "High Temp Plate"}
+
+    def test_empty_unconditional_list_stages_one_exact_library_slot(self):
+        row = self.generic_target(compatible_printers=[])
+        shadow = self.write(
+            catalog.CUSTOM, "Generic PLA @Other Printer", instantiation="true",
+            inherits="Generic PLA @System", compatible_printers=["Other Printer"],
+        )
+        target = self.index.target(row)
+        self.assertEqual(target["tools"], 1)
+        self.assertEqual(target["layerHeight"], 0.2)
+        for kind in ("machine", "process"):
+            self.assertEqual(target[kind]["path"], row[kind])
+        (filament,) = target["filaments"]
+        self.assertEqual(filament["path"], row["filaments"][0])
+        self.assertEqual(self.index.selected[Path(filament["path"])], (self.root / filament["path"]).read_bytes())
+        self.assertNotIn(Path(shadow), self.index.selected)
+
+    def test_unsupported_compatibility_does_not_fall_back_to_unconditional(self):
+        for values in (
+            {},
+            {"compatible_printers": ""},
+            {"compatible_printers": [""]},
+            {"compatible_printers": [], "compatible_printers_condition": "true"},
+            {"compatible_printers": ["Generic Printer"], "compatible_printers_condition": "true"},
+            {"compatible_printers": [], "compatible_prints_condition": "true"},
+            {"compatible_printers": [], "compatible_prints": ["Another Process"]},
+            {"compatible_printers": [], "excluded_from": ["Generic Printer"]},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                catalog.printer_list(values)
+
+    def test_incompatible_printer_list_is_refused(self):
+        row = self.generic_target(compatible_printers=["Other Printer"])
+        with self.assertRaisesRegex(ValueError, "unsupported filament"):
+            self.index.target(row)
+
+    def test_process_expression_inherited_alongside_explicit_list_is_refused(self):
+        row = self.generic_target(compatible_printers=[])
+        base = self.root / catalog.CUSTOM / "process/process base.json"
+        values = json.loads(base.read_bytes())
+        base.write_bytes(catalog.encode({**values, "compatible_printers_condition": "true"}))
+        with self.assertRaisesRegex(ValueError, "unsupported compatibility rule"):
+            self.index.target(row)
+
+    def test_library_exclusion_uses_inherited_list_even_if_shadow_is_not_selected(self):
+        row = self.generic_target(compatible_printers=[])
+        self.write(catalog.CUSTOM, "shadow base", compatible_printers=["Generic Printer"])
+        self.write(
+            catalog.CUSTOM, "Generic PLA @This Printer", instantiation="true",
+            inherits="shadow base",
+        )
+        with self.assertRaisesRegex(ValueError, "library filament is excluded"):
+            self.index.target(row)
+
+    def test_unimplemented_alias_rule_is_refused(self):
+        row = self.generic_target(compatible_printers=[])
+        self.write(
+            catalog.CUSTOM, "Some PLA", instantiation="true",
+            alias="Generic PLA", compatible_printers=["Generic Printer"],
+        )
+        with self.assertRaisesRegex(ValueError, "cannot rule out a library filament exclusion"):
+            self.index.target(row)
 
 
 class Evidence(unittest.TestCase):

@@ -17,7 +17,7 @@ NATIVE_FILES = (
     "engine/reference.cpp", "engine/bridge/cli_config.cpp", "engine/CMakeLists.txt",
     "native-build/build.ninja", "/resources/catalog.json", "native-build/reference",
 )
-CATALOG = "d04138d38e554d050c06930bb4b000fb68e9c0d7565fc11d7a1426b6eb3e2e9c"
+CATALOG = "a11af93c7d361aab783798e4ebc67a60fa8248e037b287901571ea8f221508b1"
 MOUNT = "--mount=type=bind,from=deps,source=/work/orca,target=/work/orca,readonly"
 BRIDGE = provenance.CLI / "candidate"
 # Compatibility setup is pinned in engines/orca/inputs.py. These are the
@@ -26,7 +26,7 @@ PATCHES = {
     BRIDGE / "initialize.patch": "e92a5b9e9d39ce8e1dd8fa3a6ee5b0f7408fd603b6947e1527bccc21246d5dcf",
     BRIDGE / "metadata.patch": "47e5aee16c716824bfcebb882190574b966b4ca88bb6cdea1389b3395cfafe51",
     HERE / "resolved.patch": "60af0048fc885199b00fe934422e4d13ea59252dd1f7c0d11dd7ab4eb4c248f8",
-    HERE / "session.patch": "7a5866948e5e4f7068823d80405d500c5b9a6da602eb0f51487d024329462538",
+    HERE / "session.patch": "189559ca6851ad504375f086660502469002d9fec0d4f1724f0d8da7efd1a412",
     HERE / "reference.patch": "63668ff9bdb0cfcaf71a3fccaaf1b3de22d8e8eef81b528ea6ccf78b5ebe4ad6",
 }
 
