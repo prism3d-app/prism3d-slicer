@@ -292,6 +292,37 @@ implicit firmware motion. It is neither a deposited-material comparison
 nor a print-quality bound. **No tolerance**: measurements are diagnostic
 only. The same full export checks still fail on either mismatch.
 
+The [first complete measurement](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52909238036/job/163802415451)
+at `34550806` found zero XY separation on `pair` (12,307 endpoints per
+export). On `nine`, 5,239,518 SDK vs 5,239,496 native endpoints gave
+**55.9743 mm at equal path progress on layer 696**. This is not the
+distance between printed features. For example, visiting the same two
+strokes in opposite order can produce a large value. One layer had
+unequal feed counts and one had a different non-feed, non-progress
+command projection. Check the separate Z, tool, temperature, fan,
+acceleration and unclassified counts; changes in interleaving may affect
+the combined projection even if the separate sequences match.
+
+The [coverage diagnostic](coverage.mjs) also compares the **sets** of
+positive-E, nonzero XY segments between consecutive endpoints within
+each layer. Use the fixed U1 relative extrusion convention; reject M82.
+Exclude travel, negative E, stationary priming and the connection from
+the previous layer. Search in both directions for the largest distance
+from any point on one set to the nearest segment in the other (symmetric
+Hausdorff distance). This ignores traversal order and repeated visits.
+
+- `maxCoverageLowerMm` is the largest sampled distance; `maxCoverageLayer`
+  identifies that sample. `maxCoverageUpperMm` bounds the scan, including
+  the interiors of segments. Refine until the interval is at most 0.0005 mm
+  wide per layer. This resolution is **not** an acceptance threshold.
+- `orderedPeakCoverageUpperMm` reports the upper bound on the layer with
+  the largest equal-progress separation, which may not be the layer
+  with the largest coverage gap.
+- `maxDepositLengthChangeMm` and `maxDepositEChange` report the largest
+  absolute layer differences in summed segment lengths and positive E.
+  They do not describe local material distribution, bead width, Z or
+  physical print error. Keep the full-output comparison authoritative.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).

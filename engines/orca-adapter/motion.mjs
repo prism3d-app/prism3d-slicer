@@ -1,4 +1,6 @@
 // Diagnostic for the fixed U1 exports only. No numeric tolerances.
+import { coverage } from "./coverage.mjs";
+
 const marker = Buffer.from("\n;LAYER_CHANGE\n");
 const scale = 100_000;
 
@@ -55,15 +57,26 @@ function coordinate(previous, word, relative) {
   return next;
 }
 
+function endpoint(layer, position, extrusion) {
+  const x = position.x / scale, y = position.y / scale;
+  const last = layer.points.at(-1);
+  const length = last ? Math.hypot(x - last.x, y - last.y) : 0;
+  layer.length += length;
+  const point = { x, y, distance: layer.length };
+  layer.points.push(point);
+  if (length && extrusion > 0) {
+    layer.segments.push({ a: last, b: point });
+    layer.depositLength += length;
+    layer.depositE += extrusion;
+  }
+}
+
 function move(layer, position, args) {
   const { X, Y, Z, E, F } = words(args);
   if (X !== undefined || Y !== undefined) {
     position.x = coordinate(position.x, X, position.relative);
     position.y = coordinate(position.y, Y, position.relative);
-    const x = position.x / scale, y = position.y / scale;
-    const last = layer.points.at(-1);
-    if (last) layer.length += Math.hypot(x - last.x, y - last.y);
-    layer.points.push({ x, y, distance: layer.length });
+    endpoint(layer, position, E);
   }
   if (E !== undefined) layer.extrusion += E;
   if (F !== undefined) layer.feeds.push(F);
@@ -78,6 +91,7 @@ function home(position, args) {
 }
 
 function positioning(position, op, args) {
+  if (op === "M82") throw Error("unexpected absolute extrusion");
   if (op === "G90" || op === "G91") position.relative = op === "G91";
   if (op === "G28") home(position, args);
   if (op === "G92" && (!args.length || args.some(word => /^[XY]/i.test(word)))) {
@@ -99,7 +113,10 @@ function consume(layer, position, command, startup) {
 function parseSection(bytes, start, end, position, number) {
   if (end - start > 8 * 1024 ** 2) throw Error("oversized motion layer");
   const text = bytes.toString("latin1", start, end);
-  const layer = { points: [], length: 0, feeds: [], extrusion: 0, progress: [], other: [] };
+  const layer = {
+    points: [], length: 0, feeds: [], extrusion: 0, progress: [], other: [],
+    segments: [], depositLength: 0, depositE: 0,
+  };
   for (const [index, line] of text.split("\n").entries()) {
     const command = line.split(";", 1)[0].trim();
     if (!command) continue;
@@ -132,12 +149,38 @@ function atVertices(source, target) {
   return maximum;
 }
 
+const classes = {
+  zLayers: /^Z-?\d+$/, toolLayers: /^T\d+$/, temperatureLayers: /^M(?:104|109|140|190)\b/,
+  fanLayers: /^M10[67]\b/, accelerationLayers: /^M204\b/,
+};
+
+function classify(commands) {
+  const groups = new Map();
+  for (const command of commands) {
+    const name = Object.keys(classes).find(key => classes[key].test(command)) ?? "unclassifiedLayers";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(command);
+  }
+  return groups;
+}
+
+function compareOther(a, b, stats) {
+  if (a.other.join("\n") === b.other.join("\n")) return;
+  stats.otherCommandLayers++;
+  stats.firstOtherLayer ??= stats.layers;
+  const left = classify(a.other), right = classify(b.other);
+  for (const key of [...Object.keys(classes), "unclassifiedLayers"]) {
+    if (left.get(key)?.join("\n") !== right.get(key)?.join("\n")) stats[key]++;
+  }
+}
+
 function compareWords(a, b, stats) {
-  if (a.other.join("\n") !== b.other.join("\n")) stats.otherCommandLayers++;
+  compareOther(a, b, stats);
   if (a.progress.join("\n") !== b.progress.join("\n")) stats.progressPayloadLayers++;
   stats.maxLayerEChange = Math.max(stats.maxLayerEChange, Math.abs(a.extrusion - b.extrusion) / scale);
   if (a.feeds.length !== b.feeds.length) {
     stats.unequalFeedCounts++;
+    stats.firstUnequalFeedLayer ??= stats.layers;
     return;
   }
   for (let i = 0; i < a.feeds.length; i++) {
@@ -145,12 +188,29 @@ function compareWords(a, b, stats) {
   }
 }
 
+function compareDeposits(a, b, stats) {
+  const { lower, upper } = coverage(a.segments, b.segments);
+  stats.controlSegments += a.segments.length;
+  stats.nativeSegments += b.segments.length;
+  stats.maxDepositLengthChangeMm = Math.max(stats.maxDepositLengthChangeMm, Math.abs(a.depositLength - b.depositLength));
+  stats.maxDepositEChange = Math.max(stats.maxDepositEChange, Math.abs(a.depositE - b.depositE) / scale);
+  if (lower > stats.maxCoverageLowerMm) {
+    stats.maxCoverageLowerMm = lower;
+    stats.maxCoverageLayer = stats.layers;
+  }
+  stats.maxCoverageUpperMm = Math.max(stats.maxCoverageUpperMm, upper);
+  if (stats.maxDistanceLayer === stats.layers) stats.orderedPeakCoverageUpperMm = upper;
+}
+
 export function compareMotion(control, native) {
   const stats = {
     layers: 0, controlPoints: 0, nativePoints: 0, unequalCounts: 0,
     maxDistanceMm: 0, maxDistanceLayer: null, maxLengthChangeMm: 0,
     maxLayerEChange: 0, maxFeedChange: 0, unequalFeedCounts: 0,
-    otherCommandLayers: 0, progressPayloadLayers: 0,
+    otherCommandLayers: 0, progressPayloadLayers: 0, firstOtherLayer: null, firstUnequalFeedLayer: null,
+    zLayers: 0, toolLayers: 0, temperatureLayers: 0, fanLayers: 0, accelerationLayers: 0, unclassifiedLayers: 0,
+    controlSegments: 0, nativeSegments: 0, maxDepositLengthChangeMm: 0, maxDepositEChange: 0,
+    maxCoverageLowerMm: 0, maxCoverageUpperMm: 0, maxCoverageLayer: null, orderedPeakCoverageUpperMm: 0,
   };
   const candidate = layers(native);
   for (const a of layers(control)) {
@@ -167,6 +227,7 @@ export function compareMotion(control, native) {
     }
     stats.maxLengthChangeMm = Math.max(stats.maxLengthChangeMm, Math.abs(a.length - b.length));
     compareWords(a, b, stats);
+    compareDeposits(a, b, stats);
   }
   if (!candidate.next().done) throw Error("extra native layer");
   return stats;

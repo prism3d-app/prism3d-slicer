@@ -10,20 +10,30 @@ from qualification.comparisons import gate
 
 from . import artifacts, capacity, evidence, reference_check as reference
 
-COUNTS = {
-    "layers", "controlPoints", "nativePoints", "unequalCounts", "unequalFeedCounts",
+OTHER = {"zLayers", "toolLayers", "temperatureLayers", "fanLayers", "accelerationLayers", "unclassifiedLayers"}
+COUNTS = OTHER | {
+    "layers", "controlPoints", "nativePoints", "controlSegments", "nativeSegments", "unequalCounts", "unequalFeedCounts",
     "otherCommandLayers", "progressPayloadLayers",
 }
-MAXIMA = {"maxDistanceMm", "maxLengthChangeMm", "maxLayerEChange", "maxFeedChange"}
+MAXIMA = {
+    "maxDistanceMm", "maxLengthChangeMm", "maxLayerEChange", "maxFeedChange",
+    "maxCoverageLowerMm", "maxCoverageUpperMm", "orderedPeakCoverageUpperMm",
+    "maxDepositLengthChangeMm", "maxDepositEChange",
+}
+LOCATIONS = {
+    "maxDistanceLayer": "maxDistanceMm", "maxCoverageLayer": "maxCoverageLowerMm",
+    "firstOtherLayer": "otherCommandLayers", "firstUnequalFeedLayer": "unequalFeedCounts",
+}
 
 
 def measurements(stats, layers):
-    if set(stats) != COUNTS | MAXIMA | {"maxDistanceLayer"}:
+    if set(stats) != COUNTS | MAXIMA | LOCATIONS.keys():
         raise ValueError("unexpected motion fields")
     for key in COUNTS:
         if type(stats[key]) is not int or stats[key] < 0:
             raise ValueError("invalid motion count")
     check_maxima(stats, layers)
+    check_coverage(stats)
     if stats["layers"] != layers or min(stats["controlPoints"], stats["nativePoints"]) < layers:
         raise ValueError("incomplete motion layers")
     return stats
@@ -33,15 +43,26 @@ def check_maxima(stats, layers):
     for key in MAXIMA:
         if type(stats[key]) not in (int, float) or not math.isfinite(stats[key]) or stats[key] < 0:
             raise ValueError("invalid motion maximum")
-    peak = stats["maxDistanceLayer"]
-    if not valid_peak(peak, stats["maxDistanceMm"], layers):
-        raise ValueError("invalid maximum layer")
+    for location, value in LOCATIONS.items():
+        if not valid_location(stats[location], stats[value], layers):
+            raise ValueError("invalid motion layer")
 
 
-def valid_peak(peak, distance, layers):
-    if distance == 0:
-        return peak is None
-    return type(peak) is int and 1 <= peak <= layers
+def valid_location(index, value, layers):
+    if value == 0:
+        return index is None
+    return type(index) is int and 1 <= index <= layers
+
+
+def check_coverage(stats):
+    for side in ("control", "native"):
+        if not 0 < stats[side + "Segments"] <= stats[side + "Points"] - stats["layers"]:
+            raise ValueError("invalid extrusion segment count")
+    lower, upper = stats["maxCoverageLowerMm"], stats["maxCoverageUpperMm"]
+    if not lower <= upper <= lower + 0.0005 or stats["orderedPeakCoverageUpperMm"] > upper:
+        raise ValueError("invalid extrusion distance bounds")
+    if max(stats[key] for key in OTHER) > stats["otherCommandLayers"]:
+        raise ValueError("inconsistent command classifications")
 
 
 def verify_case(root, capture, catalog, name, control):
