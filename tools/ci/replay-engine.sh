@@ -4,6 +4,7 @@ set -eu
 [ "$#" -eq 1 ] || exit 2
 case "$1" in
     orca-reference-amd64) exec sh engines/orca-adapter/verify-reference.sh --amd64 ;;
+    orca-reference-arm64) exec sh engines/orca-adapter/verify-reference.sh --arm64 ;;
     orca-compact-build)
         # Proposed digests only. Never pipe build output into a trusted lock.
         exec sh engines/orca-adapter/build.sh --compact

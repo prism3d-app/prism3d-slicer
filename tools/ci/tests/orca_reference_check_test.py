@@ -20,8 +20,8 @@ class NativeReplay(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def test_only_native_amd64_with_no_arguments_or_other_modes(self):
-        for args in ([], ["--arm64"], ["--amd64", "APP"], ["--amd64", "--capacity"]):
+    def test_only_native_architectures_with_no_arguments_or_other_modes(self):
+        for args in ([], ["--other"], ["--arm64", "--amd64"], ["--amd64", "APP"], ["--amd64", "--capacity"]):
             run = subprocess.run([*COMMAND, *args], capture_output=True)
             self.assertEqual(run.returncode, 2)
             self.assertIn(b"Usage:", run.stderr)
@@ -29,27 +29,34 @@ class NativeReplay(unittest.TestCase):
         run = subprocess.run([*COMMAND, "--amd64"], env=env, capture_output=True)
         self.assertEqual(run.returncode, 2)
         self.assertIn(b"Linux/X64", run.stderr)
+        env["RUNNER_ARCH"] = "X64"
+        run = subprocess.run([*COMMAND, "--arm64"], env=env, capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b"Linux/ARM64", run.stderr)
 
     def test_missing_partial_arm_or_stale_inputs_cannot_stage_a_launch(self):
         lock = self.root / "lock"
-        reviewed = check.LOCK.read_text()
-        with patch.object(check, "LOCK", lock):
+        reviewed = check.LOCKS["amd64"].read_text()
+        with patch.dict(check.LOCKS, amd64=lock):
             for bad in ("", reviewed.replace(DRIVER, check.capacity.NATIVE), reviewed + reviewed):
                 lock.write_text(bad)
                 with self.assertRaises(ValueError):
-                    check.stage(self.root)
+                    check.stage(self.root, "amd64")
+        with patch.dict(check.LOCKS, arm64=check.LOCKS["amd64"]):
+            with self.assertRaisesRegex(ValueError, "architecture"):
+                check.stage(self.root, "arm64")
         (self.root / "nine.stl").write_bytes(b"changed")
         with redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "nine.stl"):
-            check.stage(self.root)
+            check.stage(self.root, "amd64")
         self.assertNotIn("plate-check", (self.root / "Dockerfile").read_text())
 
     def test_actual_replay_shell_checks_pins_before_both_bounded_launches(self):
         # Use the real fixture generator; Docker records the staged file and
         # refuses the build. No fallback or evidence from a previous run.
         for name, body in (
-            ("uname", "echo Linux x86_64"),
+            ("uname", 'echo Linux "$MACHINE"'),
             ("docker", """
-if [ "$1" = info ]; then echo linux/amd64; exit; fi
+if [ "$1" = info ]; then echo linux/"$CPU"; exit; fi
 test "$1" = buildx
 echo "$*" > "$LOG/args"
 for arg in "$@"; do
@@ -63,19 +70,27 @@ exit 17
             path.chmod(0o755)
         env = {
             **os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "LOG": str(self.root),
-            "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64",
+            "RUNNER_OS": "Linux",
         }
-        run = subprocess.run([*COMMAND, "--amd64"], env=env, capture_output=True)
+        for cpu, machine, runner in (("amd64", "x86_64", "X64"), ("arm64", "aarch64", "ARM64")):
+            with self.subTest(cpu=cpu):
+                env.update(CPU=cpu, MACHINE=machine, RUNNER_ARCH=runner)
+                self.check_recipe(cpu, env)
+
+    def check_recipe(self, cpu, env):
+        run = subprocess.run([*COMMAND, f"--{cpu}"], env=env, capture_output=True)
         self.assertEqual(run.returncode, 17, run.stderr)
         self.assertEqual(run.stdout, b"")
+        self.assertIn(f"--platform linux/{cpu}", (self.root / "args").read_text())
         self.assertIn("--target plate-results --no-cache-filter plate-check", (self.root / "args").read_text())
         recipe = (self.root / "staged").read_text()
         self.assertEqual(recipe.count("timeout "), 2)
-        self.assertEqual(check.reviewed(), DRIVER)
+        self.assertEqual(check.reviewed(cpu), DRIVER if cpu == "amd64" else check.capacity.NATIVE)
         launch = recipe[recipe.index("FROM plate-native AS plate-check"):]
         guards, commands = launch.split("timeout -k 5 60 native-build/reference pair")
         for expected in (
             "USER 10001", "RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456",
+            "COPY --from=adapter reference-${TARGETARCH}.sha256 /reviewed.sha256",
             "cmp /reviewed.sha256 /identity.sha256", "sha256sum -c /reviewed.sha256",
             check.capacity.NINE, "ulimit -f 163840",
         ):
@@ -87,9 +102,10 @@ exit 17
 class NativeResults(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (self.root / "identity.sha256").write_bytes(check.LOCK.read_bytes())
+        (self.root / "identity.sha256").write_bytes(check.LOCKS["amd64"].read_bytes())
         self.base = self.root / "pair"
         self.base.with_suffix(".json").write_bytes(b'{"private":"profile"}')
+        self.settings = check.gate.sha(b'{"private":"profile"}')
         self.base.with_suffix(".stl").write_bytes(b"first")
         self.base.with_suffix(".moved.stl").write_bytes(b"second")
         self.base.with_suffix(".gcode.warnings").write_bytes(b"1000C001\n")
@@ -102,17 +118,19 @@ class NativeResults(unittest.TestCase):
         self.digest = check.capacity.native_digest(self.gcode)
         self.diagnostics = self.enterContext(redirect_stderr(io.StringIO()))
 
-    def plate(self, settings=None):
-        return check.plate(self.root, "pair", self.boxes, settings, self.size, self.digest)
+    def plate(self):
+        return check.plate(self.root, "pair", self.boxes, self.settings, self.size, self.digest)
 
-    def test_unverified_settings_are_not_a_pass_or_raw_capture(self):
+    def test_each_plate_needs_its_own_independent_settings_pin(self):
         measured = self.plate()
-        self.assertFalse(measured["settingsVerified"])
+        self.assertTrue(measured["settingsVerified"])
+        self.assertNotEqual(check.controls()["pair"][1], check.controls()["nine"][1])
+        self.assertEqual(check.controls()["pair"][1], check.PAIR_SETTINGS)
         self.assertEqual(measured["warnings"], ["1000C001"])
         self.assertEqual(measured["meshes"], list(self.boxes.values()))
         self.assertNotIn("profile", json.dumps(measured) + self.diagnostics.getvalue())
         with self.assertRaisesRegex(ValueError, "settings: expected"):
-            self.plate(check.compare.CLI)
+            check.plate(self.root, "pair", self.boxes, check.compare.CLI, self.size, self.digest)
         with patch.object(check, "OUTPUT_LIMIT", self.size - 1), self.assertRaisesRegex(ValueError, "out of bounds"):
             self.plate()
 
@@ -120,21 +138,22 @@ class NativeResults(unittest.TestCase):
         for suffix in (".stl", ".json", ".gcode", ".gcode.warnings"):
             (self.root / f"nine{suffix}").write_bytes(self.base.with_suffix(suffix).read_bytes())
         cases = {
-            "pair": (self.boxes, None, self.size, self.digest),
+            "pair": (self.boxes, self.settings, self.size, self.digest),
             "nine": ({".stl": self.boxes[".stl"]}, check.gate.sha(b'{"private":"profile"}'), self.size, self.digest),
         }
         with patch.object(check, "controls", return_value=cases), redirect_stdout(io.StringIO()) as output:
-            check.report(self.root)
+            check.report(self.root, "amd64")
         report = json.loads(output.getvalue())
         self.assertEqual(report["status"], "blocked")
         self.assertEqual(report["platform"], "linux/amd64")
         self.assertEqual(report["executable"], DRIVER)
-        self.assertFalse(report["pair"]["settingsVerified"])
+        self.assertTrue(report["pair"]["settingsVerified"])
         self.assertTrue(report["nine"]["settingsVerified"])
         self.assertNotIn("profile", output.getvalue())
 
     def test_drift_does_not_expose_raw_content(self):
         for suffix, change, reason in (
+            (".json", b'{"private":"unexpected-text"}', "settings"),
             (".stl", b"other", "meshes"), (".moved.stl", b"first", "meshes"),
             (".gcode.warnings", b"unexpected-text\n", "warning SHA-256"),
             (".gcode", self.gcode.read_bytes().replace(b"G1 X1", b"G1 X2"), "normalized"),
@@ -143,19 +162,22 @@ class NativeResults(unittest.TestCase):
             path = self.base.with_suffix(suffix)
             original = path.read_bytes()
             path.write_bytes(change)
+            self.diagnostics.seek(0)
+            self.diagnostics.truncate()
             with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, reason):
                 self.plate()
+            self.assertEqual("native stream " in self.diagnostics.getvalue(), suffix == ".gcode")
+            self.assertNotIn("G1 X", self.diagnostics.getvalue())
+            self.assertNotIn("unexpected-text", self.diagnostics.getvalue())
             path.write_bytes(original)
-        self.assertNotIn("G1 X", self.diagnostics.getvalue())
-        self.assertNotIn("unexpected-text", self.diagnostics.getvalue())
 
     def test_no_receipt_for_a_partial_plate_or_wrong_driver(self):
         with redirect_stdout(io.StringIO()) as output:
             with self.assertRaises(ValueError) as error:
-                check.report(self.root)
+                check.report(self.root, "amd64")
             self.assertIn("pair reference", str(error.exception))
             self.assertIn("nine reference", str(error.exception))
             (self.root / "identity.sha256").write_bytes(b"other driver")
-            with self.assertRaisesRegex(ValueError, "wrong AMD64"):
-                check.report(self.root)
+            with self.assertRaisesRegex(ValueError, "wrong native"):
+                check.report(self.root, "amd64")
         self.assertEqual(output.getvalue(), "")
