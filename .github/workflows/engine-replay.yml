@@ -10,6 +10,7 @@ on:
         required: true
         options:
           - orca-sdk-native
+          - orca-reference-native
           - prusa-stock-native
           - orca-sdk
           - orca-capacity
@@ -65,15 +66,21 @@ permissions:
 
 jobs:
   native:
-    if: inputs.experiment == 'orca-sdk-native' || inputs.experiment == 'prusa-stock-native'
+    if: endsWith(inputs.experiment, '-native')
     uses: ./.github/workflows/native-engines.yml
     with:
-      engine: ${{ inputs.experiment == 'orca-sdk-native' && 'orca-sdk' || 'prusa-stock' }}
+      engine: ${{ inputs.experiment }}
 
   replay:
-    if: inputs.experiment != 'orca-sdk-native' && inputs.experiment != 'prusa-stock-native'
-    runs-on: ${{ inputs.experiment == 'bambu-release' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    if: "!endsWith(inputs.experiment, '-native')"
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
+            inputs.experiment == 'bambu-release' && '["amd64"]' || '["arm64"]') }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,15 +88,10 @@ jobs:
           persist-credentials: false
       - name: Check native execution and record the environment
         env:
-          EXPERIMENT: ${{ inputs.experiment }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          if [ "$EXPERIMENT" = bambu-release ]; then
-            test "$(uname -m)" = x86_64
-            docker info --format '{{.Architecture}}:{{.CgroupVersion}}' | grep -Ex '(x86_64|amd64):2'
-          else
-            test "$(uname -m)" = aarch64
-            docker info --format '{{.Architecture}}:{{.CgroupVersion}}' | grep -Ex '(aarch64|arm64):2'
-          fi
+          sh tools/ci/native-platform.sh "$ARCH"
+          test "$(docker info --format '{{.CgroupVersion}}')" = 2
           docker buildx version
           df -h .
       - name: Fetch the historical release launcher for independent comparisons

@@ -309,8 +309,8 @@ layer reuse. Only checksum files leave BuildKit. On success, stdout
 contains nine `sha256sum` records in order:
 
 1. `prusa-check`, `build.sha256` (runtime manifest), `toolchain.tsv`,
-   `config-reference`, `stock-reference`. ARM64 must match its reviewed
-   native locks. AMD64 proposes **separate** native identities.
+   `config-reference`, `stock-reference`. Each host must match its own
+   native locks. The AMD64 controls are [separate](stock/amd64).
 2. `plan-compiler.wasm`, `config.wasm`, `plan-singleton.wasm`,
    `plan-stock.wasm`. Both CPUs must match all four existing locks.
    A prerequisite mismatch blocks downstream links. Inspect measured
@@ -320,8 +320,8 @@ Require two independent clean runs **per CPU at the same commit**.
 Compare all nine lines within each pair, then the four WASM records
 across pairs. Missing or translated runs and mismatches block review.
 These commands neither update pins nor run a candidate, evaluate a
-template or export printer files. Review native AMD64 pins separately
-before any replay. This is not evidence of plan parity or qualification.
+template or export printer files. This is not evidence of plan parity
+or qualification.
 
 Test the selectors without Docker using
 `python3 -B -m unittest tools.ci.tests.prusa_stock_build_test`.
@@ -331,6 +331,24 @@ Test the selectors without Docker using
 ```sh
 sh engines/prusaslicer/verify.sh --stock-plan
 ```
+
+This command uses the local native Linux AMD64 or ARM64 platform. The
+`prusa-stock-plan` dispatch runs both independently without emulation.
+The AMD64 locks reproduce all five native identities from two independent
+[first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52868577206/job/163667960021)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52868577206/job/163667959886)
+builds at `686d48bdb4a5299325094d5f9144f13c7aaceaf3`, also seen in
+[PR CI](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52865487840/job/163657620891).
+Each native resolver must reproduce the six settings originally measured
+on ARM64 in #164. The snapshot header identifies that original producer,
+not the current comparison host. Both CPUs use the same envelope and
+WASM pins; only the native binary, toolchain and runtime locks vary.
+
+After byte comparison with the host's own native plans, the browser
+harness checks the ten output digests against the [#173 control](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52852722042/job/163614149445).
+Hash the lowercase SHA-256 values for codes 0–9 in order, each followed
+by LF. A shared regression in native and WASM must not pass even if their
+results still agree. No template evaluation or printer-file export.
 
 The [native](stock/stock-reference.sha256) and [WASM](stock/plan-stock.sha256)
 locks match the two ARM64 builds at `36036424e5158b2e55b73c21280efb251dcf3af8`

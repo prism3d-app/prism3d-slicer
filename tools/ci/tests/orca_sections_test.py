@@ -182,6 +182,7 @@ class AdapterBuild(unittest.TestCase):
         for fragment in (
             "engines/orca/Dockerfile",
             "engines/orca/inputs.py",
+            "tools/ci/native-platform.sh",
             "tools/ci/*/Dockerfile.append",
             "tools/ci/orca_cli/*/Dockerfile.append",
         ):
