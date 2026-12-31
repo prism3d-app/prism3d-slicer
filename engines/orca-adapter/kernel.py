@@ -28,13 +28,23 @@ def tree_digest(root):
     return digest.hexdigest()
 
 
+def generated_files(root):
+    if root.is_symlink():
+        raise ValueError("unexpected symlink at generated kernel root")
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("unexpected symlink in generated kernel sources")
+        if not path.is_dir():
+            yield path
+
+
 def check_generated(build, wasm):
     # Muon's CMake patches a *copy*, not the checkout. On wasm32 only,
     # widen the vector size before subtracting one for an empty reverse loop.
     root = build / "libslic3r/patched"
-    entries = [p for p in root.rglob("*") if p.is_symlink() or not p.is_dir()]
+    entries = list(generated_files(root))
     expected = [root / ARACHNE] if wasm else []
-    if entries != expected or root.is_symlink() or any(p.is_symlink() for p in entries):
+    if entries != expected:
         raise ValueError(f"unexpected generated kernel sources in {build}")
     if wasm and hashlib.sha256(entries[0].read_bytes()).hexdigest() != WASM_COPY:
         raise ValueError("unreviewed wasm32 compatibility change")

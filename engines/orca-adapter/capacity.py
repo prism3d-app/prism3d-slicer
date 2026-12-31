@@ -6,15 +6,19 @@ WIDE = "866c4e2c99cb3cff4da554b31315e0219438cae762993ced72e285e4030ee5db"
 STANDARD = {"outputBytes": 512 * 1024, "scratchBytes": 8 * 1024**2, "timeoutMs": 60_000}
 
 
-def measurement(row, settings):
-    evidence = row["evidence"]
-    output = row["result"]["output"]
+def check_plate(row, settings):
     if row["placed"] != [WIDE] or row["layers"] != 5 or not row["printEnd"]:
         raise ValueError("wrong or incomplete capacity plate")
-    if gate.sha(evidence["settings"].encode()) != settings:
+    if gate.sha(row["evidence"]["settings"].encode()) != settings:
         raise ValueError("different capacity settings")
     if [e["code"] for e in row["events"] if e["op"] == "warning"] != ["orca.1000C001"]:
         raise ValueError("processor warning drift")
+
+
+def measurement(row, settings):
+    check_plate(row, settings)
+    evidence = row["evidence"]
+    output = row["result"]["output"]
     if evidence["postBytes"] != output["bytes"] or evidence["refusedGrowth"] or evidence["refusedOutput"]:
         raise ValueError("incomplete postprocessing")
     gate.check_digest(row["digest"])

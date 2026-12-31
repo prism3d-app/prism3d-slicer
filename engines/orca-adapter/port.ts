@@ -123,13 +123,17 @@ function events(emit: (event: SliceEvent) => void) {
   };
 }
 
+function validLimit(limit: number) {
+  return Number.isSafeInteger(limit) && limit >= 1 && limit <= maxOutput;
+}
+
 export function bind(engine: Native, index: number, scratchLimit: number) {
   if (scratchLimit > maxScratch) throw Error("Invalid scratch budget");
   const noSpace = engine._no_space();
   const scratch = Object.assign(boundScratch(engine.FS, scratchLimit, noSpace), { refusedOutput: 0 });
   const run: Port["run"] = (job, emit) => {
     const limit = job.maxOutputBytes;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxOutput) return { failure: "limit" };
+    if (!validLimit(limit)) return { failure: "limit" };
     const failure = stage(engine, job);
     if (failure) return { failure };
     const height = job.settings.process["layer_height"];
