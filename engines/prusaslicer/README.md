@@ -394,6 +394,8 @@ flags. No new stubs, permissive undefined-symbol flags or host callbacks.
 5. Require the exact #177 motion report before compiling the upstream
    seam placement units. Use the same flags and append their objects to
    the full fourth link, retaining its root and all prior dependencies.
+6. Require the exact #185 seam report, then append only upstream
+   `GCode/FindReplace.cpp` using the same compilation and strict link flags.
 
 Two ARM64 runs at `ed78a0630b7aaff55b7ed061dc93d3449496aa86`
 ([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52859176832/job/163636036671),
@@ -429,10 +431,24 @@ other changes. A count of 12 alone cannot pass. This is not a test of
 seam position, runtime memory or printer output. Storage, clock and
 template policy remain separate.
 
+Both #185 ARM64 jobs at `218e11669838a2488eba4cf764ba5b7390433bc8`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52869698666/job/163671762442),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52869711643/job/163671802618))
+matched all 330 report lines. The fifth link resolved the three placer
+methods and introduced nothing, leaving 12 unresolved symbols.
+
+The sixth link uses the Boost headers already in the pinned cross build.
+Require the added object to define the exact `GCodeFindReplace` constructor
+and `process_layer` signatures referenced by the verified fifth link.
+The remaining ten symbols must be unchanged; a new library dependency or
+an unrelated removal fails the check. This is a static link only. It does
+not supply substitution rules, evaluate regular expressions or authorize
+G-code rewriting, templates or exporter execution.
+
 Every probe must fail with unresolved symbols and leave no module.
 Other linker failures and unexpected success require review. Compare
-the 13 new object hashes and the resolved, introduced and remaining
-seam inventories across two fresh ARM64 jobs at one commit.
+the `FindReplace.o` hash and the resolved, introduced and remaining
+find/replace inventories across two fresh ARM64 jobs at one commit.
 Each inventory hashes the sorted unique mangled
 names, one per line including a final newline. Display labels omit
 arguments and collapse overloads; they are not the hash input. Only a

@@ -125,11 +125,12 @@ class ExportLink(unittest.TestCase):
                 link.report()
             extend.assert_called_once_with(ROOT, [], set(), "motion", link.MOTION, link.check_motion)
 
-    def test_compiles_distinct_motion_and_seam_units_with_the_existing_flags_only(self):
-        units = link.MOTION + link.SEAMS
+    def test_compiles_distinct_upstream_units_with_the_existing_flags_only(self):
+        self.assertEqual(link.FIND_REPLACE, ("GCode/FindReplace",))
+        units = link.MOTION + link.SEAMS + link.FIND_REPLACE
         with patch.object(subprocess, "run") as run, patch.object(link, "object_hash"):
             objects = link.compile_units(units)
-        self.assertEqual(len(set(objects)), 15 + 13)
+        self.assertEqual(len(set(objects)), 15 + 13 + 1)
         self.assertEqual(len(objects), run.call_count)
         for invocation, unit, obj in zip(run.call_args_list, units, objects):
             self.assertEqual(invocation.args[0], [
@@ -155,7 +156,7 @@ class ExportLink(unittest.TestCase):
         self.assertEqual([call.args[1] for call in inventory.call_args_list],
                          [{"motion"}, {"new_dependency"}, after])
 
-    def test_fifth_link_uses_the_verified_fourth_link_and_same_root(self):
+    def test_find_replace_rejects_seam_drift_before_compilation(self):
         base = [Path("Print.o"), Path("GCode.o")]
         motion = base + [Path("SeamScarf.o")]
         before = PLACER | {OUTPUT}
@@ -164,10 +165,49 @@ class ExportLink(unittest.TestCase):
         with patch.object(link, "BASELINE", first), patch.object(link, "MOTION_BASELINE", second), \
                 patch.object(link, "baseline", return_value=(ROOT, base, {"motion"})), \
                 patch.object(link, "extend", return_value=(motion, before)) as extend, \
-                redirect_stdout(io.StringIO()):
+                self.assertRaisesRegex(ValueError, "#185"):
             link.report()
         self.assertEqual(extend.call_count, 2)
         extend.assert_called_with(ROOT, motion, before, "seams", link.SEAMS, link.check_seams)
+
+    def test_sixth_link_extends_the_verified_seam_link_with_the_same_root(self):
+        control = io.StringIO()
+        pins = {}
+        for number, name in ((174, "BASELINE"), (177, "MOTION_BASELINE"), (185, "SEAM_BASELINE")):
+            pins[name] = hashlib.sha256(control.getvalue().encode()).hexdigest()
+            control.write(f"Verified #{number} baseline sha256={pins[name]}\n")
+        motion = [Path("Print.o"), Path("GCode.o"), Path("SeamScarf.o")]
+        seams = motion + [Path("SeamPlacer.o")]
+        remaining = {OUTPUT, "unresolved"}
+        with patch.multiple(link, **pins), \
+                patch.object(link, "baseline", return_value=(ROOT, [], set())), \
+                patch.object(link, "extend", side_effect=[(motion, PLACER), (seams, remaining), None]) as extend, \
+                redirect_stdout(io.StringIO()):
+            link.report()
+        self.assertEqual(extend.call_count, 3)
+        extend.assert_called_with(ROOT, seams, remaining, "find/replace", link.FIND_REPLACE, link.check_find_replace)
+
+    def test_find_replace_requires_exact_constructor_and_layer_only(self):
+        first = "_ZN6Slic3r16GCodeFindReplaceC1ERK5Value"
+        second = "_ZN6Slic3r16GCodeFindReplaceC2ERK5Value"
+        layer = "_ZN6Slic3r16GCodeFindReplace13process_layerERK5Value"
+        definitions = {first, second, layer}
+        remaining = {OUTPUT, "clock", "storage"}
+        for ctor in (first, second):
+            link.check_find_replace(remaining | {ctor, layer}, remaining, definitions)
+        before = remaining | {second, layer}
+        for args in (
+            (before | {first}, remaining, definitions),
+            (before - {layer}, remaining, definitions),
+            (before, remaining, definitions - {second}),
+            (before, remaining, (definitions - {layer}) | {layer + "i"}),
+            (before, remaining, definitions | {OUTPUT}),
+            (before, remaining | {layer}, definitions),
+            (before, remaining | {"new_dependency"}, definitions),
+            (before, (remaining - {"storage"}) | {"unexpected"}, definitions),
+        ):
+            with patch.object(link, "inventory"), self.assertRaises(ValueError):
+                link.check_find_replace(*args)
 
     def test_only_three_exact_seam_definitions_may_resolve_without_new_dependencies(self):
         remaining = {OUTPUT, "clock", "storage"}
