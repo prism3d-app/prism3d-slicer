@@ -41,6 +41,7 @@ const commands = {
   "prusa-stock-plan": "engines/prusaslicer/verify.sh --stock-plan",
   "prusa-export-link": "engines/prusaslicer/verify.sh --export-link",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
+  "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
   "snapmaker-fill-build": "engines/snapmaker-orca/run.sh --fill-build",
@@ -52,6 +53,7 @@ const commands = {
   "snapmaker-singleton-build": "engines/snapmaker-orca/run.sh --singleton-build",
   "snapmaker-singleton": "engines/snapmaker-orca/run.sh --singleton",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
+  "elegoo-release": "engines/elegoo-slicer/run.sh",
   "elegoo-print-build": "engines/elegoo-slicer/print/run.sh",
 };
 
@@ -214,6 +216,21 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
   expect(replay(command, report, 17).exitCode).toBe(17);
   for (const args of [["--extent"], ["--extent", "--capacity"], ["--extent", "--compact", "--capacity", "APP"]]) {
     expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", ...args]).exitCode).toBe(2);
+  }
+});
+
+test("release-only comparisons run the pinned AMD64 CLI without a translated source probe", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  const qemu = steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(strategy.matrix.arch).toContain(`endsWith(inputs.experiment, '-release') && '["amd64"]'`);
+  expect(steps.find(step => step.run?.includes("native-platform.sh")).env.ARCH).toBe("${{ matrix.arch }}");
+  for (const vendor of ["snapmaker", "elegoo", "bambu"]) {
+    const selector = `${vendor}-release`;
+    expect(qemu.if).not.toContain(selector);
+    const result = replay([selector], short, 17);
+    expect(result.exitCode).toBe(17);
+    expect(result.stderr.toString().trim()).toBe(commands[selector]);
+    expect(replay([selector, "--factory"], short).exitCode).toBe(2);
   }
 });
 
@@ -395,7 +412,7 @@ test("stock planner proposal and locked replay cannot substitute one another", (
   const { strategy, steps } = workflow.jobs.replay;
   expect(strategy["fail-fast"]).toBe(false);
   expect(strategy.matrix.arch).toContain(`'prusa-stock-plan' && '["amd64","arm64"]'`);
-  expect(strategy.matrix.arch).toContain(`'bambu-release' && '["amd64"]' || '["arm64"]'`);
+  expect(strategy.matrix.arch).toContain(`'["amd64"]' || '["arm64"]'`);
   expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("prusa");
   prusaLauncher("exit 17", (run, withoutLock) => {
     expect(withoutLock("--stock-plan").exitCode).toBe(1);

@@ -138,12 +138,14 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 
 Check the run's commit SHA, not just the branch name. Except for the
 [paired diagnostics](#native-engine-comparisons) and `prusa-stock-plan`, each dispatch gets
-a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `bambu-release`)
+a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `*-release`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
-individual timeouts or memory budgets. Only the vendor release controls
-for Bambu, Snapmaker and ELEGOO use amd64 translation. Do not treat their
-timings as native measurements.
+individual timeouts or memory budgets. The release-only jobs run the
+manufacturer's AMD64 CLI directly, with no emulation or source build.
+Separate ARM64 source comparisons still use translation for their AMD64
+vendor controls. Do not use those timings as native measurements or
+substitute a CLI result for a browser or source comparison.
 
 | `experiment` | Evidence |
 | --- | --- |
@@ -163,6 +165,8 @@ timings as native measurements.
 | `bambu-core` | Three [headless source launches](../engines/bambu-studio/core/README.md#source-repeatability) on native ARM64, then propose an observer digest without executing it |
 | `bambu-observer` | Require the separate [observer lock](../engines/bambu-studio/core/README.md#controlled-source-comparison) after the source series and compare writer, zero and box-center X seeds; no AppImage or QEMU |
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
+| `snapmaker-release` | [Snapmaker Orca U1](../engines/snapmaker-orca/README.md#manufacturer-only) release CLI twice on native AMD64; both receipts must match `native.json` |
+| `elegoo-release` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) release CLI on native AMD64; require the separate `ECC.json` and `ECC2.json` receipts |
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `prusa-optimized-build` | Apply the pinned SDK's [post-link optimizer](../engines/prusaslicer/README.md#optimized-planner-build-only) to the verified Prusa planner and print a proposed digest only |
 | `prusa-optimized` | Require the [reviewed optimized planner](../engines/prusaslicer/README.md#optimized-planner-replay) and replay the same native and browser checks, including the five expected refusals and seven-pass watchdog |

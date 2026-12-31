@@ -48,6 +48,7 @@ on:
           - prusa-stock-plan
           - prusa-export-link
           - snapmaker
+          - snapmaker-release
           - snapmaker-walls-build
           - snapmaker-walls
           - snapmaker-fill-build
@@ -59,6 +60,7 @@ on:
           - snapmaker-singleton-build
           - snapmaker-singleton
           - elegoo
+          - elegoo-release
           - elegoo-print-build
 
 permissions:
@@ -79,7 +81,7 @@ jobs:
       matrix:
         arch: >-
           ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
-            inputs.experiment == 'bambu-release' && '["amd64"]' || '["arm64"]') }}
+            endsWith(inputs.experiment, '-release') && '["amd64"]' || '["arm64"]') }}
     runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
