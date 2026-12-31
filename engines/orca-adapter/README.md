@@ -248,6 +248,43 @@ checking inputs, [classify](pair_trace.py) at most 256 KiB against the
 Rows have no tool, layer or command IDs. Do not assign a row to a final
 feed by value alone, or use this external-wall trace to explain infill.
 
+## Whole-plate motion diagnostic on native AMD64
+
+Run `sh engines/orca-adapter/verify.sh --motion-amd64` after the usual
+install and Playwright pull, or dispatch `orca-motion-amd64`. No app
+checkout, emulation, shared build cache between hosts or uploaded
+G-code is needed. This is **not** `--capacity` or a timing measurement.
+The standard short runs and the two native-only replays remain separate.
+
+On one AMD64 host, build the locked segmented worker and the independent
+AMD64 driver. Slice `pair` and `nine` once each through the packed SDK
+in offline Chromium. Only the Node harness reads the two native exports.
+Copy the verified large browser download in 1 MiB chunks before header
+normalization. Check the copied bytes against the SDK result and the
+native bytes against the host files. Require the SDK downloads to match
+the reviewed normalized controls also reproduced by **native ARM64**.
+This is an SDK/native comparison on AMD64, not execution of an ARM binary.
+
+The [comparison](motion.mjs) projects each printed layer onto the ordered
+G1 endpoints with explicit X and Y, including travel and wipes. Compare
+the two polylines at equal fractions of their respective total XY lengths.
+Between consecutive vertex fractions from either side, the displacement
+vector varies linearly, so the maximum distance occurs at a breakpoint.
+This includes extra intermediate vertices without shifting all subsequent
+command indices. A stationary path stays at its only location. Reject
+missing layers, partial axes, arcs and unsupported G1 words.
+
+Each `motion` row reports the largest such separation (`maxDistanceMm`,
+one-based `maxDistanceLayer`), largest absolute layer length difference,
+and largest absolute change in a layer's signed sum of E words (mm).
+`maxFeedChange` compares explicit F words by ordinal (mm/min) only where
+counts agree; `unequalFeedCounts` counts excluded layers. Report differences
+in the ordered M73 payloads and other commands (including Z) separately.
+The projection excludes startup, inter-layer connections, timing and
+implicit firmware motion. It is neither a deposited-material comparison
+nor a print-quality bound. **No tolerance**: measurements are diagnostic
+only. The same full export checks still fail on either mismatch.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).

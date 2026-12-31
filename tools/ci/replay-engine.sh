@@ -13,12 +13,13 @@ case "$1" in
         ;;
     orca-extent-build) exec sh engines/orca-adapter/extent-build.sh ;;
     orca-sections-build) exec sh engines/orca-adapter/build.sh --sections ;;
-    orca-sdk|orca-capacity|orca-compact-capacity|orca-extent-capacity|orca-sections-capacity|orca-tower)
+    orca-sdk|orca-motion-amd64|orca-capacity|orca-compact-capacity|orca-extent-capacity|orca-sections-capacity|orca-tower)
         docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
         variant=segmented
         case "$1" in
             orca-tower) exec sh tools/ci/orca_cli/run.sh target/app --tower ;;
             orca-sdk) set -- ;;
+            orca-motion-amd64) exec sh engines/orca-adapter/verify.sh --motion-amd64 ;;
             orca-capacity) set -- --capacity target/app ;;
             orca-compact-capacity|orca-extent-capacity|orca-sections-capacity)
                 variant=${1#orca-}

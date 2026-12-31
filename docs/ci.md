@@ -153,6 +153,7 @@ substitute a CLI result for a browser or source comparison.
 | `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
 | `orca-reference-amd64` | Run the [locked AMD64 pair/nine driver](../engines/orca-adapter/verify-reference.sh) offline. No browser, application checkout or release CLI. Check settings verification separately for each plate. |
 | `orca-reference-arm64` | Run the [matching ARM64 control](../engines/orca-adapter/README.md#locked-native-pairnine-comparison) at the same revision. Compare ordered per-layer command, XY and extrusion hashes even if the AMD64 export gate fails. |
+| `orca-motion-amd64` | [Measure both whole plates](../engines/orca-adapter/README.md#whole-plate-motion-diagnostic-on-native-amd64) using locked SDK and native exports on one AMD64 host. Raw files stay local. Read the `motion` rows even when the unchanged full export gate fails. |
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
 | `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-contraction-build` | Build and inspect the [eight ARM64 contraction combinations](../engines/orca-adapter/README.md#arm64-contraction-matrix-build-only) from the locked native driver. Repeat on a fresh host. No slicing or executable export. |

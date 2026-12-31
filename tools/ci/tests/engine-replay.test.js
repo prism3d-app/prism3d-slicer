@@ -10,6 +10,7 @@ const commands = {
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
   "orca-reference-arm64": "engines/orca-adapter/verify-reference.sh --arm64",
+  "orca-motion-amd64": "engines/orca-adapter/verify.sh --motion-amd64",
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
@@ -236,6 +237,15 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
   for (const args of [["--extent"], ["--extent", "--capacity"], ["--extent", "--compact", "--capacity", "APP"]]) {
     expect(Bun.spawnSync(["sh", "engines/orca-adapter/verify.sh", ...args]).exitCode).toBe(2);
   }
+});
+
+test("motion diagnostics run only on native AMD64 and propagate the exact export failure", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy.matrix.arch).toContain(`inputs.experiment == 'orca-motion-amd64' && '["amd64"]'`);
+  expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("orca-motion");
+  expect(steps.find(step => step.with?.repository).if).not.toContain("orca-motion");
+  expect(replay(["orca-motion-amd64"], {}, 17).exitCode).toBe(17);
+  expect(replay(["orca-motion-amd64", "APP"], {}).exitCode).toBe(2);
 });
 
 test.each(["amd64", "arm64"])("the %s reference cannot select a browser, release, app or alternate CPU", cpu => {
