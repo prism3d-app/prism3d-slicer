@@ -62,16 +62,20 @@ def measure(capture, jobs):
     return result
 
 
-def check_receipt(resources):
-    if "deadline" in resources or "scratchProbe" in resources or "nine" in resources["standard"]["failures"]:
-        raise ValueError("mixed workload and watchdog evidence")
-    facts = resources["envelope"]
+def check_budget(facts):
     if facts["budget"] != BUDGET or facts["containerBytes"] != MEMORY:
         raise ValueError("wrong workload budget")
     if not 0 < facts["finalBlockBytes"] <= facts["outputBytes"] <= BUDGET["outputBytes"]:
         raise ValueError("wrong workload output")
     if not 0 < facts["scratchBytes"] <= BUDGET["scratchBytes"]:
         raise ValueError("wrong workload scratch")
+
+
+def check_receipt(resources):
+    if "deadline" in resources or "scratchProbe" in resources or "nine" in resources["standard"]["failures"]:
+        raise ValueError("mixed workload and watchdog evidence")
+    facts = resources["envelope"]
+    check_budget(facts)
     first, retry = resources["downloadMs"]
     check_time(first)
     check_time(retry)

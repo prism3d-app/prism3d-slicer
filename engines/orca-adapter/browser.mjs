@@ -257,6 +257,15 @@ async function standardCases(job) {
   return { results, repeat, refusals: rejected, large, expanded };
 }
 
+function logAttempt(example, row, current) {
+  const { name, bulk } = example;
+  console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", current);
+  if (bulk === "workload" || ["nine", "nine-deadline", "nine-scratch"].includes(name)) {
+    console.error(name, "attempt", JSON.stringify(nineAttempt(row)));
+  }
+  if (bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -294,11 +303,7 @@ try {
       assert.equal(page.workers().length, 0);
     }
     if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
-    console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
-    if (example.bulk === "workload" || ["nine", "nine-deadline", "nine-scratch"].includes(name)) {
-      console.error(name, "attempt", JSON.stringify(nineAttempt(row)));
-    }
-    if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
+    logAttempt(example, row, await memory("current"));
     return row;
   }
   const cases = await (motion ? motionCases(job) : standardCases(job));
