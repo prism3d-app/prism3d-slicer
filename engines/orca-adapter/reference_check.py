@@ -47,7 +47,7 @@ def bounded(path, limit):
     return data
 
 
-def plate(root, name, meshes, settings, expected_bytes, expected_digest):
+def plate(root, name, meshes, settings, expected_bytes, expected_digest, *, motion=None):
     base = root / name
     raw = bounded(base.with_suffix(".json"), compare.LIMIT)
     if not isinstance(json.loads(raw), dict):
@@ -68,6 +68,8 @@ def plate(root, name, meshes, settings, expected_bytes, expected_digest):
     observed["warnings"] = [WARNING.decode().strip()]
     check_fields(name, observed, meshes=list(meshes.values()), settings=settings)
     observed["settingsVerified"] = True
+    if motion is not None:
+        print("motion", name, json.dumps(motion[name], sort_keys=True), file=sys.stderr)
     if name == "pair":
         counts = pair_trace.summarize(bounded(base.with_suffix(".trace"), 256 * 1024))
         print("pair trace", json.dumps(counts, sort_keys=True), file=sys.stderr)
@@ -96,7 +98,7 @@ def controls():
     }
 
 
-def report(root, arch):
+def report(root, arch, *, motion=None):
     executable = reviewed(arch)
     if bounded(root / "identity.sha256", 4096) != LOCKS[arch].read_bytes():
         raise ValueError("wrong native build identities")
@@ -104,7 +106,7 @@ def report(root, arch):
     failures = []
     for name, expected in controls().items():
         try:
-            result[name] = plate(root, name, *expected)
+            result[name] = plate(root, name, *expected, motion=motion)
         except (OSError, ValueError) as error:
             failures.append(f"{name} reference: {error}")
     if failures:

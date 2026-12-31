@@ -9,7 +9,5 @@ esac
 require_native "linux/$arch"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-node qualification/resources/reuse/fixtures.mjs "$stage" --full >&2
-python3 -B -m engines.orca-adapter.reference_check stage "$stage" "$arch"
-reference_build "linux/$arch" "$stage" --target plate-results --no-cache-filter plate-check
+capture_reference "$stage" "$arch"
 python3 -B -m engines.orca-adapter.reference_check report "$stage/result" "$arch"

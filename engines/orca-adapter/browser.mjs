@@ -5,9 +5,12 @@ import { chromium } from "playwright";
 import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
 import { profile } from "./memory.mjs";
+import { compareMotion, copyDownload } from "./motion.mjs";
 
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 assert.equal(platform, process.argv[3], "wrong Playwright platform");
+const motion = process.argv[2] === "--motion";
+if (motion) assert.equal(platform, "linux/amd64");
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -128,18 +131,32 @@ async function invoke(page, example, enter) {
   try {
     enter?.("inspect");
     const downloaded = await handle.evaluate(row => row.output !== undefined);
+    // inspectOutput consumes the original buffer. Copy it only for the
+    // separate motion experiment, never during the capacity measurements.
+    const copy = motion && downloaded ? await copyDownload(handle) : null;
     const inspection = downloaded ? await handle.evaluate(inspectOutput) : null;
     const row = await handle.jsonValue();
     if (inspection) Object.assign(row, inspection);
+    if (motion && row.result) {
+      const control = copy ?? Buffer.from(row.gcode);
+      assert.equal(hash(control), row.result.output.sha256);
+      const native = await readFile(`${root}/${example.name}.gcode`);
+      row.nativeSha256 = hash(native);
+      row.motion = compareMotion(control, native);
+    }
     return row;
   } finally {
     await handle.dispose();
   }
 }
 
+function bulk(points) {
+  return { points: Array.from(points), bulk: true, limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
+}
+
 async function capacity(job, points, layers) {
   const name = layers === 700 ? "nine" : "wide";
-  const example = { points: Array.from(points), bulk: true, limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
+  const example = bulk(points);
   const first = await job(name, example);
   checkBulk(first, layers);
   const limit = first.result.output.bytes, scratchLimit = first.evidence.scratchBytes;
@@ -196,6 +213,35 @@ function checkBulk(row, layers) {
   assert.equal(row.evidence.postBytes, row.result.output.bytes);
 }
 
+async function motionCases(job) {
+  const pair = await job("pair", fixturesByName.pair);
+  completed("pair", pair);
+  const large = await job("nine", bulk(nine));
+  checkBulk(large, 700);
+  return { pair, nine: large };
+}
+
+async function standardCases(job) {
+  const results = {}, repeat = {};
+  const large = process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
+  const expanded = await capacity(job, wide, 5);
+  for (const [name, input] of Object.entries(fixturesByName)) {
+    const row = await job(name, { ...input, mode: "conformance" });
+    completed(name, row);
+    assert.equal(row.evidence.conformance, 1, name);
+    results[name] = row;
+  }
+  const rejected = await refusals(job, results);
+  for (const [name, input] of Object.entries(fixturesByName)) {
+    const row = await job(name, { ...input, limit: results[name].result.output.bytes });
+    completed(name, row);
+    assert.deepEqual(row.result.recipe, results[name].result.recipe);
+    assert.deepEqual(row.estimates, results[name].estimates);
+    repeat[name] = row;
+  }
+  return { results, repeat, refusals: rejected, large, expanded };
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -218,12 +264,11 @@ try {
     return route.abort();
   });
   await page.goto(origin + "/");
-  const results = {}, repeat = {};
   let launches = 0;
   async function job(name, options = {}) {
     const example = { ...base, ...options, name };
     const start = performance.now();
-    const row = name === "nine"
+    const row = name === "nine" && !motion
       ? await profile(page, enter => invoke(page, example, enter))
       : await invoke(page, example);
     row.elapsedMs = performance.now() - start;
@@ -238,22 +283,7 @@ try {
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
-  const large = process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
-  const expanded = await capacity(job, wide, 5);
-  for (const [name, input] of Object.entries(fixturesByName)) {
-    const row = await job(name, { ...input, mode: "conformance" });
-    completed(name, row);
-    assert.equal(row.evidence.conformance, 1, name);
-    results[name] = row;
-  }
-  const rejected = await refusals(job, results);
-  for (const [name, input] of Object.entries(fixturesByName)) {
-    const row = await job(name, { ...input, limit: results[name].result.output.bytes });
-    completed(name, row);
-    assert.deepEqual(row.result.recipe, results[name].result.recipe);
-    assert.deepEqual(row.estimates, results[name].estimates);
-    repeat[name] = row;
-  }
+  const cases = await (motion ? motionCases(job) : standardCases(job));
   await Promise.all(closed);
   assert.equal(closed.length, launches);
   assert.equal(page.workers().length, 0);
@@ -262,7 +292,7 @@ try {
   assert.ok(peak > 0 && peak <= await memory("max"));
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
   const clientSha256 = hash(assets.get("/consumer.js"));
-  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, results, repeat, peak, refusals: rejected, large, expanded }));
+  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, ...cases }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();
