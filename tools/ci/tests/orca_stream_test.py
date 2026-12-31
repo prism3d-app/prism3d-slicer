@@ -28,7 +28,47 @@ class NativeStreams(unittest.TestCase):
         text = output.getvalue()
         for forbidden in ("private", "M104", "G1 ", "PRINT_END"):
             self.assertNotIn(forbidden, text)
-        return [json.loads(line.removeprefix("native stream ")) for line in text.splitlines()]
+        return [json.loads(line.removeprefix("native stream ")) for line in text.splitlines()
+                if line.startswith("native stream ")]
+
+    def details(self, data, plate="pair"):
+        self.path.write_bytes(data)
+        output = io.StringIO()
+        trace.emit(self.path, plate, output)
+        text = output.getvalue()
+        for private in ("PRIVATE", "G1 ", "X10", "E0.4", "::error::"):
+            self.assertNotIn(private, text)
+        return [json.loads(line.removeprefix("native detail ")) for line in text.splitlines()
+                if line.startswith("native detail ")]
+
+    def test_first_divergences_are_indexed_by_command_and_role(self):
+        marker = b";LAYER_CHANGE\n"
+        data = marker + b"G1 X10\n" + marker + (
+            b";TYPE:Inner wall\nG1 X10 Y8 E0.4 F100\n"
+            b";WIPE_START\nG1 F111\n;WIPE_END\nG1 X11\n"
+            b";TYPE:PRIVATE\nM73 P3 R1\n::error::PRIVATE\n"
+        )
+        batch, = self.details(data)
+        self.assertEqual((batch["plate"], batch["layer"], batch["first"]), ("pair", 2, 1))
+        first, wipe, after, progress, unknown = batch["rows"]
+        self.assertEqual(first[:2], ["Inner wall", "G1"])
+        self.assertEqual(wipe[:2], ["wipe", "G1"])
+        self.assertEqual(after[:2], ["Inner wall", "G1"])
+        self.assertEqual(progress[:2], ["other", "M73"])
+        self.assertEqual(unknown[:2], ["other", "other"])
+        for before, changed, field in ((b"X10", b"X11", 3), (b"E0.4", b"E0.5", 4), (b"F100", b"F101", 5)):
+            different = self.details(data.replace(before, changed))[0]["rows"][0]
+            self.assertEqual([i for i in range(6) if first[i] != different[i]], [2, field])
+
+    def test_detail_is_bounded_and_only_covers_the_reviewed_windows(self):
+        data = (b";LAYER_CHANGE\n" + b"G1 X10 Y8 E0.4\n" * 65) * 30
+        batches = self.details(data, "nine")
+        self.assertEqual(
+            [(b["layer"], b["first"], len(b["rows"])) for b in batches],
+            [(layer, ordinal, count) for layer in (1, 4, 29) for ordinal, count in ((1, 64), (65, 1))],
+        )
+        with self.assertRaisesRegex(ValueError, "detail"):
+            self.details(b";LAYER_CHANGE\n" * 2 + b"G1 X10\n" * 1025)
 
     def test_report_startup_and_each_layer_without_printing_commands(self):
         rows = self.rows(self.data)
