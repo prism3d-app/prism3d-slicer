@@ -2,6 +2,7 @@
 
 import json
 import sys
+from itertools import product
 from pathlib import Path
 
 from engines.orca.inputs import verified
@@ -49,24 +50,25 @@ def report(root):
     if reference.bounded(root / "fma.sha256", 4096) != LOCK.read_bytes():
         raise ValueError("wrong FMA identities")
     baseline, failures = {}, []
-    for mode in MODES:
-        for name, (meshes, settings, size, digest) in reference.controls().items():
-            actual, normalized, rows = replay.measure(root / mode, name, meshes, settings)
-            output = (actual, normalized)
-            if mode == "base":
-                if output != results.AMD64[name]:
-                    raise ValueError(f"unexpected AMD64 baseline for {name}")
-                baseline[name] = rows
-            record = {
-                "mode": mode, "plate": name, "driver": pins[f"fma/{mode}"],
-                "bytes": actual, "normalized": normalized,
-                "matchesPrediction": output == prediction(mode, name, (size, digest)),
-                "matchesControl": output == (size, digest),
-                "vsBase": replay.compare_layers(rows, baseline[name]),
-            }
-            print("fma", json.dumps(record, sort_keys=True), file=sys.stderr)
-            if not record["matchesControl"]:
-                failures.append(f"{mode}/{name}")
+    controls = reference.controls()
+    for mode, name in product(MODES, controls):
+        meshes, settings, size, digest = controls[name]
+        actual, normalized, rows = replay.measure(root / mode, name, meshes, settings)
+        output = (actual, normalized)
+        if mode == "base":
+            if output != results.AMD64[name]:
+                raise ValueError(f"unexpected AMD64 baseline for {name}")
+            baseline[name] = rows
+        record = {
+            "mode": mode, "plate": name, "driver": pins[f"fma/{mode}"],
+            "bytes": actual, "normalized": normalized,
+            "matchesPrediction": output == prediction(mode, name, (size, digest)),
+            "matchesControl": output == (size, digest),
+            "vsBase": replay.compare_layers(rows, baseline[name]),
+        }
+        print("fma", json.dumps(record, sort_keys=True), file=sys.stderr)
+        if not record["matchesControl"]:
+            failures.append(f"{mode}/{name}")
     if failures:
         raise ValueError("full export mismatch: " + ", ".join(failures))
 
