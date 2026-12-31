@@ -510,6 +510,45 @@ and the staged recipe and script digests across hosts before reviewing
 any proposed locks. No variant runs during this experiment. Any future
 execution needs a separate CPU capability check and verified identities.
 
+## AMD64 reverse replay
+
+The [five executable pins](fma.sha256), build recipe and object report
+come from [first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52932565960/job/163878727433)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52932573733/job/163878752575)
+at `b456df19fdaaf776706fa5c12d4d4244f78d0faf`. The two AMD64 hosts
+reproduced all ten object records. The specialized width and spacing
+objects had three and one scalar single-precision fused instructions
+respectively. Neither the original nor the AVX-only objects had any.
+These are static counts, not evidence that the instructions ran.
+
+Run `sh engines/orca-adapter/fma-replay.sh` or dispatch `orca-fma-replay`
+on native Linux AMD64. This opt-in experiment requires Linux to advertise
+both AVX and FMA on **every** processor inside the uncached execution
+stage. No emulation, fallback, caller-selected subset or added CPU
+requirement for the ordinary AMD64 reference. Check the complete manifest,
+all five executables, object report and generated mesh before launching
+even the baseline. Run as the unprivileged reference user, offline, with
+the same 60 s / 480 s deadlines and 160 MiB file limit.
+
+Read the ten `fma` records from the [comparison](fma_replay.py). The
+unmodified `base` must reproduce both earlier AMD64 failures. `vsBase`
+compares the layer projections to that **AMD64** run, not the ARM64
+`111` run. `matchesPrediction` tests the following hypothesis from the
+independent ARM64 matrix, with clipping off:
+
+| AMD64 probe | Predicted ARM64 mode | Expected original output matches |
+| --- | --- | --- |
+| `base`, `avx` | `000` | Neither |
+| `width` | `100` | Pair only |
+| `flow` | `010` | Neither |
+| `both` | `110` | Both |
+
+Only `matchesControl` compares length and normalized digest to the
+original reviewed exports. A complete run that confirms every prediction
+will **still exit nonzero** with seven full-export mismatches. Check each
+row rather than treating failure alone as evidence. Even a match does
+not replace an independent native reference or qualify the worker.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the
