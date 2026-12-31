@@ -2,8 +2,8 @@
 
 **Blocked.** The [public SDK](../../docs/sdk.md) and [adapter SDK](../../families/slic3r/README.md)
 are usable independently of this build. This is a test binding, not an
-installable engine. There is no reviewed worker lock for the new build yet.
-Do not use old output matches, timings or memory figures for it.
+installable engine. The reviewed lock permits offline SDK testing only.
+Do not use old output matches, timings or memory figures for this build.
 
 ## What enters the build
 
@@ -49,6 +49,11 @@ architectures per [SLC-0003](../../docs/adr/0003-native-reference.md).
 Only then add `upstream.sha256` in review order: `catalog.json`, `plate.mjs`,
 `plate.wasm`, `test.worker.js`. The SDK check builds from source and fails
 before starting Chromium if the lock is absent, incomplete, retired or stale.
+The initial [lock](upstream.sha256) records the identical artifacts from
+[four independent clean builds](https://github.com/prism3d-app/prism3d-slicer/actions/runs/53028415328)
+at `854b57f4cdef5a56245c90a6f0f13d5d06c575f7`. Both runners on each CPU
+verified the source tree and the wasm32 exception. These were build-only
+jobs; their agreement is not evidence about the G-code or resource usage.
 
 ```sh
 sh tools/ci/native-replay.sh orca-sdk amd64
