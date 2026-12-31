@@ -137,7 +137,8 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 ```
 
 Check the run's commit SHA, not just the branch name. Except for the
-[paired diagnostics](#native-engine-comparisons) and `prusa-stock-plan`, each dispatch gets
+[paired diagnostics](#native-engine-comparisons), `prusa-stock-plan` and
+`orca-portable-build`, each dispatch gets
 a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `*-release`,
 `orca-reference-amd64`, `orca-motion-amd64`, `orca-fma-build` and `orca-fma-replay`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
@@ -160,6 +161,7 @@ substitute a CLI result for a browser or source comparison.
 | `orca-contraction-replay` | [Run the locked combinations](../engines/orca-adapter/README.md#arm64-contraction-replay) on both plates offline. Compare the 16 summaries; full output drift still exits nonzero. |
 | `orca-fma-build` | [Build the reverse AMD64 experiment](../engines/orca-adapter/README.md#amd64-reverse-experiment-build-only) twice on fresh hosts. Five driver hashes and two object records per variant; no slicing or executable export. |
 | `orca-fma-replay` | [Replay all five locked AMD64 drivers](../engines/orca-adapter/README.md#amd64-reverse-replay) with CPU guards. Compare the ten rows with the ARM64 predictions and the original controls separately. |
+| `orca-portable-build` | [Build the explicit width and spacing candidate](../engines/orca-adapter/README.md#portable-width-and-spacing-build-only) on both native CPUs. Repeat on fresh hosts. Inspect digests and instructions only; no engine launch. |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
 | `orca-extent-build` | Verify the compact SDK control and print four proposed [export storage](../engines/orca-adapter/README.md#compact-export-storage-replay) digests only; compare two fresh jobs at one SHA before review |
 | `orca-extent-capacity` | Require the separate extent worker lock and full SDK capacity checks; compare the phase, peak and output results with a fresh `orca-compact-capacity` job at the same SHA |

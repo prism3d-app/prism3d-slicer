@@ -549,6 +549,33 @@ will **still exit nonzero** with seven full-export mismatches. Check each
 row rather than treating failure alone as evidence. Even a match does
 not replace an independent native reference or qualify the worker.
 
+## Portable width and spacing (build only)
+
+The hardware experiment requires AVX and FMA on AMD64. The
+[portable candidate](portable_build.py) instead requests one binary32
+rounding with `std::fmaf` at the three width conversions and one
+spacing calculation. `unscale<float>` still rounds before the width
+correction. Disable implicit contraction in `VariableWidth.cpp` and
+`Flow.cpp` only. Leave the Clipper2 control, CPU target, independent
+driver inputs, browser worker and original acceptance checks alone.
+This is a disposable native candidate, not a replacement oracle.
+
+Run `sh engines/orca-adapter/portable-build.sh` from the root on each
+native Linux host, or dispatch `orca-portable-build` twice at the
+same revision. The [build](portable.Dockerfile) checks the unmodified
+architecture-specific reference first. Only the candidate source,
+build plan, object, code-generation report and executable **digests**
+and static code-generation counts leave the build. No slicing occurs.
+
+- Compare the two edited source digests across CPUs. Compare the full
+  eight-record manifest and recipe within each pair of fresh runners.
+- On baseline AMD64 both edited objects must import `fmaf` and contain
+  no hardware FMA instructions. The math library may choose a hardware
+  implementation at runtime; this check does not prove execution on a
+  CPU without FMA. On ARM64 inspect fused instructions in both objects.
+- Review identities before execution. Matching arithmetic on these two
+  fixtures would not itself establish release parity or qualification.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the
