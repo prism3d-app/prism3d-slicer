@@ -1,8 +1,46 @@
 """Independent binary32 and negative trace controls for the U1 wipe experiment."""
 
+import math
+import subprocess
 import unittest
+from fractions import Fraction
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools.ci.orca_cli.wipe.width import check_trace, outer_wall
+from tools.ci.orca_cli.channel.decisions import grid, west_hit
+from tools.ci.orca_cli.wipe.width import binary32, check_trace, outer_wall
+
+
+class ContractionProbe(unittest.TestCase):
+    def test_native_separate_and_explicit_fused_controls(self):
+        # Do not require Clang or an FMA instruction from the host compiler.
+        # The optional target-specific disassembly is in wipe/contraction.md.
+        source = Path("tools/ci/orca_cli/wipe")
+        with TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "probe"
+            subprocess.run(
+                [
+                    "c++", "-std=c++17", "-O2", "-ffp-contract=off", "-fno-lto",
+                    source / "contraction.cpp", source / "contraction_main.cpp", "-o", probe,
+                ],
+                check=True,
+            )
+            rows = subprocess.check_output([probe], text=True).splitlines()
+        for contracted, row in zip((False, True), rows, strict=True):
+            _, (width, area, _, feed) = outer_wall(contracted)
+            self.assertEqual(
+                tuple(map(float.fromhex, row.split())),
+                (width, area, feed, grid(contracted)[0], west_hit(contracted)[1]),
+            )
+
+    def test_fusing_only_the_area_subtraction_preserves_both_box_results(self):
+        # Force just the inner double multiply-subtract to round once.
+        # The outer product still narrows to binary32 at the return.
+        corner = Fraction(1 - math.pi / 4)
+        for contracted in (False, True):
+            (_, _, height, width), (_, area, _, _) = outer_wall(contracted)
+            inner = float(Fraction(width) - Fraction(height) * corner)
+            self.assertEqual(binary32(height * inner), area)
 
 
 class WipeTrace(unittest.TestCase):
