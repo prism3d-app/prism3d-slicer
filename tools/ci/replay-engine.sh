@@ -7,6 +7,7 @@ case "$1" in
     orca-contraction-replay) exec sh engines/orca-adapter/contraction-replay.sh ;;
     orca-fma-build) exec sh engines/orca-adapter/fma-build.sh ;;
     orca-fma-replay) exec sh engines/orca-adapter/fma-replay.sh ;;
+    orca-portable-build) exec sh engines/orca-adapter/portable-build.sh ;;
     orca-reference-amd64) exec sh engines/orca-adapter/verify-reference.sh --amd64 ;;
     orca-reference-arm64) exec sh engines/orca-adapter/verify-reference.sh --arm64 ;;
     orca-compact-build)

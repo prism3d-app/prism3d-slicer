@@ -9,6 +9,7 @@ const commands = {
   "orca-contraction-replay": "engines/orca-adapter/contraction-replay.sh",
   "orca-fma-build": "engines/orca-adapter/fma-build.sh",
   "orca-fma-replay": "engines/orca-adapter/fma-replay.sh",
+  "orca-portable-build": "engines/orca-adapter/portable-build.sh",
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
   "orca-reference-arm64": "engines/orca-adapter/verify-reference.sh --arm64",
@@ -163,6 +164,15 @@ test.each(["build", "replay"])("the reverse FMA %s requires native AMD64", mode 
   expect(steps.find(step => step.with?.repository).if).not.toContain("orca-fma");
   expect(replay([name, "APP"], {}).exitCode).toBe(2);
   expect(replay([name], {}, 17).exitCode).toBe(17);
+});
+
+test("portable rounding builds on both native CPUs without translation or a host app", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy.matrix.arch).toContain(`inputs.experiment == 'orca-portable-build' && '["amd64","arm64"]'`);
+  expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("orca-portable");
+  expect(steps.find(step => step.with?.repository).if).not.toContain("orca-portable");
+  expect(replay(["orca-portable-build", "APP"], {}).exitCode).toBe(2);
+  expect(replay(["orca-portable-build"], {}, 17).exitCode).toBe(17);
 });
 
 test("native replay schedules both architectures without translation, an app checkout or a worker fallback", async () => {
