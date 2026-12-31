@@ -76,8 +76,6 @@ def orca(report, arch, *, full=False, variant="segmented"):
         shared["nine"] = {key: nine[key] for key in ("mesh", "layers", "normalized", "recipe", "estimates", "warnings")}
         shared["standard"] = resources["standard"]["failures"]
         shared["refusals"] = {name: row["failure"] for name, row in resources["refusals"].items()}
-        if variant == "sections":
-            shared["sections"] = resources["sections"]
     return shared
 
 
@@ -187,8 +185,10 @@ def record_sections(reports, arch):
     for variant in ("segmented", "sections"):
         print("SDK variant", variant)
         shared[variant], local[variant] = record_orca(reports[variant], arch, True, variant)
+        shared[variant]["wide"]["recipe"] = reports[variant]["capacity"]["wide"]["recipe"]
     if local["segmented"]["drivers"] != local["sections"]["drivers"]:
         raise ValueError("different native controls")
+    shared["sections"]["sections"] = reports["sections"]["capacity"]["sections"]
     print("section work", json.dumps(shared["sections"]["sections"]))
     return shared, local
 
