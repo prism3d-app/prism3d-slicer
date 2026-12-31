@@ -368,6 +368,51 @@ on any full export mismatch; an invalid control stops the comparison.
 Compare each normalized digest with the independent AMD64 evidence, not
 just its file length. Do not substitute intervention outputs as references.
 
+### Which switches reproduce the native differences?
+
+On these two fixtures, **disabling contraction in `VariableWidth.cpp`
+and `Flow.cpp` on ARM64 reproduced both complete AMD64 exports**. The
+[16-case replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52905745323/job/163791015897)
+at `3bd7c7cd` finished all cases, then failed the unchanged full export
+check on ten. Compare the [original ARM64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52896869193/job/163762020004)
+and [AMD64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52896869721/job/163762021196)
+byte counts and timestamp-normalized SHA-256s. Each row below covers
+**both** clipping settings; toggling clipping alone never changed either
+export in this experiment.
+
+| Width | Flow | Pair export | Nine export | Nine layers with changed XY / E vs `111` |
+| --- | --- | --- | --- | ---: |
+| On | On | ARM64 | ARM64 | 0 / 0 |
+| On | Off | ARM64 | Neither (149,475,785 bytes) | 693 / 693 |
+| Off | On | AMD64 | Neither (149,448,256 bytes) | 0 / 0 |
+| Off | Off | AMD64 | AMD64 | 693 / 693 |
+
+On `pair`, width alone changed commands on 14 layers, starting at 2;
+XY, E and command counts never changed. On `nine`, disabling flow alone
+was sufficient to change XY and E from layer 4 and command counts on 12
+layers starting at 29. Disabling width alone changed commands on 699
+layers without changing either the XY or E projection. These observations
+isolate translation units, **not** a specific expression, a worst-case
+print discrepancy or an architecture policy. In particular, clipping
+did affect the separate [west channel](../../tools/ci/orca_cli/channel/results.md).
+
+To recheck the recorded pattern without rebuilding, use the unmodified
+job log, or capture stderr from a fresh `contraction-replay.sh` run:
+
+```sh
+mkdir -p target
+gh api repos/prism3d-app/prism3d-slicer/actions/jobs/163791015897/logs > target/contraction.log
+python3 -B -m engines.orca-adapter.contraction_results target/contraction.log
+```
+
+The [offline regression](contraction_results.py) requires all 16 ordered
+records, driver identities, full digests, sizes, first and total differing
+layers, and the exact failure list. It counts how often toggling one
+switch changed the normalized export while holding the other two fixed
+(four comparisons per switch per plate). Success means the **blocked**
+pattern reproduced. A log alone cannot attest to runner provenance;
+this checker never runs in the export gate.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the
