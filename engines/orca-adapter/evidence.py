@@ -131,8 +131,6 @@ def summarize(capture, catalog):
             "estimates": row["estimates"],
             **diagnostics.compare(name, row, other),
             "resources": {"first": resources(row), "repeat": resources(other)},
-            "capacity": row["evidence"]["capacity"],
-            "scratch": row["evidence"]["scratchBytes"],
         }
     return results
 
