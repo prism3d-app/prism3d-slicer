@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
-import { profile } from "./memory.mjs";
+import { checkScratchProbe, nineAttempt, profile } from "./memory.mjs";
 import { compareMotion, copyDownload } from "./motion.mjs";
 
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
@@ -168,7 +168,9 @@ async function capacity(job, points, layers) {
   assert.equal(standard.loaded, true);
   assert.equal(standard.result, undefined);
   assert.equal(standard.gcode, undefined);
-  const boundaries = layers === 5 ? await limits(job, exact) : deadline(standard);
+  // Check the large-plate watchdog after recovery so a changed refusal
+  // cannot hide the exact-budget retry or the independent scratch probe.
+  const boundaries = layers === 5 ? await limits(job, exact) : null;
   const repeat = await job(name, exact);
   checkBulk(repeat, layers);
   assert.deepEqual(repeat.result.recipe, first.result.recipe);
@@ -184,8 +186,9 @@ function deadline(row) {
   // Exercise the real SDK watchdog, not a synthetic refusal or shorter timer.
   assert.equal(row.failure, "timeout");
   assert.ok(row.elapsedMs >= 60_000);
-  assert.ok(row.events.some(e => e.op === "progress" && e.percent >= 30));
-  return { reason: row.failure, elapsedMs: row.elapsedMs, lastProgress: row.events.at(-1).percent };
+  const { lastProgress } = nineAttempt(row);
+  assert.ok(lastProgress >= 30);
+  return { reason: row.failure, elapsedMs: row.elapsedMs, lastProgress };
 }
 
 async function limits(job, exact) {
@@ -280,16 +283,28 @@ try {
     }
     if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
     console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
+    if (["nine", "nine-deadline", "nine-scratch"].includes(name)) {
+      console.error(name, "attempt", JSON.stringify(nineAttempt(row)));
+    }
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
   const cases = await (motion ? motionCases(job) : standardCases(job));
+  // Keep the paired peak comparable: sample after the same 36 workers.
+  const peak = await memory("peak");
+  assert.ok(peak > 0 && peak <= await memory("max"));
+  if (process.argv[4] === "--scratch-probe") {
+    assert.equal(launches, 36);
+    // Only bulk's longer timeout: leave both byte budgets at their defaults.
+    const probe = await job("nine-scratch", { points: Array.from(nine), bulk: true });
+    cases.scratchProbe = checkScratchProbe(probe, cases.large.first);
+    console.error("scratch probe peak", await memory("peak"));
+  }
+  if (cases.large) cases.large.boundaries = deadline(cases.large.standard);
   await Promise.all(closed);
   assert.equal(closed.length, launches);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
-  const peak = await memory("peak");
-  assert.ok(peak > 0 && peak <= await memory("max"));
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
   const clientSha256 = hash(assets.get("/consumer.js"));
   console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, ...cases }));

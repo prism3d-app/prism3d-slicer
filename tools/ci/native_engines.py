@@ -136,8 +136,10 @@ def full_measurements(report, arch):
     replay = import_module("engines.orca-adapter.sdk_full")
     resources = report["capacity"]
     drivers = resources["native"]
-    if set(drivers) != {"reference", "portable"} or report["closed"] != 36:
+    if set(drivers) != {"reference", "portable"} or report["closed"] != replay.WORKERS[report["variant"]]:
         raise ValueError("incomplete full SDK comparison")
+    if report["variant"] == "sections":
+        replay.check_scratch_probe(resources["scratchProbe"])
     for label, driver in drivers.items():
         replay.check_driver(driver, arch, label)
         for plate in ("pair", "nine"):
@@ -189,6 +191,7 @@ def record_sections(reports, arch):
     if local["segmented"]["drivers"] != local["sections"]["drivers"]:
         raise ValueError("different native controls")
     shared["sections"]["sections"] = reports["sections"]["capacity"]["sections"]
+    shared["sections"]["scratchRefusal"] = reports["sections"]["capacity"]["scratchProbe"]["failure"]
     print("section work", json.dumps(shared["sections"]["sections"]))
     return shared, local
 

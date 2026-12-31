@@ -93,22 +93,24 @@ elif [ "$mode" = --motion ]; then
 fi
 run_browser() {
     cp target/sdk-browser/orca/consumer.js "$1/"
+    web=$1
+    shift
     docker run --platform "$platform" --rm --pull never --network none --read-only --user pwuser --tmpfs /tmp:rw,size=512m \
         --memory="$memory" --memory-swap="$memory" --cpus=2 --pids-limit=256 --cap-drop ALL \
         --security-opt no-new-privileges -e HOME=/tmp \
         -v "$PWD/node_modules:/project/node_modules:ro" \
-        -v "$1:/project/target/orca-adapter:ro" \
+        -v "$web:/project/target/orca-adapter:ro" \
         -v "$PWD/$src/browser.mjs:/project/$src/browser.mjs:ro" \
         -v "$PWD/$src/motion.mjs:/project/$src/motion.mjs:ro" \
         -v "$PWD/$src/coverage.mjs:/project/$src/coverage.mjs:ro" \
         -v "$PWD/$src/memory.mjs:/project/$src/memory.mjs:ro" \
         -v "$PWD/qualification/resources:/project/qualification/resources:ro" \
         -w /project mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
-        timeout "$guard" node "$src/browser.mjs" "$mode" "$platform"
+        timeout "$guard" node "$src/browser.mjs" "$mode" "$platform" "$@"
 }
 run_browser "$temp/web" > "$temp/capture.json"
 if [ "$paired" = true ]; then
-    run_browser "$temp/sections" > "$temp/sections.json"
+    run_browser "$temp/sections" --scratch-probe > "$temp/sections.json"
     python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch" --sections
 elif [ -n "$full_arch" ]; then
     python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch"
