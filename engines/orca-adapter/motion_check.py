@@ -23,22 +23,25 @@ def measurements(stats, layers):
     for key in COUNTS:
         if type(stats[key]) is not int or stats[key] < 0:
             raise ValueError("invalid motion count")
-    for key in MAXIMA:
-        if type(stats[key]) not in (int, float) or not math.isfinite(stats[key]) or stats[key] < 0:
-            raise ValueError("invalid motion maximum")
-    check_layers(stats, layers)
+    check_maxima(stats, layers)
+    if stats["layers"] != layers or min(stats["controlPoints"], stats["nativePoints"]) < layers:
+        raise ValueError("incomplete motion layers")
     return stats
 
 
-def check_layers(stats, layers):
-    if stats["layers"] != layers or min(stats["controlPoints"], stats["nativePoints"]) < layers:
-        raise ValueError("incomplete motion layers")
+def check_maxima(stats, layers):
+    for key in MAXIMA:
+        if type(stats[key]) not in (int, float) or not math.isfinite(stats[key]) or stats[key] < 0:
+            raise ValueError("invalid motion maximum")
     peak = stats["maxDistanceLayer"]
-    if stats["maxDistanceMm"] == 0:
-        if peak is not None:
-            raise ValueError("unexpected maximum layer")
-    elif type(peak) is not int or not 1 <= peak <= layers:
+    if not valid_peak(peak, stats["maxDistanceMm"], layers):
         raise ValueError("invalid maximum layer")
+
+
+def valid_peak(peak, distance, layers):
+    if distance == 0:
+        return peak is None
+    return type(peak) is int and 1 <= peak <= layers
 
 
 def verify_case(root, capture, catalog, name, control):
