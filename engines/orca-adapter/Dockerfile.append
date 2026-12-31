@@ -19,7 +19,12 @@ capture = verified(Path("capture.patch"), "2d91a3cde6baec1d6a7ada125482ad60d4e1d
 bounds, _ = capture.split(b"@@ -4102 ", 1)
 apply_exact(root, bounds)
 PY
-RUN --network=none cmake --build build --target libslic3r -j1
+# The processor header invalidates 69 units. Use half the initial core's
+# -j8 fan-out here and report builder memory separately from browser usage.
+RUN --network=none cmake --build build --target libslic3r -j4 && \
+    for counter in memory.max memory.peak; do \
+        echo "$counter=$(cat /sys/fs/cgroup/$counter 2>/dev/null || echo unavailable)"; \
+    done
 COPY --from=tower source.sha256 fillet.patch direction.patch ./
 COPY --from=tower arm_trig.hpp orca/src/libslic3r/GCode/
 RUN --network=none sha256sum -c source.sha256 && \
