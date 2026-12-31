@@ -347,6 +347,16 @@ the set of distinct `other` payloads increments `changedVocabularyLayers`;
 repetition or reordering alone does not. The ordered comparison still
 detects those differences. No command text is included in the report.
 
+At `af17a194`, the [feature comparison](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52925053442/job/163854066403)
+reproduced the coverage bounds above. The farthest sample on `nine`
+layer 696 was on a native AMD64 `Internal Bridge` segment. A nearest
+SDK segment was an `Inner wall`. The `Outer wall` centerline sets
+matched on all 700 `nine` and 15 `pair` layers. This does not measure
+bead width or prove bridge support or print quality. The remaining
+`other` sequence difference on 696 was in `SET_VELOCITY_LIMIT`; the
+distinct payload set was unchanged, not necessarily the order or
+number of uses. Both complete native exports still failed.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).
@@ -467,6 +477,38 @@ switch changed the normalized export while holding the other two fixed
 (four comparisons per switch per plate). Success means the **blocked**
 pattern reproduced. A log alone cannot attest to runner provenance;
 this checker never runs in the export gate.
+
+## AMD64 reverse experiment (build only)
+
+Can the opposite compiler intervention reproduce the ARM64 results
+on AMD64? Run `sh engines/orca-adapter/fma-build.sh` on native AMD64
+or dispatch `orca-fma-build` on two fresh hosts at one revision.
+This is a diagnostic, **not** a change to the baseline CPU requirement,
+native oracle, SDK worker or output locks.
+
+The [build](fma.Dockerfile) verifies the original recipe and all AMD64
+reference identities before modifying a disposable copy. The
+[experiment](fma_build.py) checks the source digests and adds only
+function-level compiler target attributes. No global `-mfma`, changes
+to the arithmetic expressions, browser arithmetic patches or changes
+to Clipper2. Compare these five drivers:
+
+| Mode | Two thick-polyline functions in `VariableWidth.cpp` | `Flow::rounded_rectangle_extrusion_spacing` |
+| --- | --- | --- |
+| `base` | Original | Original |
+| `width` | FMA | Original |
+| `both` | FMA | FMA |
+| `flow` | Original | FMA |
+| `avx` | AVX | AVX |
+
+The AVX control checks whether a different instruction set or inlining
+alone changes results without fused arithmetic. Require distinct link
+hashes and stable object hashes for each setting. Count scalar single-
+precision fused instructions in the two objects, not runtime executions.
+Only `fma.sha256` and `fma.json` leave the build. Compare both files
+and the staged recipe and script digests across hosts before reviewing
+any proposed locks. No variant runs during this experiment. Any future
+execution needs a separate CPU capability check and verified identities.
 
 ## Opt-in compact history candidate
 

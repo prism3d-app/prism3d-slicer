@@ -7,6 +7,7 @@ const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.
 const commands = {
   "orca-contraction-build": "engines/orca-adapter/contraction-build.sh",
   "orca-contraction-replay": "engines/orca-adapter/contraction-replay.sh",
+  "orca-fma-build": "engines/orca-adapter/fma-build.sh",
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
   "orca-reference-arm64": "engines/orca-adapter/verify-reference.sh --arm64",
@@ -151,6 +152,15 @@ test.each(["build", "replay"])("the contraction matrix %s requires ARM64 without
   expect(steps.find(step => step.with?.repository).if).not.toContain("contraction");
   expect(replay([name, "APP"], {}).exitCode).toBe(2);
   expect(replay([name], {}, 17).exitCode).toBe(17);
+});
+
+test("the reverse FMA experiment builds only on native AMD64", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy.matrix.arch).toContain(`inputs.experiment == 'orca-fma-build' && '["amd64"]'`);
+  expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("orca-fma");
+  expect(steps.find(step => step.with?.repository).if).not.toContain("orca-fma");
+  expect(replay(["orca-fma-build", "APP"], {}).exitCode).toBe(2);
+  expect(replay(["orca-fma-build"], {}, 17).exitCode).toBe(17);
 });
 
 test("native replay schedules both architectures without translation, an app checkout or a worker fallback", async () => {
