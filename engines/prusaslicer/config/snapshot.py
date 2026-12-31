@@ -14,6 +14,9 @@ SNAPSHOTS = json.loads((HERE / "snapshots.json").read_bytes())
 LIMIT = 32 * 1024
 KEYS = 374
 FORMATS = ("gcode", "bgcode")
+# #195, jobs 163697765434 and 163697815363. Hash all 36 ordered rows,
+# including model, format, key, slot, byte count, digest and each final LF.
+TEMPLATE_SHA256 = "6fcbe825af3ab0e6a90d8eb7ee08abfd09030d32e73d3c0f0564d0b051a24711"
 # Only the six fields under review for these single-filament selections.
 TEMPLATES = {
     "start_gcode": replay.STRING,
@@ -154,26 +157,32 @@ def write_pair(transfer, snapshot, settings):
 def exercise(bundle, results, transfer=None):
     verify_sources(bundle)
     inventory = []
+    frames = []
     for row in profiles.STOCK:
         for mode in FORMATS:
             settings = results[row][mode]
             snapshot = generate(row, mode, settings)
             checksum = digest(snapshot)
-            # The browser independently checks the same #165 envelope pins.
-            if transfer is None and checksum != SNAPSHOTS[row[0]][mode]:
+            if checksum != SNAPSHOTS[row[0]][mode]:
                 raise ValueError("stock snapshot digest mismatch")
             selected, options = select(row, mode, snapshot)
             if selected != settings:
                 raise ValueError("selected settings mismatch")
+            inventory.extend(template_inventory(row[0], mode, options))
             if transfer is not None:
-                write_pair(transfer, snapshot, settings)
-            else:
-                inventory.extend(template_inventory(row[0], mode, options))
+                # Six bounded envelopes; retain the exact verified bytes.
+                frames.append((snapshot, settings))
             print(f"stock snapshot {row[0]} {mode} bytes={len(snapshot)} "
                   f"snapshotSha256={checksum}")
-    # Never publish a partial template inventory on a later refusal.
-    for line in inventory:
-        print(line)
+    # A new payload or envelope lock cannot implicitly approve new fields.
+    manifest = "\n".join(inventory) + "\n"
+    if digest(manifest.encode("ascii")) != TEMPLATE_SHA256:
+        raise ValueError("stock template inventory drift")
+    if transfer is None:
+        print(manifest, end="")
+    else:
+        for packet, settings in frames:
+            write_pair(transfer, packet, settings)
 
 
 if __name__ == "__main__":

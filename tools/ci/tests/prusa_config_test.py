@@ -184,6 +184,9 @@ class PrusaSnapshot(unittest.TestCase):
         data = stream(keys=374)
         self.results = compare(data, data)
         self.pin_synthetic_records()
+        rows = self.expected_inventory()
+        digest = hashlib.sha256(("\n".join(rows) + "\n").encode()).hexdigest()
+        self.enterContext(patch.object(snapshot, "TEMPLATE_SHA256", digest))
 
     def pin_synthetic_records(self):
         # Independent test-only references. Never regenerate the real measurements.
@@ -207,8 +210,8 @@ class PrusaSnapshot(unittest.TestCase):
         self.assertNotIn("PRIVATE", self.report.getvalue())
         self.assertNotIn("opaque", self.report.getvalue())
 
-    def test_snapshot_inventory_hashes_exact_string_bytes_including_empty_slots(self):
-        snapshot.exercise(self.bundle, self.results)
+    @staticmethod
+    def expected_inventory():
         expected = []
         for model, *_ in STOCK:
             fields = (
@@ -224,15 +227,38 @@ class PrusaSnapshot(unittest.TestCase):
                 f"bytes={len(value)} sha256={hashlib.sha256(value).hexdigest()}"
                 for mode in ("gcode", "bgcode") for key, slot, value in fields
             )
+        return expected
+
+    def test_snapshot_inventory_hashes_exact_string_bytes_including_empty_slots(self):
+        snapshot.exercise(self.bundle, self.results)
+        expected = self.expected_inventory()
         lines = self.report.getvalue().splitlines()
         self.assertEqual([line for line in lines if line.startswith("stock template ")], expected)
         self.assertEqual(lines[-36:], expected)
 
+    def test_changed_effective_template_blocks_snapshot_and_entire_browser_transfer(self):
+        # Even a newly measured setting and matching envelope must not
+        # implicitly replace the separately reviewed field inventory.
+        row = STOCK[-1]
+        for mode in ("gcode", "bgcode"):
+            self.results[row][mode] = self.results[row][mode].replace(b"PRIVATE", b"CHANGED")
+        self.pin_synthetic_records()
+        transfer = io.BytesIO()
+        for output in (None, transfer):
+            with self.assertRaisesRegex(ValueError, "template inventory"):
+                snapshot.exercise(self.bundle, self.results, output)
+        self.assertEqual(transfer.getvalue(), b"")
+        self.assertNotIn("stock template ", self.report.getvalue())
+        self.assertNotIn("CHANGED", self.report.getvalue())
+
     def test_no_inventory_on_late_envelope_or_payload_drift(self):
         row = STOCK[-1]
         with patch.dict(snapshot.SNAPSHOTS[row[0]], bgcode="0" * 64):
-            with self.assertRaisesRegex(ValueError, "snapshot digest"):
-                snapshot.exercise(self.bundle, self.results)
+            transfer = io.BytesIO()
+            for output in (None, transfer):
+                with self.assertRaisesRegex(ValueError, "snapshot digest"):
+                    snapshot.exercise(self.bundle, self.results, output)
+            self.assertEqual(transfer.getvalue(), b"")
         data = self.results[row]["bgcode"].replace(b"PRIVATE", b"CHANGED")
         with patch.dict(self.results[row], bgcode=data):
             with self.assertRaisesRegex(ValueError, "settings drift"):

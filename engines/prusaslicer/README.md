@@ -165,10 +165,19 @@ selections pass. Expect 36 `stock template` lines, six per model/format:
 Each line identifies the selection, key and slot and reports `bytes` and
 `sha256` of the exact typed string bytes, including zero-length strings.
 No framing words, decoding, newline normalization or INI text enter the
-hash. Compare all six fields across formats for each model and across
-independent runs. These are observations, not permission to evaluate
-templates. No snapshot files, new binary or browser execution. The
-browser transfer path does not emit this inventory.
+hash. At `c89ae44b`, independent ARM64 [run A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52877477835/job/163697765434)
+and [run B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52877492782/job/163697815363)
+matched all 36 rows, with 14 distinct nonempty values. Each model's
+six fields were identical across G-code and BGCODE. The [inventory
+lock](config/snapshot.py) covers all 36 ASCII lines in order, including
+one LF after each. Do not regenerate it from a candidate.
+
+The snapshot and browser comparison paths check this independent lock
+and all six envelope pins before reporting the inventory or writing any
+private frames. The latter stages at most six 32 KiB envelopes alongside
+the existing native settings and never emits template rows. The worker
+still receives one selected envelope. No template evaluation, new
+permission, snapshot files or printer instructions.
 
 The [#165 ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52832531498/job/163545603804)
 at `25111e12c17af4da0a8cd30aae7829dbfda7778b` verified all nine source

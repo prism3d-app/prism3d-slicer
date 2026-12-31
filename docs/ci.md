@@ -244,7 +244,9 @@ records off the logs and out of artifacts. Compare each reported settings
 digest only with the same stock selection, format and record version.
 `prusa-snapshot` additionally reports the size and digest of each complete
 diagnostic snapshot. These include provenance and are not the settings
-digests. No snapshots are uploaded or run in the browser.
+digests. Require the [36 locked template fingerprints](../engines/prusaslicer/README.md#stock-snapshot-diagnostic)
+before emitting the inventory or transferring settings to a browser
+comparison. No template text, evaluation or uploaded snapshots.
 
 For `prusa-config-wasm-build`, compare the `config.wasm` SHA-256 from two
 fresh ARM64 builds at one SHA. It is a proposed module identity only.
