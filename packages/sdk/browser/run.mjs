@@ -31,17 +31,22 @@ try {
     page.waitForEvent("download"), page.evaluate(() => window.exercise()),
   ]);
   await Promise.all(closed);
-  assert.equal(closed.length, 3);
+  assert.equal(closed.length, 5);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(check.discovered, ["triangle", "other"]);
   assert.deepEqual(check.discoveryLoads, []);
   assert.deepEqual(check.validationLoads, ["profiles:triangle", "profiles:triangle"]);
   assert.deepEqual(check.loads, [
     ...check.validationLoads,
-    ...Array(3).fill(["profiles:triangle", "worker:triangle"]).flat(),
+    ...Array(5).fill(["profiles:triangle", "worker:triangle"]).flat(),
   ]);
   assert.equal(check.refusal, "invalid-setting");
-  assert.deepEqual(check.failures, ["cancelled", "no-path"]);
+  assert.deepEqual(check.failures, [
+    { reason: "cancelled", code: null, progress: [10] },
+    { reason: "engine", code: "no-path", progress: [10] },
+    { reason: "engine", code: "timeout", progress: [10] },
+    { reason: "timeout", code: null, progress: [10] },
+  ]);
   assert.deepEqual(check.events, [
     { op: "progress", percent: 10 },
     { op: "warning", code: "fixture", message: "Not printable" },
@@ -53,7 +58,7 @@ try {
   assert.equal(bytes.toString(), "; test only: X31 fine");
   assert.deepEqual(check.output, { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
   assert.deepEqual(unexpected, []);
-  console.log(`Chromium ${browser.version()}: offline discovery, refusal, cancellation, recovery and download passed`);
+  console.log(`Chromium ${browser.version()}: offline discovery, refusal, cancellation, SDK timeout, recovery and download passed`);
   await checkOrcaClient(browser);
 } finally {
   await browser.close();

@@ -34,18 +34,22 @@ async function unsupported() {
 
 async function interruptions(recipe: SliceRecipe) {
   const failures = [];
-  for (const id of ["cancel-me", "failure"]) {
+  for (const id of ["cancel-me", "failure", "engine-timeout", "stalled"]) {
     const cancel = new AbortController();
+    const progress: number[] = [];
     try {
       await chosen.request(slice(recipe, id), {
-        ...options, signal: cancel.signal,
+        ...options, signal: cancel.signal, timeoutMs: id === "stalled" ? 2_000 : options.timeoutMs,
         onEvent(event) {
-          if (event.op === "progress" && id === "cancel-me") cancel.abort();
+          if (event.op !== "progress") return;
+          progress.push(event.percent);
+          if (id === "cancel-me") cancel.abort();
         },
       });
+      throw Error(`Unexpected slice result for ${id}`);
     } catch (error) {
       if (!(error instanceof SliceError)) throw error;
-      failures.push(error.diagnostic?.code ?? error.reason);
+      failures.push({ reason: error.reason, code: error.diagnostic?.code ?? null, progress });
     }
   }
   return failures;
