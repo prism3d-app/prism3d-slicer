@@ -171,7 +171,7 @@ class FullReplay(unittest.TestCase):
         for variant, manifest in manifests.items():
             files = full.artifacts.reviewed(variant)
             report = self.sdk_report()
-            report.update(variant=variant, artifacts=files, platform="linux/amd64")
+            report.update(variant=variant, artifacts=files, platform="linux/amd64", closed=full.WORKERS[variant])
             resources = report["capacity"]
             resources["native"] = self.drivers("amd64")
             build = {"artifactSha256": files["plate.wasm"], "adapterSha256": files["test.worker.js"],
@@ -182,6 +182,11 @@ class FullReplay(unittest.TestCase):
         reports["sections"]["capacity"]["sections"] = {
             "nine": {"calls": 12591, "checks": 126, "hits": 12276, "generations": 315},
             "wide": {"calls": 81, "checks": 18, "hits": 0, "generations": 81},
+        }
+        reports["sections"]["capacity"]["scratchProbe"] = {
+            "failure": "limit", "firstPassScratchRefused": True, "scratchLimit": 8388608,
+            "outputLimit": 524288, "timeoutMs": 900000, "scratchBytes": 8388000,
+            "firstPassBytes": 8126000, "postBytes": 0, "refusedGrowth": 1024, "lastProgress": 92,
         }
         return reports
 
@@ -200,6 +205,9 @@ class FullReplay(unittest.TestCase):
     def test_sections_cannot_replace_recipe_fields_outputs_or_refusals(self):
         reports = self.sections_pair()
         for path, value in (
+            ("closed", 36),
+            ("capacity.scratchProbe.refusedGrowth", 608), ("capacity.scratchProbe.timeoutMs", 60000),
+            ("capacity.scratchProbe.failure", "timeout"), ("capacity.scratchProbe.firstPassBytes", 0),
             ("clientSha256", "c" * 64), ("jobs.pair.normalized", "d" * 64),
             ("jobs.original.settings", "f" * 64), ("jobs.original.recipe.plateSha256", "0" * 64),
             ("capacity.nine.recipe.selection.build.runtime", "other"),
@@ -213,5 +221,5 @@ class FullReplay(unittest.TestCase):
             for key in keys:
                 target = target[key]
             target[field] = value
-            with self.subTest(path=path), self.assertRaises(ValueError):
+            with self.subTest(path=path), redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
                 native_engines.record_sections(changed, "amd64")

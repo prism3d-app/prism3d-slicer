@@ -143,7 +143,7 @@ exec "$PYTHON" "$@"
             self.assertEqual((root / "drivers").read_text().splitlines(), [
                 "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
             ])
-            self.assertIn(f"--capacity linux/{arch}", (root / "browser").read_text())
+            self.assertIn(f"--capacity linux/{arch} --scratch-probe", (root / "browser").read_text())
 
     def test_motion_requires_both_builds_in_the_same_amd64_run(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

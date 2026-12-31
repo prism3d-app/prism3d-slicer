@@ -3,6 +3,38 @@ import { readFileSync } from "node:fs";
 
 const read = key => readFileSync(`/sys/fs/cgroup/memory.${key}`, "utf8");
 
+// Emit counters before the watchdog assertion: a faster worker can reach
+// export before the timer. Never print the worker's settings or file data.
+export function nineAttempt(row) {
+  const lastProgress = row.events.findLast(event => event.op === "progress")?.percent;
+  const { scratchBytes, firstPassBytes, postBytes, refusedGrowth, capacity } = row.evidence ?? {};
+  const scratchLimit = row.budget.scratchBytes;
+  const firstPassScratchRefused = row.failure === "limit" && lastProgress >= 85 && lastProgress < 100
+    && [scratchBytes, firstPassBytes, refusedGrowth, scratchLimit].every(Number.isSafeInteger)
+    && postBytes === 0 && firstPassBytes > 0 && firstPassBytes <= scratchBytes
+    && scratchBytes <= scratchLimit && refusedGrowth > scratchLimit - scratchBytes;
+  return {
+    failure: row.failure, elapsedMs: row.elapsedMs, lastProgress, capacity, firstPassScratchRefused,
+    scratchBytes, scratchLimit, firstPassBytes, postBytes, refusedGrowth,
+    outputLimit: row.budget.outputBytes, timeoutMs: row.budget.timeoutMs,
+  };
+}
+
+// Keep the standard byte limits, but isolate scratch from the 60 s timer.
+// This separate observation cannot satisfy the watchdog.
+export function checkScratchProbe(row, first) {
+  const attempt = nineAttempt(row);
+  assert.equal(row.loaded, true);
+  assert.equal(row.result, undefined);
+  assert.equal(row.gcode, undefined);
+  assert.deepEqual(row.budget, { outputBytes: 512 * 1024, scratchBytes: 8 * 1024 ** 2, timeoutMs: 900_000 });
+  assert.equal(attempt.firstPassScratchRefused, true);
+  assert.ok(attempt.firstPassBytes < first.evidence.firstPassBytes);
+  assert.ok(first.evidence.sections);
+  assert.deepEqual(row.evidence.sections, first.evidence.sections);
+  return attempt;
+}
+
 // memory.peak is cumulative, even across disposable workers. Keep a separate
 // sampled high-water mark and its nearby breakdown for each observed phase.
 export function snapshot(source = read) {

@@ -183,3 +183,24 @@ variant within each job. The segmented worker always runs first. This
 measures the combined compact history, extent storage and section changes
 on these fixtures, not section reuse alone or a general speedup. A green
 result still records the normal-budget failures and remains blocked.
+
+### Separating scratch exhaustion from the watchdog
+
+In [one AMD64 job](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52975366501/job/164021178195)
+the first optimized download matched but the standard attempt returned
+`limit` instead of `timeout`. The original log cannot identify which
+limit fired. The [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52975366501/job/164021178054)
+hit the watchdog during export at 92% progress.
+
+Read `nine-deadline attempt` for the actual standard result. After
+the exact retry and the common 36-worker peak measurement, the paired
+section run uses a 37th worker for `nine-scratch`. Keep the 512 KiB
+output and 8 MiB scratch limits but use the expanded 900 s deadline.
+Require the same section work, no file, positive first-pass bytes, no
+postprocessing and a refused growth exceeding remaining scratch space.
+The logged peak after this probe is cumulative, not probe-only memory.
+
+The separate probe does **not** replace the standard run. Even a
+confirmed scratch refusal on the standard attempt fails the required
+timeout comparison. Check the attempt counters before interpreting a
+failure; a generic `limit` alone is insufficient to attribute it.

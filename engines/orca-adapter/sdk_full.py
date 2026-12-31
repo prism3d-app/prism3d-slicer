@@ -10,6 +10,7 @@ from . import artifacts, capacity, contraction_results, evidence
 from . import portable_replay as portable, reference_check as reference
 
 EXPANDED = {"outputBytes": 160 * 1024**2, "scratchBytes": 320 * 1024**2, "timeoutMs": 900_000}
+WORKERS = {"segmented": 36, "sections": 37}  # Sections also runs the isolated scratch probe.
 
 
 def check_retry(name, group):
@@ -73,16 +74,33 @@ def check_driver(result, arch, label):
         )
 
 
+def check_scratch_probe(probe):
+    reference.check_fields(
+        "isolated scratch", probe, failure="limit", firstPassScratchRefused=True,
+        scratchLimit=capacity.STANDARD["scratchBytes"], outputLimit=capacity.STANDARD["outputBytes"],
+        timeoutMs=EXPANDED["timeoutMs"], postBytes=0,
+    )
+    used = probe["scratchBytes"]
+    evidence.require(
+        0 < probe["firstPassBytes"] <= used <= probe["scratchLimit"] < used + probe["refusedGrowth"]
+        and 85 <= probe["lastProgress"] < 100,
+        "unproven first-pass scratch refusal",
+    )
+
+
 def browser_report(path, arch, variant):
     capture = json.loads(reference.bounded(path, 16 * 1024**2))
     platform = f"linux/{arch}"
-    reference.check_fields("full SDK", capture, platform=platform, closed=36)
+    reference.check_fields("full SDK", capture, platform=platform, closed=WORKERS[variant])
     evidence.require(capture["large"] is not None, "missing nine-knurl exercise")
     pins = artifacts.reviewed(variant)
     recipe = evidence.sdk_recipe(platform, variant, pins)
     jobs = evidence.sdk_downloads(capture, variant, pins)
     resources = capacity.measure(capture, jobs, variant)
     check_downloads(capture, jobs, resources)
+    if variant == "sections":
+        check_scratch_probe(capture["scratchProbe"])
+        resources["scratchProbe"] = capture["scratchProbe"]
     return {
         "status": "blocked", "platform": platform, "variant": variant,
         "artifacts": pins, "buildSha256": provenance.identity(recipe),
