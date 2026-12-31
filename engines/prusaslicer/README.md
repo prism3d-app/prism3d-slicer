@@ -391,6 +391,9 @@ flags. No new stubs, permissive undefined-symbol flags or host callbacks.
    unmodified upstream units with the same `em++ @flags` and precompiled
    header. Append their objects to the complete third link, including the
    same `Print::export_gcode` root. Do not rebuild a smaller substitute.
+5. Require the exact #177 motion report before compiling the upstream
+   seam placement units. Use the same flags and append their objects to
+   the full fourth link, retaining its root and all prior dependencies.
 
 Two ARM64 runs at `ed78a0630b7aaff55b7ed061dc93d3449496aa86`
 ([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52859176832/job/163636036671),
@@ -409,12 +412,27 @@ baseline method labels before overloads. Require at least 50 exact symbol
 resolutions and a net reduction. Match the removed names against actual
 external definitions in the added objects using `llvm-nm`; never count a
 discarded reference as resolved. Keep the bounded output hook unresolved.
-This does not implement seam placement, storage, clock or template policy.
+
+Both #177 ARM64 jobs at `d51532ae3dcf3f123f891f6804e10d2092ff57d0`
+([first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52862596858/job/163647653323),
+[second](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52862611062/job/163647703250))
+reproduced the same 298-line report. The motion units resolved 52 of 67
+symbols and introduced none. The remaining 15 included three
+`Slic3r::Seams::Placer` methods: `get_params`, `init` and `place_seam`.
+
+The fifth link adds nine seam units (placer, choice, perimeters, shells,
+geometry, aligned, rear, random and painting) plus model visibility,
+triangle sampling, short-edge collapse and normal generation. `SeamScarf`
+is already in the motion group. Require all three exact signatures to be
+defined by the new objects and removed from the unresolved set, with no
+other changes. A count of 12 alone cannot pass. This is not a test of
+seam position, runtime memory or printer output. Storage, clock and
+template policy remain separate.
 
 Every probe must fail with unresolved symbols and leave no module.
 Other linker failures and unexpected success require review. Compare
-the 15 new object hashes and the resolved, introduced and remaining
-motion inventories across two fresh ARM64 jobs at one commit.
+the 13 new object hashes and the resolved, introduced and remaining
+seam inventories across two fresh ARM64 jobs at one commit.
 Each inventory hashes the sorted unique mangled
 names, one per line including a final newline. Display labels omit
 arguments and collapse overloads; they are not the hash input. Only a

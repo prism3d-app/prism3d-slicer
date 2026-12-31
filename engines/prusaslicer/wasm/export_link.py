@@ -19,6 +19,9 @@ READER = re.compile(r"^_ZNK?6Slic3r11GCodeReader")
 # Full 214-line #174 control: four object hashes and five inventories,
 # including the raw-name hashes that distinguish overloaded methods.
 BASELINE = "dd44978347206b5d89a33f770645fc71a394dc321409422b2ac63402b827272d"
+# Both #177 ARM64 jobs reproduced these 298 lines, including #174, the
+# motion object hashes and the 15-symbol inventory before seam placement.
+MOTION_BASELINE = "df689011cf424b89eebf823c5c616b40cff1998c97a84165baf1241620b028a3"
 GENERATOR_OBJECT = Path("/tmp/GCode.o")
 IO_OBJECTS = (PROBE / "GCodeWriter.o", PROBE / "GCodeReader.o")
 MOTION = (
@@ -37,6 +40,28 @@ MOTION = (
     "GCode/SpiralVase",
     "GCode/CoolingBuffer",
     "GCode/PressureEqualizer",
+)
+# SeamScarf is already in MOTION. Visibility samples a decimated mesh;
+# keep the actual sampling, edge collapse and normal generation definitions.
+SEAMS = (
+    "GCode/SeamPlacer",
+    "GCode/SeamChoice",
+    "GCode/SeamPerimeters",
+    "GCode/SeamShells",
+    "GCode/SeamGeometry",
+    "GCode/SeamAligned",
+    "GCode/SeamRear",
+    "GCode/SeamRandom",
+    "GCode/SeamPainting",
+    "GCode/ModelVisibility",
+    "TriangleSetSampling",
+    "ShortEdgeCollapse",
+    "NormalUtils",
+)
+PLACER_METHODS = (
+    "_ZN6Slic3r5Seams6Placer10get_paramsE",
+    "_ZN6Slic3r5Seams6Placer4initE",
+    "_ZNK6Slic3r5Seams6Placer10place_seamE",
 )
 
 
@@ -129,13 +154,14 @@ def baseline():
     return root, objects, with_io
 
 
-def compile_motion():
-    # Keep these outside both planner globs so they can only enter the
-    # fourth link. Use the same C++ flags and PCH as the writer and reader.
+def compile_units(units):
+    # Keep these outside both planner globs until their explicit link step.
     objects = []
-    for unit in MOTION:
+    for unit in units:
         source = Path("src/libslic3r") / f"{unit}.cpp"
         obj = PROBE / source.with_suffix(".o").name
+        if obj.exists():
+            raise ValueError(f"duplicate export object: {obj.name}")
         subprocess.run(
             ["em++", "@flags", "-c", source, "-o", obj], check=True,
             stdout=sys.stderr, timeout=120,
@@ -159,23 +185,54 @@ def check_motion(before, after, definitions):
         raise ValueError("changed bounded output boundary")
 
 
+def check_seams(before, after, definitions):
+    expected = set()
+    for prefix in PLACER_METHODS:
+        matches = {name for name in before if name.startswith(prefix)}
+        if len(matches) != 1:
+            raise ValueError("expected one signature per seam placement method")
+        expected.update(matches)
+    if (before & definitions) != expected:
+        raise ValueError("seam resolution does not match upstream definitions")
+    remaining = before - expected
+    if after != remaining:
+        # Failed probes do not export the report. Retain the unexpected
+        # dependencies in the build log without exposing any profile values.
+        with redirect_stdout(sys.stderr):
+            inventory("Unexpected after seams", after - remaining)
+            inventory("Unexpectedly removed by seams", remaining - after)
+        raise ValueError("expected only seam placement to resolve and no new dependencies")
+
+
+def extend(root, objects, before, label, units, check):
+    added = compile_units(units)
+    combined = [*objects, *added]
+    after = probe(root, combined)
+    definitions = subprocess.check_output(
+        [LLVM / "llvm-nm", "--defined-only", "--extern-only", "-j", *added], text=True
+    ).splitlines()
+    check(before, after, set(definitions))
+    inventory(f"Resolved by {label}", before - after)
+    inventory(f"Introduced by {label}", after - before)
+    inventory(f"Remaining with {label}", after)
+    return combined, after
+
+
+def verify_report(control, number, expected):
+    if hashlib.sha256(control.getvalue().encode()).hexdigest() != expected:
+        raise ValueError(f"review changed #{number} export link baseline")
+    control.write(f"Verified #{number} baseline sha256={expected}\n")
+
+
 def report():
     control = io.StringIO()
     with redirect_stdout(control):
         root, objects, before = baseline()
-    if hashlib.sha256(control.getvalue().encode()).hexdigest() != BASELINE:
-        raise ValueError("review changed #174 export link baseline")
+        verify_report(control, 174, BASELINE)
+        objects, before = extend(root, objects, before, "motion", MOTION, check_motion)
+    verify_report(control, 177, MOTION_BASELINE)
     print(control.getvalue(), end="")
-    print(f"Verified #174 baseline sha256={BASELINE}")
-    motion = compile_motion()
-    after = probe(root, [*objects, *motion])
-    definitions = subprocess.check_output(
-        [LLVM / "llvm-nm", "--defined-only", "--extern-only", "-j", *motion], text=True
-    ).splitlines()
-    check_motion(before, after, set(definitions))
-    inventory("Resolved by motion", before - after)
-    inventory("Introduced by motion", after - before)
-    inventory("Remaining with motion", after)
+    extend(root, objects, before, "seams", SEAMS, check_seams)
 
 
 if __name__ == "__main__":
