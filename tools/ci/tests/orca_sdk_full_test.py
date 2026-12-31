@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
 from importlib import import_module
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,18 +63,19 @@ class FullReplay(unittest.TestCase):
         return drivers
 
     def test_negative_controls_are_not_an_alternate_sdk_or_portable_output(self):
+        changes = (("normalized", "a" * 64), ("settings", "b" * 64),
+                   ("bytes", 1), ("warnings", []), ("matchesSdk", None))
         for arch in ("arm64", "amd64"):
             drivers = self.drivers(arch)
-            for label, driver in drivers.items():
+            for label, name in product(drivers, self.controls):
+                driver = drivers[label]
                 full.check_driver(driver, arch, label)
-                for name in self.controls:
-                    self.assertEqual(driver[name]["matchesSdk"], label == "portable" or arch == "arm64")
-                    for key, value in (("normalized", "a" * 64), ("settings", "b" * 64),
-                                       ("bytes", 1), ("warnings", []), ("matchesSdk", None)):
-                        changed = deepcopy(driver)
-                        changed[name][key] = value
-                        with self.subTest(arch=arch, label=label, key=key), self.assertRaises(ValueError):
-                            full.check_driver(changed, arch, label)
+                self.assertEqual(driver[name]["matchesSdk"], label == "portable" or arch == "arm64")
+                for key, value in changes:
+                    changed = deepcopy(driver)
+                    changed[name][key] = value
+                    with self.subTest(arch=arch, label=label, plate=name, key=key), self.assertRaises(ValueError):
+                        full.check_driver(changed, arch, label)
             with self.assertRaisesRegex(ValueError, "executable"):
                 full.check_driver(drivers["portable"], arch, "reference")
             with self.assertRaisesRegex(ValueError, "identities"):
