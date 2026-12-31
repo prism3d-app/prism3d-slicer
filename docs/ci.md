@@ -101,15 +101,22 @@ these dispatches runs **two fresh jobs per CPU** instead of one:
 
 ```sh
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-native
+gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-full-native
 gh workflow run engine-replay.yml --ref main -f experiment=orca-reference-native
 gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
 ```
 
-- Orca runs the short packed SDK replay in offline Chromium after verifying
+- `orca-sdk-native` runs the short packed SDK replay in offline Chromium after verifying
   the same four artifact locks. Compare client, browser, settings, recipes,
   normalized G-code, estimates and warnings. Read scratch, memory and the
   wide-plate times per runner; times and timestamped file hashes are not
   reproducibility keys. No native CLI comparison or capacity qualification.
+- `orca-sdk-full-native` adds the [full standalone SDK comparison](../engines/orca-adapter/README.md#full-standalone-sdk-comparison).
+  Each job runs the large plate, watchdog and retry, and builds and runs
+  both native pair/nine drivers. Compare the SDK results across all four
+  hosts, and the original and portable driver results within each CPU.
+  The original AMD64 mismatch must remain visible. This does not replace
+  the short PR checks or the separate release comparison.
 - `orca-reference-native` builds the [pair/nine reference](../engines/orca-adapter/README.md#native-pairnine-identity-only)
   without launching it. Compare executable digests within each CPU pair
   and common source inputs across pairs. ARM64 must reproduce its reviewed

@@ -14,7 +14,7 @@ from . import amd64, artifacts, capacity, diagnostics
 HERE = Path("engines/orca-adapter")
 OUT = Path("target/orca-adapter")
 CLIENT = Path("target/sdk-browser/orca/consumer.js")
-# Repeatability locks. Only --capacity also compares pair to native.
+# Repeatability locks. The short replay does not compare pair to native.
 CONTROLS = {
     "pair": "5bf06865ee93cc482fc763ebabe17285c7017ab6325d8635bff0851cc447dd12",
     "second": "7b162e52a3a2ccae73eee6f6e8b92ab60aea1786cb8330fab25947630b5c6432",
@@ -300,12 +300,17 @@ def acquire(app):
 
 def replay_inputs(capture, platform, variant, app, pins):
     require(capture["platform"] == platform, "wrong Playwright platform")
-    manifest = provenance.recipe()
     if platform == "linux/amd64":
         require(
             variant == "segmented" and app is None and capture["large"] is None,
             "AMD64 supports only the short SDK replay",
         )
+    return sdk_recipe(platform, variant, pins)
+
+
+def sdk_recipe(platform, variant, pins):
+    manifest = provenance.recipe()
+    if platform == "linux/amd64":
         # The frozen recipe describes the ARM64 controls, not this toolchain
         # or a native AMD64 reference. Bind the actual compiler separately.
         manifest = {
@@ -319,12 +324,7 @@ def replay_inputs(capture, platform, variant, app, pins):
     return build_inputs(manifest, variant, pins)
 
 
-def main(variant, path, platform, app=None):
-    if variant == "sections":
-        require(app, "sections requires the release comparison")
-    capture = json.loads(Path(path).read_bytes())
-    pins = artifacts.reviewed(variant)
-    recipe = replay_inputs(capture, platform, variant, app, pins)
+def sdk_downloads(capture, variant, pins):
     out = OUT if variant == "segmented" else Path(f"target/orca-{variant}")
     catalog = verify_build(capture, pins, out)
     jobs = summarize(capture, catalog)
@@ -332,6 +332,16 @@ def main(variant, path, platform, app=None):
         if group is not None:
             for key in ("first", "repeat"):
                 check_selection(group[key], catalog["targets"][0], capture["pins"])
+    return jobs
+
+
+def main(variant, path, platform, app=None):
+    if variant == "sections":
+        require(app, "sections requires the release comparison")
+    capture = json.loads(Path(path).read_bytes())
+    pins = artifacts.reviewed(variant)
+    recipe = replay_inputs(capture, platform, variant, app, pins)
+    jobs = sdk_downloads(capture, variant, pins)
     resources = capacity.evaluate(capture, jobs, OUT / "reference", variant)
     result = {
         "status": "blocked",

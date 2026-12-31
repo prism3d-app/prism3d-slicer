@@ -30,7 +30,7 @@ class AdapterBuild(unittest.TestCase):
             **changes,
         }
 
-    def test_amd64_only_accepts_a_native_short_replay(self):
+    def test_amd64_flag_only_accepts_a_native_short_replay(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.stage(root)
         env = self.environment(root, **self.AMD64)
@@ -78,6 +78,42 @@ class AdapterBuild(unittest.TestCase):
                 self.assertIn("--memory=4g --memory-swap=4g --cpus=2 --pids-limit=256", browser)
                 self.assertIn(f"timeout 240 node {ADAPTER}/browser.mjs  {platform}", browser)
                 self.check_staging(root, platform)
+
+    def test_full_sdk_replay_is_native_and_isolates_both_drivers_from_the_browser(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stage(root)
+        command = ["sh", ADAPTER / "verify.sh", "--sdk-full"]
+        for args in ([], ["APP"], ["amd64", "APP"], ["arm64", "--capacity"], ["amd64"]):
+            run = subprocess.run([*command, *args], cwd=root, env=self.environment(root), capture_output=True)
+            self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertFalse((root / "built").exists())
+        (root / "python3").write_text("""#!/bin/sh
+set -eu
+case "$3" in
+    engines.orca-adapter.reference_check|engines.orca-adapter.portable_replay)
+        test "$4" = stage && test "linux/$6" = "$DAEMON"
+        echo "$3" >> drivers
+        touch "$5/Dockerfile"
+        exit ;;
+esac
+exec "$PYTHON" "$@"
+""")
+        (root / "python3").chmod(0o755)
+        for arch, changes in (("arm64", {}), ("amd64", self.AMD64)):
+            env = self.environment(root, PYTHON=sys.executable, **changes)
+            run = subprocess.run([*command, arch], cwd=root, env=env, capture_output=True)
+            self.assertEqual(run.returncode, 18, run.stderr)
+            self.assertEqual((root / "drivers").read_text().splitlines(), [
+                "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
+            ])
+            (root / "drivers").unlink()
+            self.assertIn("--target plate-results --no-cache-filter plate-check", (root / "built").read_text())
+            self.assertEqual((root / "launched").read_text(), "packed-client")
+            browser = (root / "browser").read_text()
+            self.assertIn(f"--platform linux/{arch} --rm --pull never --network none", browser)
+            self.assertIn("--memory=5g --memory-swap=5g", browser)
+            self.assertIn(f"timeout 2100 node {ADAPTER}/browser.mjs --capacity linux/{arch}", browser)
+            self.assertNotIn("/result", browser)
 
     def test_motion_requires_both_builds_in_the_same_amd64_run(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

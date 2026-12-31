@@ -9,5 +9,5 @@ esac
 require_native "linux/$arch"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-capture_reference "$stage" "$arch"
+capture_plates "$stage" "$arch" reference_check
 python3 -B -m engines.orca-adapter.reference_check report "$stage/result" "$arch"

@@ -35,12 +35,16 @@ def stage(root, arch):
     reference.append_run(dockerfile, "portable-check.Dockerfile")
 
 
-def report(root, arch):
+def checked_driver(root, arch):
     if reference.bounded(root / "identity.sha256", 4096) != verified(LOCKS[arch], MANIFESTS[arch]):
         raise ValueError("wrong portable identities")
+    return provenance.pins(LOCKS[arch])[reference.build.DRIVER]
+
+
+def report(root, arch):
     result = {
         "status": "blocked", "variant": "portable", "platform": f"linux/{arch}",
-        "executable": provenance.pins(LOCKS[arch])[reference.build.DRIVER],
+        "executable": checked_driver(root, arch),
     }
     result.update(reference.compare_plates(root, "portable"))
     print(json.dumps(result, sort_keys=True))

@@ -10,6 +10,7 @@ on:
         required: true
         options:
           - orca-sdk-native
+          - orca-sdk-full-native
           - orca-reference-native
           - orca-contraction-build
           - orca-contraction-replay
