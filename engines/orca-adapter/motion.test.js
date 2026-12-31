@@ -28,6 +28,68 @@ test("measure the #199 split at equal path progress, without comparing shifted o
   expect(result.maxDistanceMm).toBeCloseTo(0.012225, 5);
   expect(result.maxLengthChangeMm).toBeCloseTo(0.00033723, 7);
   expect(compareMotion(file(amd), file(arm)).maxDistanceMm).toBe(result.maxDistanceMm);
+  // The complete shorter path is the chord. The split vertex projects
+  // into its interior, not to either endpoint.
+  expect(result.maxCoverageLowerMm).toBeCloseTo(0.012224919, 8);
+  expect(result.maxCoverageUpperMm - result.maxCoverageLowerMm).toBeLessThanOrEqual(0.001);
+});
+
+test("reordering identical extrusion strokes changes traversal but not coverage", () => {
+  const left = "G1 X0 Y0\nG1 X10 Y0 E1";
+  const right = "G1 X60 Y0\nG1 X70 Y0 E1";
+  const result = compareMotion(file(`${left}\n${right}`), file(`${right}\n${left}`));
+  expect(result.maxDistanceMm).toBeGreaterThan(50);
+  expect(result).toMatchObject({
+    controlSegments: 2, nativeSegments: 2, maxCoverageLowerMm: 0, maxCoverageUpperMm: 0,
+    maxDepositLengthChangeMm: 0, maxDepositEChange: 0,
+  });
+});
+
+test("a missing middle is visible even with identical endpoint sets and travel over the gap", () => {
+  const full = file("G1 X0 Y0\nG1 X2 E1\nG1 X8 E3\nG1 X10 E1");
+  for (const gap of ["G1 X8", "G1 X8 E-.1"]) {
+    const split = file(`G1 X0 Y0\nG1 X2 E1\n${gap}\nG1 X10 E1`);
+    for (const result of [compareMotion(full, split), compareMotion(split, full)]) {
+      expect(result.maxDistanceMm).toBe(0);
+      expect(result.maxCoverageLowerMm).toBeCloseTo(3, 6);
+      expect(result.maxCoverageUpperMm).toBeCloseTo(3, 6);
+      expect(result).toMatchObject({ maxCoverageLayer: 1, maxDepositLengthChangeMm: 6, maxDepositEChange: 3 });
+    }
+  }
+});
+
+test("detect an off-centre missing span and ignore XY-stationary priming", () => {
+  const full = file("G1 X0 Y0\nG1 X10 E1");
+  const split = file("G1 X0 Y0\nG1 E4\nG1 X1 E.1\nG1 X1.2\nG1 X10 E.88");
+  const result = compareMotion(full, split);
+  expect(result.maxCoverageLowerMm).toBeGreaterThanOrEqual(0.099);
+  expect(result.maxCoverageUpperMm).toBeLessThanOrEqual(0.101);
+  expect(result.maxDepositEChange).toBe(0.02);
+});
+
+test("bound the worst layer independently from the ordered peak and classify non-motion changes", () => {
+  const a = file("G1 X0 Y0\nG1 X1 E1\nM204 S500\nM106 S20", "G1 X0 Y0\nG1 X1 E1\nG1 Z1");
+  const b = file("G1 X0 Y0\nG1 X1 E1\nG1 X40\nM204 S800\nM106 S30", "G1 X0 Y2\nG1 X1 E1\nG1 Z2");
+  expect(compareMotion(a, b)).toMatchObject({
+    maxDistanceLayer: 1, maxCoverageLayer: 2, maxCoverageLowerMm: 2, maxCoverageUpperMm: 2,
+    orderedPeakCoverageUpperMm: 0, firstOtherLayer: 1,
+    accelerationLayers: 1, fanLayers: 1, zLayers: 1, toolLayers: 0, temperatureLayers: 0, unclassifiedLayers: 0,
+  });
+});
+
+test("find missing coverage in either direction and reject absolute E", () => {
+  const travel = file("G1 X0 Y0\nG1 X2");
+  const stroke = file("G1 X0 Y0\nG1 X2 E1");
+  expect(() => compareMotion(stroke, travel)).toThrow("one-sided extrusion");
+  expect(() => compareMotion(travel, stroke)).toThrow("one-sided extrusion");
+  expect(() => compareMotion(stroke, file("M82\nG1 X0 Y0\nG1 X2 E1"))).toThrow("absolute extrusion");
+});
+
+test("do not mask differences in tools, temperatures or unrecognized commands", () => {
+  const changed = file(`${start}\nT1\nM104 S220\nPRIVATE`);
+  const result = compareMotion(file(start), changed);
+  expect(result).toMatchObject({ toolLayers: 1, temperatureLayers: 1, unclassifiedLayers: 1 });
+  expect(JSON.stringify(result)).not.toContain("PRIVATE");
 });
 
 test("compare both sets of corners, including duplicate endpoints and stationary layers", () => {

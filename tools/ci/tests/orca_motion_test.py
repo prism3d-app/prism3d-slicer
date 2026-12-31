@@ -15,8 +15,9 @@ sha = motion.gate.sha
 
 def summary(layers):
     return {
-        **dict.fromkeys(motion.MAXIMA | motion.COUNTS, 0), "maxDistanceLayer": None,
+        **dict.fromkeys(motion.MAXIMA | motion.COUNTS, 0), **dict.fromkeys(motion.LOCATIONS),
         "layers": layers, "controlPoints": layers * 10, "nativePoints": layers * 10,
+        "controlSegments": layers * 8, "nativeSegments": layers * 8,
     }
 
 
@@ -85,6 +86,10 @@ class Motion(unittest.TestCase):
             (row, "nativeSha256", "0" * 64), (row, "digest", "1" * 64), (row, "events", []),
             (row["motion"], "layers", 699), (row["motion"], "maxDistanceMm", float("nan")),
             (row["motion"], "maxDistanceLayer", 701), (row["motion"], "private", "raw"),
+            (row["motion"], "maxCoverageUpperMm", 0.002), (row["motion"], "controlSegments", 0),
+            (row["motion"], "nativeSegments", 7000), (row["motion"], "maxCoverageLowerMm", 1),
+            (row["motion"], "orderedPeakCoverageUpperMm", 1), (row["motion"], "toolLayers", 1),
+            (row["motion"], "firstOtherLayer", 1), (row["motion"], "firstUnequalFeedLayer", 1),
         ):
             with self.subTest(key=key), patch.dict(fields, {key: bad}), self.assertRaises(ValueError):
                 self.replay()
