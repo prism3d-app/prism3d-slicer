@@ -48,7 +48,7 @@ runs on PRs. The frozen Orca proof and native engine checks wait for selection.
   verifier, proof input tests, selection and gate code, and workflow definitions.
   Update it and its tests if the build starts reading other paths. SDK-only,
   adapter-only and unrelated engine PRs still run the common checks.
-- On PRs and pushes, `ENGINE_INPUTS` selects the [native checks](#native-engine-comparisons)
+- On PRs and pushes, `ENGINE_INPUTS` selects the [native checks](#native-engine-checks)
   independently of the frozen proof. Pushes compare the previous and new
   tips. Missing history selects both engines. `CI passed` accepts a skipped
   native job only for an explicit empty selection.
@@ -66,6 +66,22 @@ its shared Docker stages on one runner; no build outputs are uploaded or
 cached across runs. Compare hosted runs with and without the proof separately,
 using run creation through gate completion for latency and the sum of job
 durations for runner time. Don't sum parallel jobs to estimate latency.
+
+## Which layer owns a scenario?
+
+| Scenario | Owning check |
+| --- | --- |
+| Types, protocol and recipe validation, source/pin policy and gate logic | Existing static and unit checks; no engine build. |
+| Real SDK deadline on a stalled worker (not an engine's `timeout` diagnostic), abort, malformed worker replies, late or partial output, recovery | SDK unit controls and the standalone synthetic packed-client integration. Use a real browser worker for termination and teardown. |
+| Shared adapter lifecycle, placement/coordinate conversion, warnings, bounded writer and cleanup | Slic3r C++ and synthetic WASM conformance, including the faulty port and limit/refusal paths. |
+| Pinned upstream Orca reaches real export through the public SDK, refuses a write at the output cap and recovers | Affected PR `orca-sdk` smoke, on both native CPUs. |
+| Additional real presets, placements and materials, fine and wide workloads, old output controls | Manual `orca-sdk-diagnostics-native`; mismatches fail the replay. |
+| Toolpath fidelity and representative resource limits for an exact supported combination | Independent native and browser evidence under [#7](../qualification/comparisons/README.md) and [SLC-0003](adr/0003-native-reference.md), not any operational check. |
+
+Keep general failure permutations in the cheapest layer that exercises the
+boundary. Prune duplicates from the real-worker PR path, not from the manual
+diagnostics or required qualification matrix. Keep the real write-boundary
+case because a synthetic writer cannot show that Orca's exporter obeys it.
 
 ## Reproduce
 
@@ -89,13 +105,31 @@ It detects the local architecture; pass `arm64` or `amd64` to require
 a specific native host. `verify-orca.sh` needs ARM64 and `shasum`, not Bun or Chromium;
 it checks the offline Node slice and both browser builds, not qualification.
 
-## Native engine comparisons
+## Native engine checks
 
 [Native engine comparison](../.github/workflows/native-engines.yml) builds
 each affected engine once on each native CPU. Shared adapter and workflow
 changes select both engines. Changes to the SDK, stock Orca or its harness
 select `orca-sdk`; Prusa changes select `prusa-stock`. Markdown is excluded
 from native selection. Other engines still need their own native controls.
+
+At `b61c76f`, [run 53030703163](https://github.com/prism3d-app/prism3d-slicer/actions/runs/53030703163)
+reached the full Orca browser matrix on both CPUs and failed on all four
+recorded release comparisons and all four historical output controls.
+The split keeps those mismatches visible in a failing manual replay without
+using old exports as the oracle for the required integration smoke. It does
+not change expected outputs, resolve the mismatches or clear the
+[stock U1 no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14).
+The frozen ARM64 proof and its selection rules stay unchanged.
+
+Each affected PR `orca-sdk` job uses the pinned
+upstream Orca worker in offline Chromium through a standalone consumer of
+the packed public SDK. The [adapter smoke](../engines/orca-adapter/README.md#sdk-smoke-and-diagnostics)
+uses one small plate with the existing single-material A250 catalog entry:
+success, a real output refusal at one byte short, and a fresh-worker success
+at the exact output budget. Check the complete artifact, resolved settings,
+warnings, bounds and cleanup. Compare the successful runs' normalized
+exports and compare both CPUs; no U1 or historical output is a smoke oracle.
 
 Keep downstream patches within the [isolated build scope of #19](https://github.com/prism3d-app/prism3d-slicer/issues/19):
 only make changes necessary for WASM compatibility, without modifying
@@ -111,13 +145,16 @@ pins. A hash change requires review, not an automatic regeneration step.
 These checks cannot determine whether a new shim changes behavior; that
 requires [source review](adr/0004-upstream-kernels.md).
 
-For reproducibility use [Engine replay](../.github/workflows/engine-replay.yml)
-at one reviewed SHA. These four options run **two fresh jobs per CPU**
-on native AMD64 and ARM64:
+For manual checks use [Engine replay](../.github/workflows/engine-replay.yml)
+at one reviewed SHA. The native options run **two fresh jobs per CPU** on
+native AMD64 and ARM64:
 
-- `orca-sdk-native` runs the packed SDK against reviewed browser artifacts
-  in offline Chromium. Compare recipes, normalized G-code, estimates and
-  warnings across both CPUs. Missing pins or failed checks block the replay.
+- `orca-sdk-native` repeats the PR smoke, not the full matrix. Compare
+  recipes, normalized G-code, settings, estimates and warnings across jobs
+  and CPUs. Missing pins or failed checks block the replay.
+- `orca-sdk-diagnostics-native` runs the existing 33-worker matrix and
+  its recorded release and historical comparisons. Any mismatch fails the
+  replay. A pass would still be diagnostic, not qualification.
 - `orca-sdk-build-native` builds the browser artifacts without running them.
   Compare proposed digests across all four jobs before reviewing any pins.
   This does not write a lock or replace the real `orca-sdk` PR checks.
@@ -131,8 +168,8 @@ on native AMD64 and ARM64:
 The [comparator](../tools/ci/native_engines.py) rejects a missing job,
 repeated runner name, changed portable result or inconsistent host build.
 Only digest summaries cross jobs. No emulation, uploaded artifacts, app
-checkout or cache restoration. A green diagnostic is not a passing
-[qualification](../qualification/comparisons/README.md).
+checkout or cache restoration. Neither smoke, diagnostics nor build
+agreement is a passing [qualification](../qualification/comparisons/README.md).
 
 ## On-demand engine replays
 
@@ -143,9 +180,17 @@ the CLI, for example:
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-build-native
 ```
 
-Check the run's commit SHA, not just the branch name. Besides the four
-[native comparisons](#native-engine-comparisons), the [selector](../tools/ci/replay-engine.sh)
-accepts only these vendor release controls:
+Once the split is implemented, run the smoke or full diagnostics locally on
+native Linux AMD64 (use `arm64` on native Linux ARM64):
+
+```sh
+sh tools/ci/native-replay.sh orca-sdk amd64
+sh tools/ci/native-replay.sh orca-sdk-diagnostics amd64
+```
+
+Check the run's commit SHA, not just the branch name. Besides the
+[native checks](#native-engine-checks), Engine replay accepts only these
+[vendor release controls](../tools/ci/replay-engine.sh):
 
 | `experiment` | CLI |
 | --- | --- |
@@ -156,4 +201,5 @@ accepts only these vendor release controls:
 Each runs the pinned vendor CLI on native AMD64 (`ubuntu-24.04`) with
 cgroup v2 and a four-hour outer timeout, without translation or a source
 probe. Raw captures stay on the runner. No manual replay replaces a
-required PR check, qualifies an engine or publishes artifacts.
+required PR check, qualifies an engine or authorizes merge, publication or
+enablement.

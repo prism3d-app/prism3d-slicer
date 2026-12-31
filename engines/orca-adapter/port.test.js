@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { bind } from "./port";
+import { maxInput, maxOutput } from "./selection";
 
 // Model the mounted MEMFS table and the direct (msync) entry separately.
 // The synthetic native call may report success even after a failed close.
-function dispatch(execute, scratchLimit = 16, limit = 4) {
+function dispatch(execute, scratchLimit = 16, limit = 4, request = {}) {
   const stream = {
     write({ node }, _buffer, _offset, length, position) {
       node.usedBytes = Math.max(node.usedBytes, position + length);
@@ -17,21 +18,62 @@ function dispatch(execute, scratchLimit = 16, limit = 4) {
   };
   const fs = { filesystems: { MEMFS: memfs }, streams: [], ErrnoError: Error };
   const engine = {
-    FS: fs, HEAPU8: new Uint8Array([0, 1, 2, 3, 4]),
+    FS: fs, HEAPU8: new Uint8Array(maxInput + 256),
     _no_space: () => 51, _gcode: () => 1, _grams: () => 2, _seconds: () => 3,
+    _object_id: () => 8, _transform: () => 144, _mesh: () => 248,
+    _add: () => 1,
     _execute(index, height, budget) {
       expect([index, height, budget]).toEqual([0, 0.2, limit]);
-      return execute(memfs, fs);
+      return execute(memfs, fs, engine);
     },
   };
+  engine.HEAPU8.set([0, 1, 2, 3, 4]);
   const { run, scratch } = bind(engine, 0, scratchLimit);
   const result = run({
     maxOutputBytes: limit, plate: { objects: [], materials: [] }, settings: { process: { layer_height: 0.2 } },
+    ...request,
   }, () => {});
   return { result, scratch };
 }
 
 const file = name => ({ node: { name, usedBytes: 0 } });
+
+const transform = [1, 0, 0, 30, 0, 1, 0, 0, 0, 0, 1, 0];
+const solid = { kind: "solid", material: 0, mesh: "mesh", transform };
+const object = { id: "part.stl", parts: [solid] };
+
+test("stage a placed solid through the actual port before invoking the engine", () => {
+  const mesh = new Uint8Array(new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]).buffer);
+  const { result } = dispatch((_memfs, _fs, engine) => {
+    expect(new TextDecoder().decode(engine.HEAPU8.subarray(8, 17))).toBe("part.stl\0");
+    expect([...new Float64Array(engine.HEAPU8.buffer, 144, 12)]).toEqual(transform);
+    expect(engine.HEAPU8.slice(248, 248 + mesh.length)).toEqual(mesh);
+    return 4;
+  }, 16, 4, { plate: { objects: [object], materials: [0] }, readMesh: () => mesh });
+  expect(result.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
+});
+
+test("reject unsupported plate projections and count shared meshes for every instance", () => {
+  const almostFull = new Uint8Array(maxInput - 36);
+  for (const [objects, materials, failure] of [
+    [[object], [1], "unsupported"],
+    [[{ ...object, parts: [solid, solid] }], [0], "unsupported"],
+    [[{ ...object, parts: [{ ...solid, material: null }] }], [0], "unsupported"],
+    [Array(17).fill(object), [0], "limit"],
+    [[object, object], [0], "limit"],
+  ]) {
+    const request = { plate: { objects, materials }, readMesh: () => almostFull };
+    const { result, scratch } = dispatch(() => { throw Error("called native slicer"); }, 16, 4, request);
+    expect(result).toEqual({ failure });
+    expect(scratch.scratchBytes).toBe(0);
+  }
+});
+
+test("invalid host budgets never enter native code", () => {
+  for (const limit of [0, 0.5, NaN, maxOutput + 1]) {
+    expect(dispatch(() => { throw Error("called native slicer"); }, 16, limit).result).toEqual({ failure: "limit" });
+  }
+});
 
 test("bound each final rewrite, not first-pass size or cumulative scratch", () => {
   const { result, scratch } = dispatch(memfs => {

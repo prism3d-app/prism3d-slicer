@@ -75,4 +75,33 @@ Cheap to repeat, but proves neither semantic parity nor safe resource bounds.
 
 ## Amendments
 
-None.
+### Operational CI does not change acceptance
+
+The [CI split](../ci.md#native-engine-checks) changes when checks run, not
+what qualifies a build. Static, unit and synthetic checks exercise shared
+behavior. The pinned Orca browser smoke checks one real export, refusal
+and retry through the packed public SDK. Agreement between repeated runs
+and CPUs is repeatability of the same browser path, not agreement with an
+independent native reference. The manual full matrix retains its old
+comparisons and fails on mismatches, but does not supply independent
+evidence for the exact candidate scope. Separate build-only replays check
+identities, not toolpaths.
+
+[#7](https://github.com/prism3d-app/prism3d-slicer/issues/7) still requires
+exact-scope comparison against independent matching native execution, with
+upstream settings verification, measured resource evidence under the original
+limits, and the clean-build and dual-native evidence above. Its negative
+fixtures must still reproduce and reject the old stock result.
+[#22](https://github.com/prism3d-app/prism3d-slicer/issues/22) still requires
+the U1 regression and a changed target, translation, multiple materials,
+cancellation and unsupported-input checks. The exact replacement needs a
+go/no-go explaining and testing the six-layer differences at both placements
+and demonstrating bounded handling of both nine-knurl workloads, with explicit
+refusal outside measured limits. The historical U1 no-go and frozen proof
+remain unchanged.
+
+[#5](https://github.com/prism3d-app/prism3d-slicer/issues/5) still requires all
+five independently qualified packages through the public SDK in a clean
+standalone consumer and the same package digests in Workspace and Workshop.
+This record remains proposed; the CI split does not authorize merge,
+publication or enablement.

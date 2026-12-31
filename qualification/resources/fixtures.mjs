@@ -47,11 +47,15 @@ function fixture(faces, sha256) {
   return points;
 }
 
+export function boxFixture() {
+  return fixture(box(), "6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3");
+}
+
 export function fixtures() {
   return {
     nine: fixture(knurls(140, 9), "3786d02ed6092b6200472e7d1982a3b0c7518da3c318929d00d170f274ab6228"),
     short: fixture(knurls(1, 1), "11331d7b053f434dc63bfe445449ac42dccafc96f7c3a931f30e66de516bff84"),
-    box: fixture(box(), "6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3"),
+    box: boxFixture(),
   };
 }
 

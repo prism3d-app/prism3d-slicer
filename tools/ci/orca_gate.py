@@ -28,9 +28,10 @@ SHARED = (
 )
 ENGINE_INPUTS = {
     "orca-sdk": (
-        "engines/orca", "engines/orca-adapter", "packages", "qualification",
-        "tools/ci/compare_orca_u1*.py", "tools/ci/compare_orca_u1_trace", "tools/ci/compare_orca_u1_candidate",
-        "tools/ci/compare_orca_u1_crosshatch", "tools/ci/orca_cli",
+        "engines/orca", "engines/orca-adapter", "packages",
+        "qualification/comparisons", "qualification/resources",
+        "tools/ci/compare_orca_u1.py", "tools/ci/compare_orca_u1_candidate",
+        "tools/ci/orca_cli",
         "tools/ci/build-sdk-consumer.sh", "package.json", "bun.lock", "tsconfig.json",
     ),
     "prusa-stock": ("engines/prusaslicer",),

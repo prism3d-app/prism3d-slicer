@@ -5,11 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       experiment:
-        description: Reproduce one diagnostic, not a qualification or release
+        description: Reproduce one check, not a qualification or release
         type: choice
         required: true
         options:
           - orca-sdk-native
+          - orca-sdk-diagnostics-native
           - orca-sdk-build-native
           - orca-reference-native
           - prusa-stock-native

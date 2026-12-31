@@ -11,6 +11,7 @@ const releases = {
 };
 const native = {
   "orca-sdk": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : ""),
+  "orca-sdk-diagnostics": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "") + " --diagnostics",
   "orca-sdk-build": arch => `engines/orca-adapter/build.sh --${arch}`,
   "orca-reference": arch => `engines/orca-adapter/build.sh --${arch}-reference-build`,
   "prusa-stock": arch => `engines/prusaslicer/verify.sh --${arch}-stock-build`,
@@ -85,6 +86,7 @@ test("native replay schedules both architectures without translation, an app che
   expect(compare.if).toBe("always()");
   expect(compare.steps.at(-1).env.BUILDS).toBe("${{ needs.build.result }}");
   expect(compare.steps.at(-1).env.RECEIPTS).toBe("${{ toJSON(needs.build.outputs) }}");
+  expect(compare.steps.at(-1).run).toContain('test "$BUILDS" = success');
   for (const step of build.steps) {
     expect(step.uses ?? "").not.toContain("qemu");
     expect(step.with?.repository).toBeUndefined();
@@ -92,6 +94,7 @@ test("native replay schedules both architectures without translation, an app che
   const measure = build.steps.find(step => step.id === "measure");
   expect(measure.run).toContain("ENGINE=${ENGINE%-native}");
   expect(measure.run).toContain('sh tools/ci/native-replay.sh "$ENGINE" "$ARCH"');
+  expect(measure.run).toContain('python3 -B -m tools.ci.native_engines record "$ENGINE" "$ARCH" "$REPLICA"');
   for (const arch of ["amd64", "arm64"]) {
     for (const replica of ["first", "repeat"]) {
       const key = `${arch}_${replica}`;
@@ -105,6 +108,7 @@ test.each(Object.entries(native))("%s requires its exact native command and host
   expect(replay("replay-engine.sh", [`${engine}-native`]).exitCode).toBe(2);
   expect(replay("native-replay.sh", [engine, "other"]).exitCode).toBe(2);
   for (const arch of ["amd64", "arm64"]) {
+    expect(replay("native-replay.sh", [`${engine}-native`, arch]).exitCode).toBe(2);
     const result = replay("native-replay.sh", [engine, arch], 23);
     expect(result.stderr.toString().trim()).toBe(command(arch));
     expect(result.exitCode).toBe(23);

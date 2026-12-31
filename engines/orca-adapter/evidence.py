@@ -1,4 +1,4 @@
-"""Verify the SDK exercise; report upstream release differences without tuning the kernel."""
+"""Verify the SDK smoke or inspect the separate blocked Orca diagnostics."""
 
 import json
 import math
@@ -13,6 +13,7 @@ from . import amd64, artifacts, capacity, diagnostics, kernel, upstream
 HERE = upstream.HERE
 OUT = Path("target/orca-adapter")
 CLIENT = Path("target/sdk-browser/orca/consumer.js")
+BOX = "6492ede3e3540b7cbcb50d44c4c332e7249fdb2dd914b11ed0361eb61c433cd3"
 # Historical repeatability controls, not independent native references.
 HISTORICAL = {
     "pair": "5bf06865ee93cc482fc763ebabe17285c7017ab6325d8635bff0851cc447dd12",
@@ -41,11 +42,27 @@ def verify_build(capture, pins, out):
         "wrong comparison artifacts",
     )
     require("Chromium " + capture["chromium"] == provenance.DRIVER, "wrong browser")
-    catalog = json.loads((out / "catalog.json").read_bytes())
+    return json.loads((out / "catalog.json").read_bytes())
+
+
+def check_u1_inputs(catalog):
     for name, digest in provenance.pins(provenance.ENGINE / "u1.sha256").items():
         if "/" in name:
             require(catalog["inputs"][name] == digest, f"changed U1 input {name}")
-    return catalog
+
+
+def preset_identity(preset):
+    return {key: preset[key] for key in ("id", "sha256")}
+
+
+def check_profiles(profiles, target, pins):
+    require(profiles["catalogSha256"] == pins["catalog"], "wrong catalog")
+    for kind in ("machine", "process"):
+        require(profiles[kind] == preset_identity(target[kind]), f"wrong {kind} profile chain")
+    require(
+        profiles["filaments"] == [preset_identity(preset) for preset in target["filaments"]],
+        "wrong filament profile chains",
+    )
 
 
 def check_selection(row, target, pins):
@@ -54,12 +71,13 @@ def check_selection(row, target, pins):
     require(selected["build"]["artifactSha256"] == pins["wasm"], "wrong worker")
     require(selected["build"]["adapterSha256"] == pins["worker"], "wrong adapter")
     profiles = selected["profiles"]
-    require(profiles["catalogSha256"] == pins["catalog"], "wrong catalog")
+    check_profiles(profiles, target, pins)
     config = json.loads(row["evidence"]["settings"])
     require(
         config["printer_model"] == selected["target"]["printer"] == target["printer"],
         "wrong model",
     )
+    require(selected["target"]["nozzleMicrons"] == target["nozzleMicrons"], "wrong nozzle")
     require(config["curr_bed_type"] == target["bed"], "wrong bed")
     require(config["printer_settings_id"] == profiles["machine"]["id"], "wrong machine")
     require(config["print_settings_id"] == profiles["process"]["id"], "wrong process")
@@ -99,6 +117,59 @@ def resources(row):
         "firstProgressMs": progress, "downloadMs": download,
         "scratchBytes": scratch, "capacity": capacity_bytes,
     }
+
+
+def smoke_download(row, target, pins, budget):
+    """Check the actual file, not a historical digest or printer parity."""
+    require(row["placed"] == [BOX], "wrong smoke plate")
+    require(row["budget"] == budget, "wrong smoke download budget")
+    require("failure" not in row, "smoke download failed")
+    require(row["result"]["output"]["bytes"] <= budget["outputBytes"], "oversized smoke download")
+    require(row["evidence"]["postBytes"] == row["result"]["output"]["bytes"], "incomplete smoke export")
+    normalized = check_job(row, target, pins)
+    lines = row["gcode"].split("\n")
+    report.u1.effective_config(lines)
+    require(lines.count("; EXECUTABLE_BLOCK_END") == 1, "missing or repeated end of print")
+    require(lines.index("; EXECUTABLE_BLOCK_END") < lines.index("; CONFIG_BLOCK_START"),
+            "wrong executable block order")
+    # Orca writes the statistics after the config block. Do not accept a
+    # prefix that happens to include the complete configuration.
+    footer = lines[lines.index("; CONFIG_BLOCK_END") + 1:]
+    require(any(line.startswith("; total layers count = ") for line in footer), "missing smoke export footer")
+    return normalized
+
+
+def smoke_refusal(row, output_size):
+    require(row["budget"] == {**capacity.STANDARD, "outputBytes": output_size - 1}, "wrong short budget")
+    require(row.get("failure") == "limit" and row.get("loaded") is True, "missing real output refusal")
+    require(not {"result", "output", "gcode"} & row.keys(), "partial smoke download")
+    observed = row["evidence"]
+    require(observed["refusedOutput"] == output_size and not observed["refusedGrowth"], "wrong refusal channel")
+    return {"failure": "limit", "refusedOutput": output_size}
+
+
+def smoke(capture, catalog):
+    require(capture["closed"] == 3, "incomplete smoke worker lifecycle")
+    first, retry = capture["first"], capture["retry"]
+    target = catalog["targets"][2]
+    pins = capture["pins"]
+    normalized = smoke_download(first, target, pins, capacity.STANDARD)
+    size = first["result"]["output"]["bytes"]
+    refusal = smoke_refusal(capture["refused"], size)
+    require(normalized == smoke_download(retry, target, pins, {**capacity.STANDARD, "outputBytes": size}),
+            "changed smoke output on retry")
+    require(retry["result"]["recipe"] == first["result"]["recipe"], "changed recipe on retry")
+    require(retry["evidence"]["settings"] == first["evidence"]["settings"], "changed settings on retry")
+    require(retry["estimates"] == first["estimates"], "changed estimates on retry")
+    job = {
+        "recipe": first["result"]["recipe"], "normalized": normalized,
+        "settings": gate.sha(first["evidence"]["settings"].encode()), "estimates": first["estimates"],
+        "warnings": diagnostics.check_delivery(first, []),
+        "raw": [run["result"]["output"] for run in (first, retry)],
+        "resources": {"first": resources(first), "retry": resources(retry)},
+    }
+    diagnostics.check_delivery(retry, [])
+    return {"status": "smoke-pass", "jobs": {"second": job}, "refusal": refusal}
 
 
 def summarize(capture, catalog):
@@ -152,30 +223,45 @@ def recipe(platform, pins):
     }
 
 
-def main(path, platform):
-    capture = json.loads(Path(path).read_bytes())
-    require(capture["platform"] == platform, "wrong Playwright platform")
+def diagnostic_matrix(capture, catalog):
     require(capture["closed"] == 33, "incomplete worker lifecycle")
-    pins = artifacts.reviewed()
-    catalog = verify_build(capture, pins, OUT)
+    check_u1_inputs(catalog)
     jobs = summarize(capture, catalog)
     for key in ("first", "repeat"):
         check_selection(capture["expanded"][key], catalog["targets"][0], capture["pins"])
-    result = {
-        "status": "blocked", "platform": platform, "variant": "upstream",
-        "artifacts": pins, "clientSha256": capture["clientSha256"],
-        "buildSha256": provenance.identity(recipe(platform, pins)),
-        "browser": capture["chromium"], "closed": capture["closed"], "peakBytes": capture["peak"],
+    return {
+        "status": "blocked",
         "jobs": jobs, "capacity": capacity.evaluate(capture, jobs),
         "releaseDifferences": [key for key, digest in report.RELEASE.items() if jobs[key]["normalized"] != digest],
     }
-    print(json.dumps(result, allow_nan=False))
+
+
+def check_historical_drift(result):
     # Neither repeatability nor a new build identity excuses a changed
     # export. Surface discrepancies for upstream review, never repin here.
-    outputs = {**jobs, "wide": result["capacity"]["wide"]}
+    outputs = {**result["jobs"], "wide": result["capacity"]["wide"]}
     drift = [name for name, digest in HISTORICAL.items() if outputs[name]["normalized"] != digest]
     if result["releaseDifferences"] or drift:
         raise ValueError(f"blocked exports: release={result['releaseDifferences']}, historical={drift}")
+
+
+def main(path, platform, suite):
+    capture = json.loads(Path(path).read_bytes())
+    require(capture["platform"] == platform, "wrong Playwright platform")
+    require(capture["suite"] == suite, "wrong Orca test suite")
+    pins = artifacts.reviewed()
+    catalog = verify_build(capture, pins, OUT)
+    check = {"smoke": smoke, "diagnostics": diagnostic_matrix}[suite]
+    result = {
+        "platform": platform, "variant": "upstream",
+        "artifacts": pins, "clientSha256": capture["clientSha256"],
+        "buildSha256": provenance.identity(recipe(platform, pins)),
+        "browser": capture["chromium"], "closed": capture["closed"], "peakBytes": capture["peak"],
+        **check(capture, catalog),
+    }
+    print(json.dumps(result, allow_nan=False))
+    if suite == "diagnostics":
+        check_historical_drift(result)
 
 
 if __name__ == "__main__":

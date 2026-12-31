@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
+import { binaryStl, boxFixture, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
 
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 assert.equal(platform, process.argv[2], "wrong Playwright platform");
+const suite = process.argv[3];
+assert.ok(suite === "smoke" || suite === "diagnostics", "unknown Orca test suite");
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -32,8 +34,8 @@ function channel() {
 }
 
 const move = x => [1,0,0,x, 0,1,0,0, 0,0,1,0];
-const { box, nine, wide } = scaleFixtures();
-const base = { index: 0, points: Array.from(box), transforms: [move(0)] };
+const { nine, wide } = suite === "diagnostics" ? scaleFixtures() : {};
+const base = { index: 0, points: Array.from(boxFixture()), transforms: [move(0)] };
 const fixturesByName = {
   original: {},
   moved: { transforms: [move(30)] },
@@ -191,7 +193,7 @@ function checkBulk(row, layers) {
   assert.equal(row.evidence.postBytes, row.result.output.bytes);
 }
 
-async function standardCases(job) {
+async function diagnosticCases(job) {
   const results = {}, repeat = {};
   const expanded = await capacity(job);
   for (const [name, input] of Object.entries(fixturesByName)) {
@@ -209,6 +211,19 @@ async function standardCases(job) {
     repeat[name] = row;
   }
   return { results, repeat, refusals: rejected, expanded };
+}
+
+async function smokeCases(job) {
+  // Reuse the single-material A250 catalog entry; no U1 setup, historic
+  // output hash, or conformance stress loop is needed to exercise the SDK.
+  const input = fixturesByName.second;
+  const first = await job("second", input);
+  completed("second", first);
+  const bytes = first.result.output.bytes;
+  const refused = await job("second", { ...input, limit: bytes - 1 });
+  const retry = await job("second", { ...input, limit: bytes });
+  completed("second", retry);
+  return { first, refused, retry };
 }
 
 const browser = await chromium.launch();
@@ -250,7 +265,7 @@ try {
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
-  const cases = await standardCases(job);
+  const cases = await (suite === "smoke" ? smokeCases(job) : diagnosticCases(job));
   const peak = await memory("peak");
   assert.ok(peak > 0 && peak <= await memory("max"));
   await Promise.all(closed);
@@ -259,7 +274,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
   const clientSha256 = hash(assets.get("/consumer.js"));
-  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, ...cases }));
+  console.log(JSON.stringify({ suite, platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, ...cases }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();

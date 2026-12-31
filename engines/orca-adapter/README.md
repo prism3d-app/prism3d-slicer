@@ -55,17 +55,58 @@ at `854b57f4cdef5a56245c90a6f0f13d5d06c575f7`. Both runners on each CPU
 verified the source tree and the wasm32 exception. These were build-only
 jobs; their agreement is not evidence about the G-code or resource usage.
 
+## SDK smoke and diagnostics
+
+Choose the [CI smoke or manual diagnostic replay](../../docs/ci.md#native-engine-checks).
+
 ```sh
 sh tools/ci/native-replay.sh orca-sdk amd64
+sh tools/ci/native-replay.sh orca-sdk-diagnostics amd64
 ```
 
-The offline check uses the packed client, seven small cases with retries,
-the wide fixture, one-byte refusals, warning checks and cancellation. It
-checks the full normalized output against existing controls. Divergences
-are blockers, not reasons to change the kernel. No qualification of either
-printer, fine layers, the processor warning, or large plates is implied.
-The adapter still admits only 4,096 triangles, 16 objects, one solid per
-object and the [listed preset combinations](targets.json).
+`orca-sdk` is the affected PR smoke on native AMD64 and ARM64.
+`orca-sdk-native` repeats it in fresh jobs on both CPUs. The standalone
+consumer uses the packed public SDK in offline Chromium, not an app
+checkout or a direct driver call. Reuse the existing stock Orca
+[Snapmaker A250 catalog entry](targets.json): 0.4 mm nozzle, 0.20 Standard,
+one Snapmaker PLA material and High Temp Plate. This needs no kernel,
+catalog or worker lock changes. Use one small plate under the normal limits.
+
+1. Slice and download complete G-code. Check progress reaches completion and
+   the export contains the end of the print. Verify the actual download length
+   and digest against the SDK receipt, and check the recipe, resolved settings
+   against the selected presets, estimates and the observed warning list
+   (empty for this case).
+2. Submit the same job with an output budget one byte below the successful
+   download. Require a typed `limit` refusal from the real exporter write
+   boundary, not client preflight or a post-download check. Confirm the
+   bounded write refusal and no returned file or partial artifact.
+3. Retry on a fresh worker with the exact successful byte count as the cap.
+   Require complete output at that byte count and the same recipe, settings,
+   estimates, warnings and full normalized G-code as the first success. Use
+   only the documented timestamp normalization; verify raw length and digest
+   separately on each download. Compare normalized results across CPUs, not
+   against U1 or an old export.
+
+Check output and scratch bounds during writes and verify the attempts stay
+within the normal time and memory limits. Confirm each worker closes on
+success or refusal, no file handle survives disposal and the caller's input
+stays unchanged.
+
+`orca-sdk-diagnostics-native` runs the existing 33-worker matrix manually:
+seven small cases with retries, the wide fixture, bounds and refusal cases,
+warnings, and cancellation. It still fails on mismatches against the
+recorded release and historical controls; do not change expected outputs,
+widen limits or patch the kernel to make it pass. Neither replay qualifies
+either printer. The adapter still admits only 4,096 triangles, 16 objects,
+one solid per object and the listed preset combinations.
+
+`orca-sdk-build-native` stays separate for browser artifact reproducibility.
+`orca-reference-native` still only builds the source driver; it does not
+run a comparison. [#22](https://github.com/prism3d-app/prism3d-slicer/issues/22)
+still needs exact-candidate [independent native and resource evidence](../../qualification/comparisons/README.md).
+The frozen U1 proof and its no-go are unchanged. No merge, publication or
+enablement follows from these checks.
 
 ## Retired work
 
