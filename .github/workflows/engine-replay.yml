@@ -13,6 +13,7 @@ on:
           - orca-reference-native
           - orca-contraction-build
           - orca-contraction-replay
+          - orca-fma-build
           - orca-reference-amd64
           - orca-reference-arm64
           - orca-motion-amd64
@@ -88,6 +89,7 @@ jobs:
           ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
             inputs.experiment == 'orca-reference-amd64' && '["amd64"]' ||
             inputs.experiment == 'orca-motion-amd64' && '["amd64"]' ||
+            inputs.experiment == 'orca-fma-build' && '["amd64"]' ||
             endsWith(inputs.experiment, '-release') && '["amd64"]' || '["arm64"]') }}
     runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     steps:
