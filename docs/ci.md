@@ -21,7 +21,7 @@ benchmark: not all five jobs included adapter conformance.
 
 The [workflow](../.github/workflows/ci.yml) starts SDK/unit/browser checks,
 Slic3r conformance, Semgrep and proof selection independently. Attribution
-runs on PRs. Only the frozen Orca build waits for selection.
+runs on PRs. The frozen Orca proof and native engine checks wait for selection.
 
 - Both `sdk` and `adapter` require native Linux AMD64 (`ubuntu-24.04`)
   and ARM64 (`ubuntu-24.04-arm`). Each job checks the expected runner
@@ -47,7 +47,11 @@ runs on PRs. Only the frozen Orca build waits for selection.
 - `PROOF_PATHS` covers the `engines/orca` Docker context, checkout attributes,
   verifier, proof input tests, selection and gate code, and workflow definitions.
   Update it and its tests if the build starts reading other paths. SDK-only,
-  adapter-only and unrelated engine PRs still run all other checks.
+  adapter-only and unrelated engine PRs still run the common checks.
+- On PRs and pushes, `ENGINE_INPUTS` selects the [native checks](#native-engine-comparisons)
+  independently of the frozen proof. Pushes compare the previous and new
+  tips. Missing history selects both engines. `CI passed` accepts a skipped
+  native job only for an explicit empty selection.
 - `CI passed` always checks the complete job results. Only an explicit PR
   skip from a successful selector can excuse the proof. Only pushes skip
   attribution. Missing results, cancellations, failures and other skips fail
@@ -69,9 +73,9 @@ From the repository root, the gate tests need Git and Python 3.11+, not
 Docker. Use actionlint to check the Actions syntax and expressions:
 
 ```sh
-python3 -B -m unittest tools.ci.tests.orca_gate_test
-bun test tools/ci/tests/native-platform.test.js
-actionlint .github/workflows/ci.yml
+python3 -B -m unittest tools.ci.tests.orca_gate_test tools.ci.tests.native_engines_test
+bun test tools/ci/tests/native-platform.test.js tools/ci/tests/engine-replay.test.js
+actionlint .github/workflows/*.yml
 ```
 
 For the full suite use the [local checks](../README.md#what-works-here),
@@ -84,6 +88,37 @@ It detects the local architecture; pass `arm64` or `amd64` to require
 a specific native host. `verify-orca.sh` needs ARM64 and `shasum`, not Bun or Chromium;
 it checks the offline Node slice and both browser builds, not qualification.
 
+## Native engine comparisons
+
+[Native engine comparison](../.github/workflows/native-engines.yml) builds
+each affected engine once on each native CPU. Shared adapter and workflow
+changes select both engines. Changes to the SDK, stock Orca or its harness
+select `orca-sdk`; Prusa changes select `prusa-stock`. Markdown is excluded
+from native selection. Other engines still need their own native controls.
+
+For reproducibility use **Engine replay** at one reviewed SHA. Each of
+these dispatches runs **two fresh jobs per CPU** instead of one:
+
+```sh
+gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-native
+gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
+```
+
+- Orca runs the short packed SDK replay in offline Chromium after verifying
+  the same four artifact locks. Compare client, browser, settings, recipes,
+  normalized G-code, estimates and warnings. Read scratch, memory and the
+  wide-plate times per runner; times and timestamped file hashes are not
+  reproducibility keys. No native CLI comparison or capacity qualification.
+- Prusa builds only. Compare the four locked planner WASM identities across
+  CPUs, and the five native identities within each CPU. The AMD64 native
+  hashes are proposals, not permission to run an unreviewed executable.
+
+The [comparator](../tools/ci/native_engines.py) rejects a missing job,
+repeated runner name, changed portable result or inconsistent host build.
+Only digest summaries cross jobs. No emulation, uploaded artifacts, app
+checkout or cache restoration. A green diagnostic is not a passing
+[qualification](../qualification/comparisons/README.md).
+
 ## On-demand engine replays
 
 Use [Engine replay](../.github/workflows/engine-replay.yml) for one
@@ -94,7 +129,8 @@ or use the CLI, for example:
 gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 ```
 
-Check the run's commit SHA, not just the branch name. Each dispatch gets
+Check the run's commit SHA, not just the branch name. Except for the
+[paired diagnostics](#native-engine-comparisons), each dispatch gets
 a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `bambu-release`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
