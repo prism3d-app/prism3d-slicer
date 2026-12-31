@@ -26,3 +26,10 @@ reference_build() {
         --build-context recipe="$stage" --build-context adapter=engines/orca-adapter \
         --output "type=local,dest=$stage/result" -f "$stage/Dockerfile" engines/orca >&2
 }
+
+# Both diagnostics run the same pinned, uncached pair/nine export.
+capture_reference() {
+    node qualification/resources/reuse/fixtures.mjs "$1" --full >&2
+    python3 -B -m engines.orca-adapter.reference_check stage "$1" "$2"
+    reference_build "linux/$2" "$1" --target plate-results --no-cache-filter plate-check
+}

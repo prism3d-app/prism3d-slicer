@@ -13,6 +13,7 @@ on:
           - orca-reference-native
           - orca-reference-amd64
           - orca-reference-arm64
+          - orca-motion-amd64
           - prusa-stock-native
           - orca-sdk
           - orca-capacity
@@ -84,6 +85,7 @@ jobs:
         arch: >-
           ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
             inputs.experiment == 'orca-reference-amd64' && '["amd64"]' ||
+            inputs.experiment == 'orca-motion-amd64' && '["amd64"]' ||
             endsWith(inputs.experiment, '-release') && '["amd64"]' || '["arm64"]') }}
     runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     steps:

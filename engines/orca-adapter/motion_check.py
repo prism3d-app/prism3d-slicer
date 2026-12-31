@@ -1,0 +1,82 @@
+"""Bind the local motion diagnostic to the checked SDK and native exports."""
+
+import hashlib
+import json
+import math
+import sys
+from pathlib import Path
+
+from qualification.comparisons import gate
+
+from . import artifacts, capacity, evidence, reference_check as reference
+
+COUNTS = {
+    "layers", "controlPoints", "nativePoints", "unequalCounts", "unequalFeedCounts",
+    "otherCommandLayers", "progressPayloadLayers",
+}
+MAXIMA = {"maxDistanceMm", "maxLengthChangeMm", "maxLayerEChange", "maxFeedChange"}
+
+
+def measurements(stats, layers):
+    if set(stats) != COUNTS | MAXIMA | {"maxDistanceLayer"}:
+        raise ValueError("unexpected motion fields")
+    for key in COUNTS:
+        if type(stats[key]) is not int or stats[key] < 0:
+            raise ValueError("invalid motion count")
+    check_maxima(stats, layers)
+    if stats["layers"] != layers or min(stats["controlPoints"], stats["nativePoints"]) < layers:
+        raise ValueError("incomplete motion layers")
+    return stats
+
+
+def check_maxima(stats, layers):
+    for key in MAXIMA:
+        if type(stats[key]) not in (int, float) or not math.isfinite(stats[key]) or stats[key] < 0:
+            raise ValueError("invalid motion maximum")
+    peak = stats["maxDistanceLayer"]
+    if not valid_peak(peak, stats["maxDistanceMm"], layers):
+        raise ValueError("invalid maximum layer")
+
+
+def valid_peak(peak, distance, layers):
+    if distance == 0:
+        return peak is None
+    return type(peak) is int and 1 <= peak <= layers
+
+
+def verify_case(root, capture, catalog, name, control):
+    meshes, settings, size, digest = control
+    row = capture[name]
+    if name == "pair":
+        measured = evidence.check_job(row, catalog["targets"][1], capture["pins"])
+        layers = 15
+    else:
+        evidence.check_selection(row, catalog["targets"][0], capture["pins"])
+        capacity.measurement(row, capacity.NINE, 700, settings)
+        measured, layers = row["digest"], 700
+    if measured != digest or gate.sha(row["evidence"]["settings"].encode()) != settings:
+        raise ValueError("motion SDK control drift")
+    reference.check_fields(name, row, placed=list(meshes.values()))
+    reference.check_fields(name, row["result"]["output"], bytes=size)
+    if capacity.warnings(row) != ["orca.1000C001"]:
+        raise ValueError("motion warning drift")
+    with (root / f"{name}.gcode").open("rb") as stream:
+        reference.check_fields(name, row, nativeSha256=hashlib.file_digest(stream, "sha256").hexdigest())
+    return measurements(row["motion"], layers)
+
+
+def report(stage):
+    capture = json.loads(reference.bounded(stage / "capture.json", 8 * 1024**2))
+    reference.check_fields("motion", capture, platform="linux/amd64", closed=2)
+    catalog = evidence.verify_build(capture, artifacts.reviewed("segmented"), evidence.OUT)
+    root = stage / "result"
+    motion = {
+        name: verify_case(root, capture, catalog, name, control)
+        for name, control in reference.controls().items()
+    }
+    # Measurements do not participate in the full normalized output decision.
+    reference.report(root, "amd64", motion=motion)
+
+
+if __name__ == "__main__":
+    report(Path(sys.argv[1]))

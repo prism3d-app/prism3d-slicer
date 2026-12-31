@@ -2,6 +2,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -77,6 +78,37 @@ class AdapterBuild(unittest.TestCase):
                 self.assertIn("--memory=4g --memory-swap=4g --cpus=2 --pids-limit=256", browser)
                 self.assertIn(f"timeout 240 node {ADAPTER}/browser.mjs  {platform}", browser)
                 self.check_staging(root, platform)
+
+    def test_motion_requires_both_builds_in_the_same_amd64_run(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stage(root)
+        command = ["sh", ADAPTER / "verify.sh", "--motion-amd64"]
+        for arg in ("--amd64", "APP", "--capacity"):
+            run = subprocess.run([*command, arg], cwd=root, capture_output=True)
+            self.assertEqual(run.returncode, 2)
+        env = self.environment(root, **self.AMD64)
+        self.check_drift(root, env, command)
+        # Mock the native build, not the launcher's control flow.
+        (root / "python3").write_text("""#!/bin/sh
+set -eu
+if [ "$3" = engines.orca-adapter.reference_check ]; then
+    test "$4" = stage && test "$6" = amd64
+    touch "$5/Dockerfile"
+    exit
+fi
+exec "$PYTHON" "$@"
+""")
+        (root / "python3").chmod(0o755)
+        env["PYTHON"] = sys.executable
+        run = subprocess.run(command, cwd=root, env=env, capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("--target plate-results --no-cache-filter plate-check", (root / "built").read_text())
+        self.assertFalse((root / "launched").exists())
+        run = subprocess.run(command, cwd=root, env={**env, "MOTION": "1"}, capture_output=True)
+        self.assertEqual(run.returncode, 18, run.stderr)
+        browser = (root / "browser").read_text()
+        self.assertIn("--platform linux/amd64 --rm --pull never --network none --read-only", browser)
+        self.assertIn("timeout 1200 node engines/orca-adapter/browser.mjs --motion linux/amd64", browser)
 
     def check_drift(self, root, env, command):
         lock = root / ADAPTER / "artifacts.sha256"
@@ -243,6 +275,10 @@ for arg in "$@"; do
     esac
 done
 mkdir -p "$out"
+if [ "${MOTION-}" = 1 ] && [ "$out" != target/orca-adapter ]; then
+    touch "$out/pair.gcode" "$out/nine.gcode"
+    exit
+fi
 name=${out#target/orca-}
 printf catalog > "$out/catalog.json"
 printf glue > "$out/plate.mjs"
