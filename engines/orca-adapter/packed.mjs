@@ -27,18 +27,24 @@ export async function checkOrcaClient(browser) {
       return route.abort();
     });
     await page.goto(origin + "/");
-    const run = (mode, selected = pins) => page.evaluate(([pins, mode]) => window.attempt(pins, {
+    const run = (mode, selected = pins, bulk) => page.evaluate(([pins, mode, bulk]) => window.attempt(pins, {
       name: "fixture", index: 0, points: [0,0,0, 1,0,0, 0,1,0],
-      transforms: [[1,0,0,0, 0,1,0,0, 0,0,1,0]], mode,
-    }), [selected, mode]);
+      transforms: [[1,0,0,0, 0,1,0,0, 0,0,1,0]], mode, bulk,
+    }), [selected, mode, bulk]);
     for (const [mode, reason] of [["unsupported", "unsupported-setting"], ["stale", "stale-recipe"]]) {
       const row = await run(mode);
       assert.equal(row.failure, reason);
+      assert.equal(row.budget.timeoutMs, 60_000);
       assert.equal(row.loaded, false);
       assert.equal(row.result, undefined);
     }
+    for (const [bulk, timeoutMs] of [["expanded", 900_000], ["workload", 120_000]]) {
+      const row = await run("unsupported", pins, bulk);
+      assert.equal(row.budget.timeoutMs, timeoutMs);
+      assert.equal(row.loaded, false);
+    }
     await assert.rejects(run("conformance"), /Changed adapter input/);
-    assert.deepEqual(reads, ["/", "/consumer.js", "/catalog.json", "/catalog.json", "/catalog.json", "/plate.wasm"]
+    assert.deepEqual(reads, ["/", "/consumer.js", ...Array(5).fill("/catalog.json"), "/plate.wasm"]
       .map(path => origin + path));
     await checkEngineTimeout(page, origin, pins.catalog, run);
     console.log("Packed Orca client: verified refusals and distinguished engine diagnostics from SDK deadlines offline");

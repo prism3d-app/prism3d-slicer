@@ -12,6 +12,7 @@ on:
           - orca-sdk-native
           - orca-sdk-full-native
           - orca-sdk-sections-native
+          - orca-sdk-envelope-native
           - orca-reference-native
           - orca-contraction-build
           - orca-contraction-replay

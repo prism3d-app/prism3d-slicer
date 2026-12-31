@@ -103,6 +103,7 @@ these dispatches runs **two fresh jobs per CPU** instead of one:
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-native
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-full-native
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-sections-native
+gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-envelope-native
 gh workflow run engine-replay.yml --ref main -f experiment=orca-reference-native
 gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
 ```
@@ -122,6 +123,10 @@ gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
   Each host tests both the segmented control and the checked section
   worker. Compare time and peak memory within the same runner; only the
   verified output, recipe, build and work identities enter the receipts.
+- `orca-sdk-envelope-native` tests the [700-layer workload budget](../engines/orca-adapter/README.md#standalone-workload-budget)
+  with the locked section worker. Require two complete downloads per
+  host, two independent one-byte refusals and an exact-budget recovery.
+  This is not the historical standard-budget watchdog comparison.
 - `orca-reference-native` builds the [pair/nine reference](../engines/orca-adapter/README.md#native-pairnine-identity-only)
   without launching it. Compare executable digests within each CPU pair
   and common source inputs across pairs. ARM64 must reproduce its reviewed

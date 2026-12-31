@@ -132,13 +132,15 @@ def log_download(name, row):
     }, allow_nan=False))
 
 
-def full_measurements(report, arch):
+def full_measurements(report, arch, *, workload=False):
     replay = import_module("engines.orca-adapter.sdk_full")
     resources = report["capacity"]
     drivers = resources["native"]
     if set(drivers) != {"reference", "portable"} or report["closed"] != replay.WORKERS[report["variant"]]:
         raise ValueError("incomplete full SDK comparison")
-    if report["variant"] == "sections":
+    if workload:
+        replay.envelope.check_receipt(resources)
+    elif report["variant"] == "sections":
         replay.check_scratch_probe(resources["scratchProbe"])
     for label, driver in drivers.items():
         replay.check_driver(driver, arch, label)
@@ -154,22 +156,30 @@ def full_measurements(report, arch):
 
 def log_nine(resources):
     nine = resources["nine"]
+    observation = (
+        {"envelope": resources["envelope"], "downloadMs": resources["downloadMs"]}
+        if "envelope" in resources else {"deadline": resources["deadline"]}
+    )
     print(json.dumps({
         "status": "blocked", "nine": nine["normalized"], "estimates": nine["estimates"],
         "outputBytes": [run["output"]["bytes"] for run in nine["runs"]],
         "elapsedMs": [run["elapsedMs"] for run in nine["runs"]],
         "scratchBytes": [run["scratch"] for run in nine["runs"]],
         "capacity": [run["capacity"] for run in nine["runs"]],
-        "standard": resources["standard"]["failures"], "deadline": resources["deadline"],
+        "standard": resources["standard"]["failures"], **observation,
     }, allow_nan=False))
     for run in nine["runs"]:
         print("nine phases", json.dumps(run["memory"], allow_nan=False))
 
 
-def record_orca(report, arch, full, variant="segmented"):
+def record_orca(report, arch, full, variant="segmented", *, workload=False):
     portable = orca(report, arch, full=full, variant=variant)
     check_digest(report["buildSha256"])
-    native = full_measurements(report, arch) if full else report["buildSha256"]
+    native = full_measurements(report, arch, workload=workload) if full else report["buildSha256"]
+    if workload:
+        portable["envelope"] = report["capacity"]["envelope"]
+        portable["sections"] = report["capacity"]["sections"]
+        portable["wide"]["recipe"] = report["capacity"]["wide"]["recipe"]
     fields = ("platform", "buildSha256", "clientSha256", "artifacts", "peakBytes", "closed")
     print(json.dumps({key: report[key] for key in fields}))
     for name, row in sorted(report["jobs"].items()):
@@ -209,6 +219,8 @@ def record(engine, arch, replica):
         portable, native = record_orca(json.load(sys.stdin), arch, engine == "orca-sdk-full")
     elif engine == "orca-sdk-sections":
         portable, native = record_sections(json.load(sys.stdin), arch)
+    elif engine == "orca-sdk-envelope":
+        portable, native = record_orca(json.load(sys.stdin), arch, True, "sections", workload=True)
     else:
         raise ValueError("unknown native experiment")
     result = receipt(arch, replica, os.environ["RUNNER_NAME"], portable, native)

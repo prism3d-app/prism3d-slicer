@@ -12,7 +12,7 @@ interface Example {
   layer?: number;
   limit?: number;
   scratchLimit?: number;
-  bulk?: boolean;
+  bulk?: "expanded" | "workload";
   mode?: "cancel" | "conformance" | "wrong-worker" | "unsupported" | "wrong-tool" | "stale" | "paint";
 }
 
@@ -121,7 +121,8 @@ async function attempt(pins: Pins, example: Example) {
   const { client, description, report, failed, close, scratchLimit } = await host(pins, example);
   const mesh = new Uint8Array(new Float32Array(points).buffer);
   const before = await sha256(mesh);
-  const options = { meshes: new Map([["input", mesh]]), timeoutMs: example.bulk ? 900_000 : 60_000 };
+  const timeoutMs = example.bulk === "workload" ? 120_000 : example.bulk ? 900_000 : 60_000;
+  const options = { meshes: new Map([["input", mesh]]), timeoutMs };
   const budget = { outputBytes: description.maxOutputBytes, scratchBytes: scratchLimit, timeoutMs: options.timeoutMs };
   const controller = new AbortController();
   const events: SliceEvent[] = [];
@@ -145,7 +146,7 @@ async function attempt(pins: Pins, example: Example) {
     } finally {
       done.file.dispose();
     }
-    const artifact = await download(blob, recipe, done.result, example.bulk);
+    const artifact = await download(blob, recipe, done.result, Boolean(example.bulk));
     const timing = { firstProgressMs, downloadMs: performance.now() - start };
     return { events, budget, timing, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
   } catch (err) {

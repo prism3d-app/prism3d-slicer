@@ -194,21 +194,26 @@ def check_standard(name, row):
     return expected
 
 
-def standard_limits(capture, wide):
-    """Separate actual short-budget refusals from successful expanded runs."""
+def short_limits(capture, wide):
     cases = {
         "wide": capture["expanded"]["standard"],
         "nine-fine": capture["refusals"]["nine-fine"],
         "nine-scaled": capture["refusals"]["nine-scaled"],
     }
-    if capture["large"] is not None:
-        cases["nine"] = capture["large"]["standard"]
     check_wide(cases["wide"]["evidence"], wide)
     return {
         "budget": STANDARD,
         "failures": {name: check_standard(name, row) for name, row in cases.items()},
         "wide": cases["wide"]["evidence"],
     }
+
+
+def standard_limits(capture, wide):
+    """The historical large-plate replay must still exercise the watchdog."""
+    limits = short_limits(capture, wide)
+    if capture["large"] is not None:
+        limits["failures"]["nine"] = check_standard("nine", capture["large"]["standard"])
+    return limits
 
 
 def check_wide(evidence, control):
@@ -225,7 +230,7 @@ def check_wide(evidence, control):
         raise ValueError("unexpected standard scratch accounting")
 
 
-def measure(capture, jobs, variant):
+def measure_exports(capture, jobs, variant):
     if variant in ("compact", "extent", "sections"):
         check_compact(capture, variant)
     settings = jobs["original"]["settings"]
@@ -238,7 +243,6 @@ def measure(capture, jobs, variant):
         "closed": capture["closed"],
         "peakBytes": capture["peak"],
         "refusals": capture["refusals"],
-        "standard": standard_limits(capture, wide["runs"][0]),
         "wide": wide,
         "oneByteShort": check_boundaries(
             capture["expanded"]["boundaries"], wide["runs"][0]
@@ -246,10 +250,6 @@ def measure(capture, jobs, variant):
         "native": None,
     }
     if capture["large"] is not None:
-        deadline = capture["large"]["boundaries"]
-        if deadline["reason"] != "timeout" or deadline["elapsedMs"] < 60_000:
-            raise ValueError("missing SDK deadline evidence")
-        result["deadline"] = deadline
         nine = plate(capture["large"], NINE, 700, settings)
         if nine["normalized"] != NINE_OUTPUT:
             raise ValueError("changed nine-knurl export")
@@ -259,6 +259,17 @@ def measure(capture, jobs, variant):
             "nine": check_sections(capture["large"], 700),
             "wide": check_sections(capture["expanded"], 5),
         }
+    return result
+
+
+def measure(capture, jobs, variant):
+    result = measure_exports(capture, jobs, variant)
+    result["standard"] = standard_limits(capture, result["wide"]["runs"][0])
+    if capture["large"] is not None:
+        deadline = capture["large"]["boundaries"]
+        if deadline["reason"] != "timeout" or deadline["elapsedMs"] < 60_000:
+            raise ValueError("missing SDK deadline evidence")
+        result["deadline"] = deadline
     return result
 
 

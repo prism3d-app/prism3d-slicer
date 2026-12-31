@@ -158,6 +158,49 @@ these runs. All four standard attempts timed out at 40% progress.
 Use the [paired comparison](sections/README.md#paired-standalone-sdk-comparison)
 to measure a different worker on the same host, not against historical times.
 
+## Standalone workload budget
+
+The [#217 replay](https://github.com/prism3d-app/prism3d-slicer/issues/21#issuecomment-8259712867)
+failed its four-host gate. Under the combined 60 s and 8 MiB limits,
+two optimized runs reached the scratch limit before the timer and two
+timed out first. With time isolated, all four refused the same 294,530-byte
+growth at 8,167,761 charged bytes. A scratch refusal isn't a timeout.
+Keep `--sdk-sections` for that comparison.
+
+The separate `orca-sdk-envelope-native` trial asks whether the reviewed
+section worker can **finish** this fixture reliably and still stop a
+write one byte over either cap. For one host, use the prerequisites above:
+
+```sh
+sh engines/orca-adapter/verify.sh --sdk-envelope amd64  # or arm64 on ARM64
+```
+
+The limits are test hypotheses, not new SDK defaults. The eight optimized
+downloads in #217 took 55.22–83.47 s and used 149,460,362 output bytes and
+299,156,067 logical scratch bytes. Round up the byte requirements to
+144 MiB and 288 MiB, test a two-minute deadline and cap the whole
+offline Chromium container at 3 GiB with two CPUs and no extra swap.
+Keep the compact worker's 2,047 MiB WASM ceiling.
+
+1. Download the complete 700-layer file through the packed SDK. Require
+   both the SDK deadline and the caller's time through Blob verification
+   to fit 120 s. Only the latter includes preparation and download together.
+2. Run with **output** one byte short of the observed length and exact
+   scratch, then with exact output and **scratch** one byte short. Both
+   must reject the same final block after the full first pass and identical
+   section work, with no returned file. A timer or earlier refusal fails.
+3. Retry with both exact byte limits in a fresh worker. Require the same
+   recipe, estimates, warning, placed mesh, settings and entire normalized
+   export. Run the existing short and wide tests and check all 37 workers
+   closed. Compare both native drivers as in the full standalone replay.
+
+Read `capacity.envelope`, `capacity.downloadMs` and `peakBytes`. The
+four-host receipt includes the budget and refused block size, not the
+timings. No `nine` entry belongs in `capacity.standard.failures` here.
+This trial cannot supply watchdog, stock release or qualification evidence;
+even success is `blocked`. Nothing falls back to the expanded 900 s
+deadline for the large plate.
+
 ## Native pair/nine identity only
 
 To measure the **executable**, not its output, run one command on each

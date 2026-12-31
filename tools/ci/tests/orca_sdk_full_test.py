@@ -202,6 +202,35 @@ class FullReplay(unittest.TestCase):
         with self.assertRaises(ValueError):
             native_engines.record_sections({"sections": reports["sections"]}, "amd64")
 
+    def test_workload_receipt_is_distinct_from_the_historical_watchdog(self):
+        report = self.sections_pair()["sections"]
+        resources = report["capacity"]
+        for key in ("deadline", "scratchProbe"):
+            del resources[key]
+        del resources["standard"]["failures"]["nine"]
+        resources["downloadMs"] = [55_000, 62_000]
+        resources["envelope"] = {
+            "budget": full.envelope.BUDGET, "containerBytes": full.envelope.MEMORY,
+            "outputBytes": 100, "scratchBytes": 42, "finalBlockBytes": 8,
+        }
+
+        def record():
+            with redirect_stdout(io.StringIO()):
+                return native_engines.record_orca(report, "amd64", True, "sections", workload=True)
+
+        shared, local = record()
+        self.assertEqual(shared["envelope"], resources["envelope"])
+        self.assertNotIn("downloadMs", shared)
+        resources["downloadMs"] = [60_000, 120_000]
+        self.assertEqual(record(), (shared, local))
+        for change in ({"downloadMs": [1, 120_001]}, {"deadline": {}}, {"scratchProbe": {}},
+                       {"standard": {"failures": {"nine": "timeout"}}}):
+            with patch.dict(resources, change), self.assertRaises(ValueError):
+                record()
+        for key in ("containerBytes", "budget", "finalBlockBytes", "outputBytes", "scratchBytes"):
+            with patch.dict(resources["envelope"], {key: 0}), self.assertRaises(ValueError):
+                record()
+
     def test_sections_cannot_replace_recipe_fields_outputs_or_refusals(self):
         reports = self.sections_pair()
         for path, value in (

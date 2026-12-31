@@ -156,6 +156,31 @@ exec "$PYTHON" "$@"
             ])
             self.assertIn(f"--capacity linux/{arch} --scratch-probe", (root / "browser").read_text())
 
+    def test_envelope_runs_only_the_locked_sections_worker_and_both_native_drivers(self):
+        for arch, changes in (("arm64", {}), ("amd64", self.AMD64)):
+            root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            self.stage(root)
+            self.stub_drivers(root)
+            env = self.environment(root, PYTHON=sys.executable, PAIRED="1", **changes)
+            command = ["sh", ADAPTER / "verify.sh", "--sdk-envelope", arch]
+            extra = subprocess.run([*command, "APP"], cwd=root, env=env, capture_output=True)
+            self.assertEqual(extra.returncode, 2)
+            missing = subprocess.run(command, cwd=root, env=env, capture_output=True)
+            self.assertIn(b"missing reviewed adapter lock", missing.stderr)
+            self.assertFalse((root / "built").exists())
+            (root / ADAPTER / "sections.sha256").write_text(self.digests("sections", "sections", "loader"))
+            run = subprocess.run(command, cwd=root, env=env, capture_output=True)
+            self.assertEqual(run.returncode, 18, run.stderr)
+            self.assertEqual((root / "workers").read_text().splitlines(), ["sections"])
+            self.check_shared_stages(root, arch, "compact", "sections")
+            self.assertEqual((root / "drivers").read_text().splitlines(), [
+                "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
+            ])
+            browser = (root / "browser").read_text()
+            self.assertIn("--memory=3g --memory-swap=3g", browser)
+            self.assertIn(f"--envelope linux/{arch}", browser)
+            self.assertNotIn("--scratch-probe", browser)
+
     def test_motion_requires_both_builds_in_the_same_amd64_run(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.stage(root)

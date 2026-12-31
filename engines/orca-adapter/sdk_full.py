@@ -6,28 +6,30 @@ from pathlib import Path
 
 from qualification.comparisons import gate, provenance
 
-from . import artifacts, capacity, contraction_results, evidence
+from . import artifacts, capacity, contraction_results, envelope, evidence
 from . import portable_replay as portable, reference_check as reference
 
 EXPANDED = {"outputBytes": 160 * 1024**2, "scratchBytes": 320 * 1024**2, "timeoutMs": 900_000}
-WORKERS = {"segmented": 36, "sections": 37}  # Sections also runs the isolated scratch probe.
+# The paired section worker adds a scratch probe; the separate envelope
+# instead runs two one-byte refusals in place of the standard timeout.
+WORKERS = {"segmented": 36, "sections": 37}
 
 
-def check_retry(name, group):
+def check_retry(name, group, budget=EXPANDED):
     first, retry = group["first"], group["repeat"]
     exact = {
         "outputBytes": first["result"]["output"]["bytes"],
         "scratchBytes": first["evidence"]["scratchBytes"],
-        "timeoutMs": EXPANDED["timeoutMs"],
+        "timeoutMs": budget["timeoutMs"],
     }
-    reference.check_fields(name, first, budget=EXPANDED)
+    reference.check_fields(name, first, budget=budget)
     reference.check_fields(name, retry, budget=exact, estimates=first["estimates"])
     reference.check_fields(name, retry["evidence"], scratchBytes=exact["scratchBytes"])
 
 
-def check_downloads(capture, jobs, resources):
+def check_downloads(capture, jobs, resources, nine_budget=EXPANDED):
     check_retry("wide", capture["expanded"])
-    check_retry("nine", capture["large"])
+    check_retry("nine", capture["large"], nine_budget)
     # Both placements, both downloads. The large plate uses the single-slot
     # settings, not the two-tool settings. Neither native driver sets SDK pins.
     for name, (meshes, settings, size, digest) in reference.controls().items():
@@ -88,7 +90,7 @@ def check_scratch_probe(probe):
     )
 
 
-def browser_report(path, arch, variant):
+def browser_report(path, arch, variant, *, workload=False):
     capture = json.loads(reference.bounded(path, 16 * 1024**2))
     platform = f"linux/{arch}"
     reference.check_fields("full SDK", capture, platform=platform, closed=WORKERS[variant])
@@ -96,9 +98,13 @@ def browser_report(path, arch, variant):
     pins = artifacts.reviewed(variant)
     recipe = evidence.sdk_recipe(platform, variant, pins)
     jobs = evidence.sdk_downloads(capture, variant, pins)
-    resources = capacity.measure(capture, jobs, variant)
-    check_downloads(capture, jobs, resources)
-    if variant == "sections":
+    if workload:
+        resources = envelope.measure(capture, jobs)
+        check_downloads(capture, jobs, resources, envelope.BUDGET)
+    else:
+        resources = capacity.measure(capture, jobs, variant)
+        check_downloads(capture, jobs, resources)
+    if variant == "sections" and not workload:
         check_scratch_probe(capture["scratchProbe"])
         resources["scratchProbe"] = capture["scratchProbe"]
     return {
@@ -148,21 +154,22 @@ def check_pair(baseline, candidate):
 
 
 def report(stage, arch, mode=None):
-    if mode not in (None, "--sections"):
+    if mode not in (None, "--sections", "--envelope"):
         raise ValueError("unknown full SDK comparison")
-    baseline = browser_report(stage / "capture.json", arch, "segmented")
+    workload = mode == "--envelope"
+    first = browser_report(stage / "capture.json", arch, "sections" if workload else "segmented", workload=workload)
     drivers = {}
     for label in ("reference", "portable"):
         driver = compare_driver(stage / label / "result", arch, label)
         check_driver(driver, arch, label)
         drivers[label] = driver
-    baseline["capacity"]["native"] = drivers
-    if mode is None:
-        return baseline
+    first["capacity"]["native"] = drivers
+    if mode != "--sections":
+        return first
     candidate = browser_report(stage / "sections.json", arch, "sections")
-    check_pair(baseline, candidate)
+    check_pair(first, candidate)
     candidate["capacity"]["native"] = drivers
-    return {"segmented": baseline, "sections": candidate}
+    return {"segmented": first, "sections": candidate}
 
 
 if __name__ == "__main__":

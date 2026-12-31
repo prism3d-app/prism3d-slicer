@@ -11,17 +11,26 @@ guard=240
 variant=segmented
 out=target/orca-adapter
 usage() {
-    echo 'Usage: sh engines/orca-adapter/verify.sh (--sdk-full|--sdk-sections) amd64|arm64 | --amd64 | --motion-amd64 | [[--compact] --capacity] [APP] | (--extent|--sections) --capacity APP' >&2
+    echo 'Usage: sh engines/orca-adapter/verify.sh (--sdk-full|--sdk-sections|--sdk-envelope) amd64|arm64 | --amd64 | --motion-amd64 | [[--compact] --capacity] [APP] | (--extent|--sections) --capacity APP' >&2
     exit 2
 }
 case "${1-}" in
-    --sdk-full|--sdk-sections)
+    --sdk-full|--sdk-sections|--sdk-envelope)
         [ "$#" -eq 2 ] || usage
         case "$2" in amd64|arm64) build=--$2 ;; *) usage ;; esac
         if [ "$1" = --sdk-sections ]; then paired=true; fi
         full_arch=$2
         platform=linux/$full_arch
-        set -- --capacity ;;
+        if [ "$1" = --sdk-envelope ]; then
+            variant=sections
+            out=target/orca-sections
+            mode=--envelope
+            memory=3g
+            guard=900
+            shift 2
+        else
+            set -- --capacity
+        fi ;;
     --amd64|--motion-amd64)
         [ "$#" -eq 1 ] || usage
         platform=linux/amd64
@@ -46,12 +55,14 @@ if [ "${1-}" = --capacity ]; then
 fi
 [ "$#" -le 1 ] || usage
 case "${1-}" in --*) usage ;; esac
-case "$variant" in extent|sections) [ -n "${1-}" ] || usage ;; esac
+case "$variant" in extent|sections) [ -n "${1-}" ] || [ "$mode" = --envelope ] || usage ;; esac
 src=engines/orca-adapter
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 python3 -B -m engines.orca-adapter.artifacts "$variant" > "$temp/lock"
-if [ "$variant" = extent ]; then
+if [ "$mode" = --envelope ]; then
+    sh "$src/build.sh" --sections "$full_arch" >&2
+elif [ "$variant" = extent ]; then
     sh "$src/extent-build.sh" >&2
 elif [ "$variant" = compact ] || [ "$variant" = sections ]; then
     sh "$src/build.sh" "--$variant" >&2
@@ -112,6 +123,8 @@ run_browser "$temp/web" > "$temp/capture.json"
 if [ "$paired" = true ]; then
     run_browser "$temp/sections" --scratch-probe > "$temp/sections.json"
     python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch" --sections
+elif [ "$mode" = --envelope ]; then
+    python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch" --envelope
 elif [ -n "$full_arch" ]; then
     python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch"
 elif [ "$mode" = --motion ]; then

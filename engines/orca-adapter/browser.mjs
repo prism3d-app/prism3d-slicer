@@ -10,6 +10,7 @@ import { compareMotion, copyDownload } from "./motion.mjs";
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 assert.equal(platform, process.argv[3], "wrong Playwright platform");
 const motion = process.argv[2] === "--motion";
+const envelope = process.argv[2] === "--envelope";
 if (motion) assert.equal(platform, "linux/amd64");
 
 const origin = "https://orca.invalid";
@@ -154,26 +155,25 @@ async function invoke(page, example, enter) {
 }
 
 function bulk(points) {
-  return { points: Array.from(points), bulk: true, limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
+  return { points: Array.from(points), bulk: "expanded", limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
 }
 
 async function capacity(job, points, layers) {
   const name = layers === 700 ? "nine" : "wide";
-  const example = bulk(points);
+  const workload = envelope && layers === 700;
+  const example = workload
+    ? { points: Array.from(points), bulk: "workload", limit: 144 * 1024 ** 2, scratchLimit: 288 * 1024 ** 2 }
+    : bulk(points);
   const first = await job(name, example);
   checkBulk(first, layers);
   const limit = first.result.output.bytes, scratchLimit = first.evidence.scratchBytes;
   const exact = { ...example, limit, scratchLimit };
-  // Same fixture and settings, with no expanded limits. Retry on a fresh worker.
-  const standard = await job(layers === 5 ? "wide-default" : "nine-deadline", {
-    points: example.points,
-  });
-  assert.equal(standard.loaded, true);
-  assert.equal(standard.result, undefined);
-  assert.equal(standard.gcode, undefined);
+  // The separate workload trial tests the two final-write boundaries,
+  // not a race between the historical 60 s watchdog and 8 MiB scratch.
+  const standard = workload ? null : await standardRefusal(job, layers, example.points);
   // Check the large-plate watchdog after recovery so a changed refusal
   // cannot hide the exact-budget retry or the independent scratch probe.
-  const boundaries = layers === 5 ? await limits(job, exact) : null;
+  const boundaries = workload || layers === 5 ? await limits(job, exact) : null;
   const repeat = await job(name, exact);
   checkBulk(repeat, layers);
   assert.deepEqual(repeat.result.recipe, first.result.recipe);
@@ -183,6 +183,14 @@ async function capacity(job, points, layers) {
   assert.equal(repeat.evidence.settings, first.evidence.settings);
   assert.equal(repeat.evidence.scratchBytes, scratchLimit);
   return { first, repeat, boundaries, standard };
+}
+
+async function standardRefusal(job, layers, points) {
+  const row = await job(layers === 5 ? "wide-default" : "nine-deadline", { points });
+  assert.equal(row.loaded, true);
+  assert.equal(row.result, undefined);
+  assert.equal(row.gcode, undefined);
+  return row;
 }
 
 function deadline(row) {
@@ -204,6 +212,7 @@ async function limits(job, exact) {
   assert.equal(scratch.failure, "limit");
   assert.ok(scratch.evidence.refusedGrowth > 0);
   assert.equal(scratch.evidence.scratchBytes + scratch.evidence.refusedGrowth, scratchLimit);
+  if (exact.bulk === "workload") return { output: short, scratch };
   return { output: short.evidence, scratch: scratch.evidence };
 }
 
@@ -229,7 +238,7 @@ async function motionCases(job) {
 
 async function standardCases(job) {
   const results = {}, repeat = {};
-  const large = process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
+  const large = envelope || process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
   const expanded = await capacity(job, wide, 5);
   for (const [name, input] of Object.entries(fixturesByName)) {
     const row = await job(name, { ...input, mode: "conformance" });
@@ -286,31 +295,31 @@ try {
     }
     if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
     console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
-    if (["nine", "nine-deadline", "nine-scratch"].includes(name)) {
+    if (example.bulk === "workload" || ["nine", "nine-deadline", "nine-scratch"].includes(name)) {
       console.error(name, "attempt", JSON.stringify(nineAttempt(row)));
     }
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
   const cases = await (motion ? motionCases(job) : standardCases(job));
-  // Keep the paired peak comparable: sample after the same 36 workers.
-  const peak = await memory("peak");
-  assert.ok(peak > 0 && peak <= await memory("max"));
+  // In a paired run sample the peak before the additional scratch probe.
+  const peak = await memory("peak"), memoryLimit = await memory("max");
+  assert.ok(peak > 0 && peak <= memoryLimit);
   if (process.argv[4] === "--scratch-probe") {
     assert.equal(launches, 36);
     // Only bulk's longer timeout: leave both byte budgets at their defaults.
-    const probe = await job("nine-scratch", { points: Array.from(nine), bulk: true });
+    const probe = await job("nine-scratch", { points: Array.from(nine), bulk: "expanded" });
     cases.scratchProbe = checkScratchProbe(probe, cases.large.first);
     console.error("scratch probe peak", await memory("peak"));
   }
-  if (cases.large) cases.large.boundaries = deadline(cases.large.standard);
+  if (cases.large && !envelope) cases.large.boundaries = deadline(cases.large.standard);
   await Promise.all(closed);
   assert.equal(closed.length, launches);
   assert.equal(page.workers().length, 0);
   assert.deepEqual(unexpected, []);
   assert.match(await readFile("/sys/fs/cgroup/memory.events", "utf8"), /^oom 0$/m);
   const clientSha256 = hash(assets.get("/consumer.js"));
-  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, ...cases }));
+  console.log(JSON.stringify({ platform, pins, clientSha256, chromium: browser.version(), closed: closed.length, peak, memoryLimit, ...cases }));
 } finally {
   console.error(await readFile("/sys/fs/cgroup/memory.events", "utf8"));
   await browser.close();
