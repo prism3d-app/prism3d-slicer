@@ -85,6 +85,10 @@ const short = {
       bedTrigger: { affectedSlots: ["0", "1"] }, warnings: [{ code: "orca.1000C001", message: "raw capture" }],
       recipe: { selection: { target: { printer: "U1" }, format: "gcode" } },
       raw: [{ bytes: 42, sha256: "first" }, { bytes: 42, sha256: "repeat" }],
+      resources: {
+        first: { firstProgressMs: 2, downloadMs: 58, scratchBytes: 60, capacity: 256 },
+        repeat: { firstProgressMs: 1, downloadMs: 47, scratchBytes: 55, capacity: 128 },
+      },
       estimates: { grams: 0.5, seconds: 12 }, normalized: "commands",
     },
     second: { bedTrigger: null },
@@ -126,7 +130,7 @@ test("each manual option dispatches exactly its fixed experiment", () => {
       const summary = JSON.parse(result.stdout);
       expect(summary.clientSha256).toBe(short.clientSha256);
       expect(summary.downloads.pair).toEqual({
-        printer: "U1", format: "gcode", files: short.jobs.pair.raw,
+        printer: "U1", format: "gcode", files: short.jobs.pair.raw, resources: short.jobs.pair.resources,
         estimates: { grams: 0.5, seconds: 12 }, normalized: "commands", warningCodes: ["orca.1000C001"],
       });
       expect(result.stdout.toString()).not.toContain("raw capture");

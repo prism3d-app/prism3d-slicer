@@ -112,6 +112,9 @@ async function prepare(client: ReturnType<typeof createClient>, example: Example
 const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
 
 async function attempt(pins: Pins, example: Example) {
+  // Use one caller clock for the complete attempt, including host preparation.
+  const start = performance.now();
+  let firstProgressMs: number | undefined;
   const { points, mode } = example;
   const { client, description, report, failed, close, scratchLimit } = await host(pins, example);
   const mesh = new Uint8Array(new Float32Array(points).buffer);
@@ -122,6 +125,7 @@ async function attempt(pins: Pins, example: Example) {
   const events: SliceEvent[] = [];
   const onEvent = (event: SliceEvent) => {
     events.push(event);
+    if (event.op === "progress") firstProgressMs ??= performance.now() - start;
     if (example.bulk && event.op === "progress") {
       const phase = phases.get(event.percent);
       if (phase) console.debug(`orca-memory:${phase}`);
@@ -140,7 +144,8 @@ async function attempt(pins: Pins, example: Example) {
       done.file.dispose();
     }
     const artifact = await download(blob, recipe, done.result, example.bulk);
-    return { events, budget, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
+    const timing = { firstProgressMs, downloadMs: performance.now() - start };
+    return { events, budget, timing, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
   } catch (err) {
     return { events, budget, ...await failed(err) };
   } finally {

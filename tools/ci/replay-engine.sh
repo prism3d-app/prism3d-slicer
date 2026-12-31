@@ -35,7 +35,7 @@ case "$1" in
             select($variant != "sections" or (.capacity.sections.nine != null and .capacity.sections.wide != null)) |
             {status, variant, buildSha256, clientSha256, artifacts, browser, closed, peakBytes, noGo,
              downloads: (.jobs | map_values({printer: .recipe.selection.target.printer,
-                 format: .recipe.selection.format, files: .raw, estimates, normalized,
+                 format: .recipe.selection.format, files: .raw, estimates, normalized, resources,
                  warningCodes: [.warnings[]?.code]})),
              bedTriggers: (.jobs | map_values(.bedTrigger)),
              native: .capacity.native, normalized: .capacity.nine.normalized, runs: .capacity.nine.runs,
