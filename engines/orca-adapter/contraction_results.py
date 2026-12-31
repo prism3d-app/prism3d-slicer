@@ -23,16 +23,14 @@ FAILURE = "ValueError: full export mismatch: "
 
 
 def projections(commands=0, *, path=False):
-    first_command = 2 if commands else None
+    if path:
+        return {
+            "first": {"commands": 1, "count": 29, "xy": 4, "extrusion": 4},
+            "changed": {"commands": commands, "count": 12, "xy": 693, "extrusion": 693},
+        }
     return {
-        "first": {
-            "commands": 1 if path else first_command, "count": 29 if path else None,
-            "xy": 4 if path else None, "extrusion": 4 if path else None,
-        },
-        "changed": {
-            "commands": commands, "count": 12 if path else 0,
-            "xy": 693 if path else 0, "extrusion": 693 if path else 0,
-        },
+        "first": {"commands": 2 if commands else None, "count": None, "xy": None, "extrusion": None},
+        "changed": {"commands": commands, "count": 0, "xy": 0, "extrusion": 0},
     }
 
 
