@@ -1,5 +1,6 @@
 #!/bin/sh
-# Inside the native image. Only the private binary record goes to stdout.
+# Historical transport test fixture, not part of the upstream object build.
+# Only the private binary record goes to stdout.
 set -eu
 sha256sum -c candidate.sha256 >&2
 sha256sum --quiet -c build.sha256 >&2

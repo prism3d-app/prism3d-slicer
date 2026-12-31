@@ -1,5 +1,6 @@
 #!/bin/sh
-# Separate disposable native container. Only counted plans go to stdout.
+# Historical transport test fixture, not part of the upstream object build.
+# Only counted plans go to stdout.
 set -eu
 sha256sum -c candidate.sha256 config-reference.sha256 >&2
 sha256sum --quiet -c build.sha256 >&2
