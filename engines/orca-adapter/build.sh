@@ -2,17 +2,18 @@
 # Run from the repository root. Reuse the pinned source stages and compatibility patches.
 set -eu
 . engines/orca-adapter/native.sh
-platform=linux/arm64
+arch=
 if [ "$#" -gt 1 ]; then
     case "$#:$1:${2-}" in
-        2:--sections:amd64|2:--compact:amd64) platform=linux/amd64 ;;
-        2:--sections:arm64|2:--compact:arm64) ;;
+        2:--sections:amd64|2:--compact:amd64|2:--sections:arm64|2:--compact:arm64) arch=$2 ;;
         *) exit 2 ;;
     esac
 fi
 case "${1-}" in
-    --amd64|--amd64-reference-build) platform=linux/amd64 ;;
+    --amd64|--amd64-reference-build) arch=amd64 ;;
+    --arm64|--arm64-reference-build) arch=arm64 ;;
 esac
+platform=linux/${arch:-arm64}
 require_native "$platform"
 dir=engines/orca-adapter
 probe=tools/ci/compare_orca_u1_trace
@@ -29,8 +30,10 @@ case "${1-}" in
         python3 -B -m engines.orca-adapter.reference_build report "$platform" "$stage/result/identity.sha256"
         exit ;;
 esac
-if [ "$platform" = linux/amd64 ]; then
-    python3 -B -m engines.orca-adapter.amd64 > "$stage/Dockerfile"
+# Explicit hosts share the guarded stages through smoke with reference_build.
+# Keep implicit ARM64 builds aligned with the historical CLI comparison.
+if [ -n "$arch" ]; then
+    python3 -B -m engines.orca-adapter.amd64 "$platform" > "$stage/Dockerfile"
 else
     cp engines/orca/Dockerfile "$stage/Dockerfile"
 fi
@@ -38,7 +41,7 @@ cat "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
     "$hatch/Dockerfile.append" "$cli/candidate/Dockerfile.append" "$cli/wipe/Dockerfile.append" \
     "$cli/channel/Dockerfile.append" "$dir/Dockerfile.append" >> "$stage/Dockerfile"
 case "${1-}" in
-    ""|--amd64)
+    ""|--amd64|--arm64)
         target=plate-artifacts
         out=target/orca-adapter ;;
     --reference)
@@ -55,7 +58,8 @@ case "${1-}" in
         out=target/orca-sections
         control=target/orca-extent
         python3 -B -m engines.orca-adapter.artifacts extent > "$stage/extent.lock"
-        sh "$dir/extent-build.sh" "${platform#linux/}" >&2
+        shift
+        sh "$dir/extent-build.sh" "$@" >&2
         (cd "$control" && shasum -a 256 -c - >&2) < "$stage/extent.lock"
         cat "$dir/compact.Dockerfile" "$dir/sections/Dockerfile" >> "$stage/Dockerfile" ;;
     *) exit 2 ;;

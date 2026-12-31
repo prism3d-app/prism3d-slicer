@@ -300,6 +300,9 @@ def acquire(app):
 
 def replay_inputs(capture, platform, variant, app, pins):
     require(capture["platform"] == platform, "wrong Playwright platform")
+    if platform == "linux/arm64":
+        # Short ARM64 and historical release comparisons use the frozen file.
+        return build_inputs(provenance.recipe(), variant, pins)
     if platform == "linux/amd64":
         require(
             variant == "segmented" and app is None and capture["large"] is None,
@@ -309,18 +312,14 @@ def replay_inputs(capture, platform, variant, app, pins):
 
 
 def sdk_recipe(platform, variant, pins):
-    manifest = provenance.recipe()
-    if platform == "linux/amd64":
-        # The frozen recipe describes the ARM64 controls, not this toolchain
-        # or a native AMD64 reference. Bind the actual compiler separately.
-        manifest = {
-            "arm64Baseline": manifest,
-            "platform": platform,
-            "emsdk": "emscripten/emsdk@sha256:" + amd64.AMD64,
-            "staging": provenance.files(HERE / "amd64.py"),
-        }
-    else:
-        require(platform == "linux/arm64", "unknown plate platform")
+    # Both full replays and the short AMD64 replay stage a guarded compiler.
+    require(platform in amd64.IMAGES, "unknown plate platform")
+    manifest = {
+        "arm64Baseline": provenance.recipe(),
+        "platform": platform,
+        "emsdk": "emscripten/emsdk@sha256:" + amd64.IMAGES[platform],
+        "staging": provenance.files(HERE / "amd64.py"),
+    }
     return build_inputs(manifest, variant, pins)
 
 

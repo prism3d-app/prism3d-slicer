@@ -195,6 +195,19 @@ class PlateProfiles(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_full_arm64_binds_guarded_compiler_without_changing_artifacts(self):
+        platform = "linux/arm64"
+        for variant in ("segmented", "sections"):
+            pins = artifacts.reviewed(variant)
+            recipe = evidence.sdk_recipe(platform, variant, pins)
+            self.assertEqual(recipe["artifacts"], pins)
+            self.assertEqual(recipe["upstream"], {
+                "arm64Baseline": evidence.provenance.recipe(),
+                "platform": platform,
+                "emsdk": "emscripten/emsdk@sha256:" + evidence.amd64.ARM64,
+                "staging": evidence.provenance.files(Path("engines/orca-adapter/amd64.py")),
+            })
+
     def test_amd64_has_its_own_build_identity_not_its_own_artifact_lock(self):
         pins = artifacts.reviewed("segmented")
         platform = "linux/amd64"

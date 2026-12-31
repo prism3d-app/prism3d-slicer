@@ -16,6 +16,7 @@ amd64 = import_module("engines.orca-adapter.amd64")
 artifacts = import_module("engines.orca-adapter.artifacts")
 capacity = import_module("engines.orca-adapter.capacity")
 evidence = import_module("engines.orca-adapter.evidence")
+reference = import_module("engines.orca-adapter.reference_build")
 
 
 class AdapterBuild(unittest.TestCase):
@@ -51,10 +52,18 @@ class AdapterBuild(unittest.TestCase):
                     [*command, "--amd64"], cwd=root, env={**env, **changed}, capture_output=True
                 )
                 self.assertEqual(run.returncode, 2, run.stderr)
+
+    def test_staged_compilers_reject_drift_before_build(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stage(root)
+        command = ["sh", ADAPTER / "verify.sh"]
         source = root / "engines/orca/Dockerfile"
         source.write_text(source.read_text().replace(amd64.ARM64, "drift"))
-        run = subprocess.run([*command, "--amd64"], cwd=root, env=env, capture_output=True)
-        self.assertIn(b"Unexpected build input digest", run.stderr)
+        for args, changes in ((["--amd64"], self.AMD64), (["--sdk-full", "arm64"], {})):
+            run = subprocess.run(
+                [*command, *args], cwd=root, env=self.environment(root, **changes), capture_output=True
+            )
+            self.assertIn(b"Unexpected build input digest", run.stderr)
         self.assertFalse((root / "built").exists())
         self.assertFalse((root / "launched").exists())
 
@@ -110,6 +119,7 @@ exec "$PYTHON" "$@"
             env = self.environment(root, PYTHON=sys.executable, **changes)
             run = subprocess.run([*command, arch], cwd=root, env=env, capture_output=True)
             self.assertEqual(run.returncode, 18, run.stderr)
+            self.check_shared_stages(root, arch, "adapter")
             self.assertEqual((root / "drivers").read_text().splitlines(), [
                 "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
             ])
@@ -140,6 +150,7 @@ exec "$PYTHON" "$@"
             run = subprocess.run(command, cwd=root, env=env, capture_output=True)
             self.assertEqual(run.returncode, 18, run.stderr)
             self.assertEqual((root / "workers").read_text().splitlines(), ["artifacts", "sections"])
+            self.check_shared_stages(root, arch, "adapter", "compact", "sections")
             self.assertEqual((root / "drivers").read_text().splitlines(), [
                 "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
             ])
@@ -198,7 +209,16 @@ exec "$PYTHON" "$@"
                 f"{amd64.AMD64} AS deps\nARG BUILDPLATFORM\n"
                 'RUN --network=none test "$BUILDPLATFORM" = linux/amd64\n',
             )
-        self.assertTrue((root / "staged").read_text().startswith(frozen))
+        self.assertTrue((root / "staged-adapter").read_text().startswith(frozen))
+
+    def check_shared_stages(self, root, arch, *variants):
+        platform = f"linux/{arch}"
+        machine, image, _ = reference.TARGETS[platform]
+        prefix, _ = reference.core(platform, machine).split("FROM smoke AS native-deps")
+        self.assertIn(f"FROM emscripten/emsdk@sha256:{image} AS deps", prefix)
+        self.assertIn(f'test "$BUILDPLATFORM" = {platform}', prefix)
+        for name in variants:
+            self.assertTrue((root / f"staged-{name}").read_text().startswith(prefix), name)
 
     def test_exact_match_regeneration_eviction_and_unwind(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,6 +276,9 @@ exec "$PYTHON" "$@"
             self.assertEqual(failed.returncode, 18, failed.stderr)
             self.assertTrue((root / "launched").exists())
             self.assertEqual((root / "launched").read_text(), "packed-client")
+            frozen = (ROOT / "engines/orca/Dockerfile").read_text()
+            for name in ("compact", "sections"):
+                self.assertTrue((root / f"staged-{name}").read_text().startswith(frozen))
 
     @staticmethod
     def digests(wasm, worker, glue="glue"):
@@ -352,10 +375,10 @@ if [ "${MOTION-}" = 1 ] && [ "$out" != target/orca-adapter ]; then
     exit
 fi
 name=${out#target/orca-}
+case "$name" in adapter|compact|sections) cp "$recipe" "staged-$name" ;; esac
 printf catalog > "$out/catalog.json"
 printf glue > "$out/plate.mjs"
 if [ "$name" = adapter ]; then
-    cp "$recipe" staged
     name=old
     case "$CHANGE" in
         catalog.json|plate.mjs) printf drift > "$out/$CHANGE" ;;

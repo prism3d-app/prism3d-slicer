@@ -123,6 +123,15 @@ output and scratch byte counts. Both downloads use the expanded deadline;
 neither counts as success under the [standard limits](#capacity-and-recovery).
 Expect 36 closed workers, including cancellations and failed jobs.
 
+For `--sdk-full` and `--sdk-sections`, both hosts [stage](amd64.py)
+the pinned compiler and check BuildKit's platform for every SDK variant.
+`buildSha256` includes that host's image leaf and staging script. Within
+one job BuildKit can reuse the SDK stages through `smoke` when building
+the native references. Native compilation remains separate and both
+`plate-check` runs bypass the cache. Never share caches between jobs.
+The short ARM64 replay and historical `--capacity` comparisons still use
+the unmodified ARM64 Dockerfile as their base.
+
 The [comparison](sdk_full.py) checks the original and
 [portable](#portable-width-and-spacing-replay) native drivers in separate
 temporary directories. Neither export is mounted in Chromium. Verify
