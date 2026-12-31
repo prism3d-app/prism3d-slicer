@@ -108,6 +108,22 @@ def compare(outputs, repeat):
     return f"{len(hosts)} independent native jobs agree: {portable.pop()} (diagnostic only)"
 
 
+def log_download(name, row):
+    # Compare native settings using digests only. Timings are observations,
+    # not part of the portable result shared by the matrix.
+    check_digest(row["settings"])
+    check_digest(row["normalized"])
+    print(json.dumps({
+        "job": name,
+        "settingsSha256": row["settings"],
+        "normalized": row["normalized"],
+        "estimates": row["estimates"],
+        "warningCodes": [warning["code"] for warning in row["warnings"]],
+        "outputBytes": [output["bytes"] for output in row["raw"]],
+        "resources": row["resources"],
+    }, allow_nan=False))
+
+
 def record(engine, arch, replica):
     if arch not in ARCHES or replica not in ("first", "repeat"):
         raise ValueError("unexpected native job")
@@ -125,8 +141,7 @@ def record(engine, arch, replica):
         fields = ("platform", "buildSha256", "clientSha256", "artifacts", "peakBytes", "closed")
         print(json.dumps({key: report[key] for key in fields}))
         for name, row in sorted(report["jobs"].items()):
-            print(name, row["normalized"], row["estimates"], "scratch", row["scratch"],
-                  "capacity", row["capacity"], "bytes", [f["bytes"] for f in row["raw"]])
+            log_download(name, row)
         print("wide elapsed ms", [row["elapsedMs"] for row in report["capacity"]["wide"]["runs"]])
     else:
         raise ValueError("unknown native experiment")
