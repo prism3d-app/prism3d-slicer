@@ -1,5 +1,9 @@
 # Larger U1 jobs in three offline browsers
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 Partial evidence for [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21).
 Two short knurls returned G-code. Nine short knurls exceeded the scratch
 or output limit; nine tall ones ran out of time. **None of these results

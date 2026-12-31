@@ -1,5 +1,8 @@
 # Centauri: ordered model and prime tower paths
 
+**Historical only.** Commands and build files refer to the
+[retired source experiment](README.md), not the [current release control](../README.md).
+
 **No-go for both printers.** [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 checks all five model layers in plate order on the original boxes and
 a narrow-rib variant. This is a projection, not a complete export. Run
@@ -273,7 +276,7 @@ Reusing the original order or tower trace fails.
 
 ## Remaining boundary
 
-[CMake](paths.cmake) compiles the pinned solver, tower, arc fitter,
+`paths.cmake` compiles the pinned solver, tower, arc fitter,
 Clipper2, Arachne, Voronoi and fill generators. Restrict the fill factory to
 the three used patterns (others throw); remove its all-pattern bridge cache.
 Extract the narrow-region detector and its data structures from `Fill.cpp`
@@ -281,7 +284,7 @@ into the build directory alongside the shared brim helper and XY transform.
 Remove these adaptations when a standalone
 core can link the full units. Keep the [source and license review](../README.md#build-and-distribution-blockers),
 including Clipper2 (Boost Software License), CuraEngine-derived Arachne
-(AGPLv3+), CGAL and GMP/MPFR, open. [Build](Dockerfile) with the
+(AGPLv3+), CGAL and GMP/MPFR, open. Build (`Dockerfile`) with the
 manufacturer-pinned CGAL 5.6.3 archive, `-frounding-math` on the validator,
 Debian GMP 6.2.1 and MPFR 4.2.0. Verify all 18 loader/library paths and
 hashes. Same one-job and container limits as the wall probe.

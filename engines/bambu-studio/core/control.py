@@ -1,5 +1,8 @@
 """Isolated H3C counterfactuals. No archive or settings handoff."""
 
+if __name__ == "__main__":
+    raise SystemExit("Bambu observer retired; offline analysis only")
+
 import hashlib
 import json
 import math
@@ -181,8 +184,3 @@ def observe(mode):
 def run():
     for control in ("writer", "zero", "centers"):
         observe(control)
-
-
-if __name__ == "__main__":
-    os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    run()

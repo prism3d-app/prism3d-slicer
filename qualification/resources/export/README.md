@@ -1,5 +1,9 @@
 # Where does the 700-layer export grow?
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 **A single move-vector growth added 1,610,612,736 bytes of linear
 capacity.** The compact worker finished with 35.8% less capacity and
 the same native export. It still needed more than 2 GiB and 60 s.
@@ -16,7 +20,7 @@ sh qualification/resources/run.sh --export    # trace, then compact
 ```
 
 Use the [full prerequisites](../full/README.md#reproduce) and warm
-BuildKit caches. The [added stages](Dockerfile) check the previous full
+BuildKit caches. The [added stages](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/export/Dockerfile) check the previous full
 worker before patching and build with `-j1`. Changing the move type in
 a common header rebuilds its dependents, not just the export routine.
 Only build inputs and driver acquisition may need network. Check the
@@ -24,19 +28,19 @@ exit status and the JSON lines, including `ready` and `closed` per target.
 
 ## What changes
 
-- [Trace](trace.patch) measures capacity before and after `push_back`
+- [Trace](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/export/trace.patch) measures capacity before and after `push_back`
   and the time planner's `resize` in `GCodeProcessor.cpp`. Retain the
   largest move-vector reallocation, not a sum of all allocations.
   Sample final element count and `sizeof(MoveVertex)` just before
   `run_post_process` in **both** builds.
-- [Segmented storage](segments.patch) replaces this one vector with
+- [Segmented storage](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/export/segments.patch) replaces this one vector with
   `std::deque`. Random access and iteration order are retained; growth
   adds blocks instead of relocating every existing vertex. This also
   keeps Orca's internal actual-speed vertices, which aren't separate
   G-code commands. Don't skip planning, statistics, extrusion checks or
   synchronization to save space. The bridge and preheating iterator
   declarations must agree with the new type even on this fixed job.
-- [Printable area](capture.patch) previously accumulated the non-custom
+- [Printable area](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/export/capture.patch) previously accumulated the non-custom
   extrusion XYs per object and filament, copied them to a temporary
   vector and copied that into a polygon just for `bounding_box()`.
   Accumulate integer extrema instead. Keep the original transformation,
@@ -44,7 +48,7 @@ exit status and the JSON lines, including `ready` and `closed` per target.
   marks a singleton defined, which distinguishes empty input. Rebuild
   from min/max before testing containment so a point or axis-aligned
   line still has the same undefined box as `BoundingBox(points)`.
-- [Single capture](capture.patch) keeps both MEMFS passes and changes
+- [Single capture](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/export/capture.patch) keeps both MEMFS passes and changes
   the build-local copy of `export_bounded` to reserve the known fixture
   limit at the first admitted nonempty write. This avoids repeated
   string growth while the move list is live. Reserving an arbitrary

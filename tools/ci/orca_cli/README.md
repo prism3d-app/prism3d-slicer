@@ -5,6 +5,10 @@ reference engine. Compare the [native helper's export][native] and the
 official CLI's `--export-settings` **before** plate mapping and `Print`
 normalization. Neither JSON is the effective configuration in the G-code.
 
+Only the settings control is active. The following modified-kernel runs
+are [historical evidence](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db8/tools/ci/orca_cli),
+not current commands or eligible builds.
+
 For the separate `--candidate` run, see [initialized worker vs release
 slices](candidate/results.md). It keeps this settings-only refusal as a
 control and additionally checks the effective output and warnings.

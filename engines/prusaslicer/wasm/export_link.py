@@ -257,4 +257,4 @@ def report():
 
 
 if __name__ == "__main__":
-    report()
+    sys.exit("Modified planner link probe retired; see the PrusaSlicer history at 7e49db8.")

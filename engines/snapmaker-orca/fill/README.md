@@ -1,16 +1,19 @@
 # Classic U1 fill boundaries: diagnostic only, no-go
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 The [wall comparison](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52756268081/job/163285417099)
 matched all 58 ordered pre-seam paths, roles, dimensions and flow values.
 The next question for [#26](https://github.com/prism3d-app/prism3d-slicer/issues/26)
 is where the classic generator allows infill after the final perimeter.
 This is **not** a choice of surface type, infill pattern or extrusion path.
 
-The [separate build](Dockerfile) requires both [reviewed wall digests](../walls/walls.sha256).
+The separate build (`Dockerfile`) requires both [reviewed wall digests](../walls/walls.sha256).
 It relinks the same mesh and wall code with `SNAPMAKER_FILL` to pass
 the actual last Clipper offset, loop depth and spacings directly to the
 [boundary stage](fill.hpp). No paths or polygons come from JavaScript.
-Use the [hash-checked generator](../walls/extract.sh) lines
+Use the hash-checked generator (`../walls/extract.sh`) lines
 [1613–1648 and 1661–1670](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/PerimeterGenerator.cpp#L1613-L1674):
 
 - Take half the spacing of the innermost perimeter, which is the outer

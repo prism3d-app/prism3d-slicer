@@ -1,0 +1,5 @@
+--- a/engine/bridge/cli_config.cpp
++++ b/engine/bridge/cli_config.cpp
+@@ -805 +805,2 @@
++    m_print_config.save_to_json(work_dir + "/resolved.json", "project_settings", "project", "2.5.5");
+     return prepared;

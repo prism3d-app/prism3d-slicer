@@ -96,6 +96,14 @@
 +        final_filament_maps = tools;
 +        new_print_config.option<ConfigOptionEnum<FilamentMapMode>>("filament_map_mode", true)->value = fmmManual;
 +    }
+@@ -480,5 +481,5 @@
+-    if (!err.string.empty())
+-        fail(validation_exit_code(err.type), err.string, names_of(err.object));
+     for (const StringObjectException &warning : validation_warnings)
+         if (!warning.string.empty())
+             sink.add_warning({"validation", warning.string, names_of(warning.object)});
++    if (!err.string.empty())
++        fail(validation_exit_code(err.type), err.string, names_of(err.object));
 @@ -489 +490 @@
 -    print.set_status_callback([&sink](const PrintBase::SlicingStatus &status) { sink.on_status(status); });
 +    print.set_status_callback([this](const PrintBase::SlicingStatus &status) { sink.on_status(status); });
@@ -113,13 +121,18 @@
 +    }
 +}
 +
-+SliceResult finish()
++SliceResult finish(size_t &expected_bytes)
 +{
 +    SliceResult out;
 +    GCodeProcessorResult gcode_result;
 +    try {
 +        const Clock::time_point sliced = Clock::now();
-@@ -573,8 +578,8 @@
+@@ -568,13 +573,17 @@
+-        // OS:6960-6970
+-        if (gcode_result.gcode_check_result.error_code)
+-            fail(CLI_GCODE_PATH_IN_UNPRINTABLE_AREA, "Found G-code in unprintable area of multi-extruder printers after slicing.");
+-
+         sink.progress(98, "Collecting results");
 -        // The processor's own checks (nozzle hardness, bed temperature, timelapse). The CLI never
 -        // reports them and the GUI shows them only when sending to a Bambu Lab printer
 -        // (SelectMachine.cpp); for other printers they can be plain wrong (Orca rates a brass
@@ -136,8 +149,16 @@
 +                text += " [" + param + "]";
 +            sink.add_warning({warning.error_code.empty() ? warning.msg : warning.error_code, text, {}});
 +        }
-@@ -619,2 +624,0 @@
++        if (gcode_result.gcode_check_result.error_code)
++            fail(CLI_GCODE_PATH_IN_UNPRINTABLE_AREA, "Found G-code in unprintable area of multi-extruder printers after slicing.");
++
++        // The stock exporter ends in LF. Check the final processor offset
++        // independently of the file, even if a buffered close lost bytes.
++        if (gcode_path != out_dir + "/plate_1.gcode" || gcode_result.lines_ends.empty())
++            fail(CLI_SLICING_ERROR, "Missing final G-code");
++        expected_bytes = gcode_result.lines_ends.back();
+@@ -619,2 +628,0 @@
 -    out.timings.total_ms = ms_between(started, Clock::now());
 -    out.job_dir         = job_dir.release();
-@@ -622,0 +626 @@
+@@ -622,0 +630 @@
 +};

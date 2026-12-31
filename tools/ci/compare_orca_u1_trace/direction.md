@@ -1,5 +1,9 @@
 # Why the first stock U1 bottom diagonal changes direction
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 For [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20#issuecomment-8199530418),
 the first different choice is **which end of the first monotonic scan line to
 start from**. The two C++ libraries consume different numbers of random draws
@@ -15,7 +19,7 @@ still apply. Never print the exports.
 ## Follow the decision
 
 These locations refer to stock OrcaSlicer 2.5.5, `3c88cf761e`, **before**
-the [trace patch](direction.patch).
+the [trace patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_trace/direction.patch).
 
 1. The effective `bottom_surface_pattern` is `monotonic`.
    [Fill.cpp](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Fill/Fill.cpp#L964-L1001)

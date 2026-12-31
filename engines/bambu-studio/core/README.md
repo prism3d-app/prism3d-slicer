@@ -1,5 +1,9 @@
 # Bambu Studio source core: factory presets through sliced 3MF
 
+**Historical only.** Commands and build files below refer to
+[the retired source experiment](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/bambu-studio/core),
+not the [current release control](../README.md).
+
 **No-go for printing or qualification.** The headless ARM64 executable runs
 the official v02.09.02.65 print scheduler and archive writer with the
 [adaptations below](#headless-build-boundary). It writes three local
@@ -23,7 +27,7 @@ or upload.
 
 ## What ran from source
 
-1. [Build](Dockerfile) the same [official source][source] as the control.
+1. Build (`Dockerfile`) the same [official source][source] as the control.
    The sorted SHA-256 inventory of 2,872 BBL JSON files (including the
    index), four flush inputs and four info files matches the AppImage
    before staging the CLI's `machine_full` and `process_full` files.
@@ -148,7 +152,7 @@ rechecks `build/factory`. Neither the observer nor a generated lock leaves
 the sandbox. Compare both digests before proposing a reviewed pin.
 `--compare` and the release-only run do not build this observer.
 
-The [observer patch](observer.cmake) operates on generated copies of two
+The observer patch (`observer.cmake`) operates on generated copies of two
 pinned units. It uses the same toolchain and link inputs, replacing the
 two instrumented objects for the second link. Its [hooks](observer.hpp)
 are designed to answer whether changing **only** the initial X also
@@ -259,7 +263,7 @@ an ARM64 import of the P1S project.
 
 ### H3C pair: separate the route from the timer
 
-`--core` and `--compare` run a [small C++ control](transition.py) separately
+`--core` and `--compare` run a small C++ control (`transition.py`) separately
 from the pinned factory ELF. It compiles fragments of the verified processor
 and planner with the vendor's headers. Two findings narrow the
 [pair discrepancy](https://github.com/prism3d-app/prism3d-slicer/pull/99):
@@ -367,7 +371,7 @@ the [tower-specific branch][travel] passes a default-constructed
 [template][macro] has a `G1 X…` **only in the else arm** of
 `next_filament_id < 255`, not for these two materials. The two G387s
 set Y to 265 but leave X untouched. Unless the build initializes Eigen
-storage, the caller reads an indeterminate X. The [source build](CMakeLists.txt)
+storage, the caller reads an indeterminate X. The source build (`CMakeLists.txt`)
 already supplies the writer's position instead; neither experiment reads
 an uninitialized float.
 
@@ -510,14 +514,14 @@ strings exactly. The reports name every missing, extra and changed key.
 
 ## Build and limits
 
-The [recipe](CMakeLists.txt) uses Debian Bookworm by digest, signed
+The recipe (`CMakeLists.txt`) uses Debian Bookworm by digest, signed
 2026-12-20 main and security snapshots (expiry disabled for historical
 security metadata, not signature verification), pinned CA bootstrap and
 package inventory. Clang/LLD 14, C++17, Boost 1.81, TBB 2021.8 and Cereal
 1.3.2 are probe inputs. Use CGAL 5.5.1 headers from the verified Debian
 package separately to retain Boost 1.81. Qhull, Eigen, Clipper, JSON, AGG,
 GLU tessellation, miniz and semver come from the same manufacturer archive.
-[Verify](build.sh) the linked ELF, 13 loader and library entries, and the
+Verify (`build.sh`) the linked ELF, 13 loader and library entries, and the
 unchanged combined ten serialized configurations and three wall reports
 by SHA-256. The ten configurations alone retain
 the [previous digest](https://github.com/prism3d-app/prism3d-slicer/blob/ed6f40d85a26b4cfe0b4f5589542f2f4da4a0550/engines/bambu-studio/core/build.sh).

@@ -1,8 +1,0 @@
---- a/orca/src/libslic3r/GCode/WipeTower2.cpp
-+++ b/orca/src/libslic3r/GCode/WipeTower2.cpp
-@@ -2,0 +3 @@
-+#include "arm_trig.hpp"
-@@ -183 +184,2 @@
--                    Point tmp = arc.center + Point{arc.radius * std::cos(cur_angle), arc.radius * std::sin(cur_angle)};
-+                    const auto [dx, dy] = tower::arc_direction(cur_angle);
-+                    Point tmp = arc.center + Point{arc.radius * dx, arc.radius * dy};

@@ -43,9 +43,12 @@ offline under Node, and checks the separate worker build against its
 recorded digests. **This build is not qualified.** The U1 is a printer
 fixture for stock OrcaSlicer, not a build of Snapmaker Orca. See the
 [no-go decision](https://github.com/prism3d-app/prism3d-slicer/issues/14).
-The separate [Orca plate adapter](engines/orca-adapter/README.md) exercises
-protocol 1 with real browser slicing, profiles and warnings on two printers.
-It remains a **no-go** for production.
+The separate [Orca plate adapter](engines/orca-adapter/README.md) targets
+protocol 1. Earlier browser results used a modified kernel. Its replacement
+is **blocked** pending a reviewed upstream build and new evidence.
+The [kernel policy](docs/adr/0004-upstream-kernels.md) applies to all five
+distributions. See the [other four integrations](docs/upstream-kernel-audit.md)
+for the scope of the historical experiments.
 
 From this directory, with Python 3.11+ and native ARM64 Docker with BuildKit:
 
@@ -58,10 +61,9 @@ The first command needs no engine or Docker. The second fetches pinned build
 inputs, runs the real smoke test without networking and checks the browser
 artifacts. It does not run a browser or publish anything.
 
-For [native vs browser qualification](qualification/comparisons/README.md),
-the opt-in U1 replay checks the frozen failures, a later candidate against
-two native paths, and the original resource deadlines. A successful
-regression test must still report that candidate as **blocked**.
+The [native vs browser qualification](qualification/comparisons/README.md)
+controls test the decision rules separately from the frozen proof. No
+engine here is qualified for printing.
 
 ## Relationship to Prism3D
 

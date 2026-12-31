@@ -80,8 +80,12 @@ class ProofSelection(unittest.TestCase):
     def test_native_replays_follow_engine_inputs_not_documentation(self):
         for path, expected in (
             ("engines/orca-adapter/consumer.ts", ["orca-sdk"]),
+            ("engines/orca-adapter/upstream.sha256", ["orca-sdk"]),
             ("engines/orca/inputs.py", ["orca-sdk"]),
-            ("tools/ci/compare_orca_u1_candidate/Dockerfile.append", ["orca-sdk"]),
+            ("qualification/resources/fixtures.mjs", ["orca-sdk"]),
+            ("qualification/snapmaker/capture.py", []),
+            ("tools/ci/orca_cli/candidate/initialize.patch", ["orca-sdk"]),
+            ("tools/ci/kernel-inputs.sha256", ["orca-sdk", "prusa-stock"]),
             ("tools/ci/compare_orca_u1.py", ["orca-sdk"]),
             ("packages/sdk/index.ts", ["orca-sdk"]),
             ("engines/prusaslicer/verify.sh", ["prusa-stock"]),

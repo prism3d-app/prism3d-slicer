@@ -1,5 +1,9 @@
 # Centauri factory settings: 68 mm, not 65 mm
 
+**Historical only.** Commands and build files below refer to
+[the retired source experiment](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/elegoo-slicer/factory),
+not the [current release control](../README.md).
+
 **Both printers remain no-go.** ELEGOO Slicer v1.5.3.5's own source
 resolves different settings from the [flattened CLI controls](../README.md).
 Feeding those factory presets to the verified Linux release changed the
@@ -191,7 +195,7 @@ still requires none. Both printers remain **no-go**.
 
 **Settings, these flush calculations, [classic walls](walls.md) and
 [scheduled model and tower paths](paths.md)
-run; a full source slice is unproven.** The [ARM64 build](Dockerfile) checks the same [source][tag]
+run; a full source slice is unproven.** The ARM64 build (`Dockerfile`) checks the same [source][tag]
 archive as the release test. Debian Bookworm by digest, signed main and
 security snapshots (2026-12-20; historical security metadata expiry
 disabled, not signatures), CA bootstrap and complete package inventory
@@ -201,7 +205,7 @@ not claims about the publisher's compiler or dependency versions. The
 image also verifies the package inventory after adding GMP and MPFR
 development files and stages pinned CGAL headers for [scheduled paths](paths.md).
 
-[CMake](CMakeLists.txt) builds a narrow executable with unused sections
+`CMakeLists.txt` builds a narrow executable with unused sections
 discarded. It includes `TriangleSelector.hpp` directly instead of
 `Model.hpp` (avoids STEP/OCCT), omits `PrintObject` support flows after
 the width helpers, and uses Boost 1.81's free directory test. It extracts
@@ -212,7 +216,7 @@ for the factory loader or `full_config`. GCC reports three OpenSSL 3
 deprecations in upstream `utils.cpp`'s `bbl_calc_md5`; the probe does
 not call that file helper. Verification uses SHA-256.
 
-[Build and execution](build.sh) use one compile job, 4 GiB RAM, 1 GiB
+Build and execution (`build.sh`) use one compile job, 4 GiB RAM, 1 GiB
 executable tmpfs, one CPU, 128 PIDs, 900 s total and 30 s for the
 probe. For `--factory`, check the ELF digest before loading it, then the 15-entry loader
 and library manifest before running. No wx, Sentry, MQTT, Agora or

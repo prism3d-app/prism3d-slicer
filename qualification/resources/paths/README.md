@@ -1,5 +1,9 @@
 # Arachne: borrow junctions when connecting paths
 
+> **Historical experiment.** The commands and CI jobs below are retired.
+> `7e49db8` was the last revision with this experiment. These results are
+> not evidence for current builds.
+
 The [hosted `--history` replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52686915292)
 spent 60.135 s of a 188.793 s compact slice in `generateToolpaths`.
 That's inside the 144.884 s perimeter loop, **after** reusing 6,291
@@ -11,7 +15,7 @@ experiment targets work that remains on both hits and misses.
 In [Orca 2.5.5 `connectJunctions`](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Arachne/SkeletalTrapezoidation.cpp#L1952-L2072),
 each quad copies both peak vectors and up to two adjacent vectors,
 trims overlapping ends, reserves and appends, then reads the result
-backwards. The [patch](paths.patch) uses a [view](junction_view.hpp)
+backwards. The [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/paths/paths.patch) uses a [view](junction_view.hpp)
 of each peak prefix and optional adjacent vector. The same `<=` rule
 removes only a contiguous suffix; the adjacent junction wins ties.
 No ordering assumption, reversal, rounding or geometry change.
@@ -35,7 +39,7 @@ sh qualification/resources/run.sh --paths-build
 
 Use the [native ARM64 prerequisites](../README.md#run) or dispatch
 [`orca-paths-build`](../../../docs/ci.md#on-demand-engine-replays).
-The [build](Dockerfile) verifies the compact history worker, patch
+The [build](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/paths/Dockerfile) verifies the compact history worker, patch
 order, exact source, header and diff before relinking. It prints two
 proposed hashes, never writes a lock and never runs the new worker.
 The [diagnostic lock](paths.sha256) matches both [ARM64 build A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52753184158/job/163275019683)

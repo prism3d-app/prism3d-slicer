@@ -1,8 +1,10 @@
 """Inspect only the source probe's three synthetic outputs, inside /tmp."""
 
+if __name__ == "__main__":
+    raise SystemExit("Bambu source replay retired; offline analysis only")
+
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -143,8 +145,3 @@ def series():
             require(not changed, f"Source launch {number} {name} member drift: {changed}")
     print("Bambu source: 3 launches agreed; qualification blocked", file=sys.stderr)
     return settings
-
-
-if __name__ == "__main__":
-    os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    sys.stdout.buffer.write(series())

@@ -43,6 +43,5 @@ RUN --network=none cd / && sha256sum in/* > /tmp/inputs && \
     echo 'fae52b33a377f4098d165b96f60e5fbd2b7de161d69a27aa1d3cd8e2d9c7d3e6  /tmp/inputs' | sha256sum -c -
 COPY moved.stl /in/
 RUN --network=none echo 'e29c854f4635a1cbbf0d3ff630d7562cd2f7919977bb9ffb4113cd2d36cf2437  /in/moved.stl' | sha256sum -c -
-COPY capture.py diagnostics.py factory.py pipeline.py project.py /usr/lib/python3/dist-packages/qualification/snapmaker/
-COPY pins.json /
-ENTRYPOINT ["timeout", "-k", "5", "90", "python3", "-IB", "-m"]
+COPY capture.py diagnostics.py /usr/lib/python3/dist-packages/qualification/snapmaker/
+ENTRYPOINT ["timeout", "-k", "5", "90", "python3", "-IB", "-m", "qualification.snapmaker.capture"]

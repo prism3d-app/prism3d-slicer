@@ -6,6 +6,11 @@
 - Check the [initiative](https://github.com/prism3d-app/prism3d-architecture/issues/1)
   and the owning issue before starting. Respect pauses. Keep the stock U1
   experiment reproducible; never use it as a production API or qualification.
+- [Keep upstream kernels intact](docs/adr/0004-upstream-kernels.md). No local
+  slicing, arithmetic, storage, instrumentation or performance changes, even
+  to match a reference. Only necessary, reviewed WASM compatibility exceptions.
+  Audit generated copies, flags, dependencies and inherited helpers too.
+  Fix engine behavior upstream; report blockers here. Never promote old locks.
 - Compare [Today and Target](https://github.com/prism3d-app/prism3d-architecture)
   and follow [ecosystem review](https://github.com/prism3d-app/prism3d-architecture/blob/main/CONTRIBUTING.md)
   before changing shared plate, package or runtime contracts. Link decisions,

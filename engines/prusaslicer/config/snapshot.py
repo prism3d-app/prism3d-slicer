@@ -37,8 +37,7 @@ def pins(path):
 
 
 def provenance(bundle):
-    # Identify the original #164 snapshot producer, not the comparison CPU.
-    # verify.sh stages separate executable locks for each native observer.
+    # Identify the historical #164 snapshot producer, not the object build.
     inputs = HERE.parent / "inputs.sha256"
     return {
         "distribution": {

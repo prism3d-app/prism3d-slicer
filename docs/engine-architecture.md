@@ -9,8 +9,9 @@ Prism3D shells. This is one delivery goal, not one version or binary.
 
 The [local decision records](adr/README.md) explain the
 [plate contract](adr/0001-headless-plate-contract.md),
-[distribution identities](adr/0002-distribution-adapters.md) and
-[qualification gates](adr/0003-native-reference.md).
+[distribution identities](adr/0002-distribution-adapters.md),
+[qualification gates](adr/0003-native-reference.md) and
+[upstream kernel boundary](adr/0004-upstream-kernels.md).
 Compare the [test harness](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/experiment.md)
 with the [target runtime](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/target.md).
 

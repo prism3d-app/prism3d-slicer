@@ -1,5 +1,8 @@
 # Exterior solid infill: diagnostic, no-go
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 The [ARM64 fill replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52768825146/job/163328053468)
 matched 60 fill and no-overlap boundaries. Those are the masks left by
 the wall stage, **not** the classified polygons consumed by a pattern.
@@ -26,7 +29,7 @@ of both U1 boxes. It does not implement surface classification.
   intersection and contour links, region chaining and polyline generation.
 - Use [Snapmaker's top row ordering](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Fill/FillBase.cpp#L133-L410),
   `Flow::with_spacing`, path construction and `ExtrusionPath::simplify`
-  at 0.012 mm, with arc fitting disabled. The [source selection](extract.sh)
+  at 0.012 mm, with arc fitting disabled. The source selection (`extract.sh`)
   omits the global pattern registry and localization of a spacing error.
   Reject the unported multi-sweep and generic extrusion entry points.
   Retire these excerpts with upstream headless support. Retain the

@@ -24,12 +24,14 @@ PROOF_PATHS = (
 SHARED = (
     "families/slic3r", ".gitattributes", "engines/.gitattributes", ".github/workflows",
     "tools/ci/orca_gate.py", "tools/ci/native-replay.sh", "tools/ci/native_engines.py",
+    "tools/ci/kernel-inputs.sha256", "tools/ci/tests/orca_upstream_test.py",
 )
 ENGINE_INPUTS = {
     "orca-sdk": (
-        "engines/orca", "engines/orca-adapter", "packages", "qualification",
-        "tools/ci/compare_orca_u1*.py", "tools/ci/compare_orca_u1_trace", "tools/ci/compare_orca_u1_candidate",
-        "tools/ci/compare_orca_u1_crosshatch", "tools/ci/orca_cli",
+        "engines/orca", "engines/orca-adapter", "packages",
+        "qualification/comparisons", "qualification/resources",
+        "tools/ci/compare_orca_u1.py", "tools/ci/compare_orca_u1_candidate",
+        "tools/ci/orca_cli",
         "tools/ci/build-sdk-consumer.sh", "package.json", "bun.lock", "tsconfig.json",
     ),
     "prusa-stock": ("engines/prusaslicer",),

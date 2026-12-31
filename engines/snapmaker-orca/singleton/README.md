@@ -1,11 +1,14 @@
 # Singleton region selection: locked diagnostic, no-go
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 For [#26](https://github.com/prism3d-app/prism3d-slicer/issues/26), test
 whether a single change to the [original scan](../scan/README.md) can
 reproduce the [direction experiment](../draw/README.md#observed-result)
 without its probes. The candidate is locked only for this comparison.
 
-The [build](Dockerfile) branches from `monotonic`, not `draw_module`.
+The build (`Dockerfile`) branches from `monotonic`, not `draw_module`.
 Check the exact generated `mono.cpp` before replacing only the
 [first region index call](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Fill/FillRectilinear.cpp#L2426-L2427).
 For a queue of one, [reserve one draw and return zero](region_index.hpp)

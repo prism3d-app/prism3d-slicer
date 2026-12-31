@@ -1,51 +1,17 @@
 
-# Build a separate binding against the #78 upstream core. Never run the smoke entry point.
-FROM geometry AS plate-core
-COPY --from=scratch-guard postprocess.patch ./
-RUN --network=none echo '56a184be552a3c2e20f22498833b539b7783037c89df9dcd3f53f1c87e4227a2  orca/src/libslic3r/GCode/GCodeProcessor.cpp' | sha256sum -c - && \
-    python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), verified(Path("postprocess.patch"), "008253b6185bd29fa673f88a5250aaa05363d8da5b94fe1852f987ccba2a07e5"))' && \
-    cmake --build build --target libslic3r -j1
-# #90: keep move order, but don't relocate a second copy at vector growth.
-COPY --from=memory segments.patch capture.patch ./
-RUN --network=none python3 -B - <<'PY'
-from pathlib import Path
-from inputs import apply_exact, verified
-
-root = Path.cwd()
-apply_exact(root, verified(Path("segments.patch"), "b45f5a05e7323fbaac5d10904878a4a05904a64c64b3bb709d74b7a965fd7f83"))
-# Reuse only the printable-area changes. Neither the diagnostic's direct
-# postMessage nor its private fixed-budget writer belongs in an SDK worker.
-capture = verified(Path("capture.patch"), "2d91a3cde6baec1d6a7ada125482ad60d4e1d94c8cb80b81e581a9fc7f73fc9c")
-bounds, _ = capture.split(b"@@ -4102 ", 1)
-apply_exact(root, bounds)
-PY
-# The processor header invalidates 69 units. Use half the initial core's
-# -j8 fan-out here and report builder memory separately from browser usage.
-RUN --network=none cmake --build build --target libslic3r -j4 && \
-    for counter in memory.max memory.peak; do \
-        echo "$counter=$(cat /sys/fs/cgroup/$counter 2>/dev/null || echo unavailable)"; \
-    done
-COPY --from=tower source.sha256 fillet.patch direction.patch ./
-COPY --from=tower arm_trig.hpp orca/src/libslic3r/GCode/
-RUN --network=none sha256sum -c source.sha256 && \
-    git apply --unidiff-zero fillet.patch direction.patch && \
-    cmake --build build --target libslic3r -j1
-COPY --from=adapter catalog.py targets.json session.patch ./
+# Link the SDK directly to the upstream core. Only the host bridge changes.
+FROM plate-inputs AS plate-core
+COPY --from=adapter resolved.patch session.patch ./
+RUN --network=none python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), Path("resolved.patch").read_bytes())'
 RUN --network=none echo '62d082e678568b8292a891fd641782f9c81d8219675785025d4f8267391498fa  engine/bridge/cli_config.cpp' | sha256sum -c - && \
     echo '2ca6329291f10002095b95b8138895aa4a697cc9eeccde3d40118594ed78b62d  engine/bridge/slice_job.cpp' | sha256sum -c - && \
     python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), Path("session.patch").read_bytes())' && \
-    cp engine/bridge/slice_job.cpp engine/bridge/session.hpp && \
-    python3 -B catalog.py orca/resources/profiles plate-data && \
-    sha256sum plate-data/catalog.json && \
-    echo 'd04138d38e554d050c06930bb4b000fb68e9c0d7565fc11d7a1426b6eb3e2e9c  plate-data/catalog.json' | sha256sum -c -
+    cp engine/bridge/slice_job.cpp engine/bridge/session.hpp
 COPY --from=family adapter.hpp bounded_output.hpp conformance.hpp engine/
-COPY --from=adapter reserve.patch ./
-RUN --network=none echo '87bddcf7c94ff8cab74f24372daf4502baf0b09f7af942b3752e3a19f36fa554  engine/bounded_output.hpp' | sha256sum -c - && \
-    python3 -B -c 'from inputs import *; apply_exact(Path.cwd(), Path("reserve.patch").read_bytes())'
 COPY --from=adapter plate.cmake engine/
-COPY --from=adapter binding.hpp module.cpp engine/
+COPY --from=adapter binding.hpp final_output.hpp module.cpp engine/
 RUN --network=none echo 'include(plate.cmake)' >> engine/CMakeLists.txt && \
-    cmake --build build --target plate -j1
+    cmake --build build --target plate -j4 && python3 -B kernel.py wasm
 
 FROM scratch AS plate-artifacts
 COPY --from=plate-core /work/build/plate.mjs /work/build/plate.wasm /work/plate-data/catalog.json /

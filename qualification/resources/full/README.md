@@ -1,5 +1,9 @@
 # What happens after the first 50 layers?
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 **Both 700-layer exports matched native.** [Exact diagram reuse](../reuse/README.md)
 avoided 6,291 constructions but still needed about 3.64 GB of linear
 capacity during export. This [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21)
@@ -19,7 +23,7 @@ sh qualification/resources/run.sh --full   # separate worker, off then on
 Use the [reuse prerequisites](../reuse/README.md#reproduce) and native
 ARM64 Docker with Buildx `--resource` (tested with BuildKit 0.35.2).
 Use warm build caches: the base recipes have their own parallel builds;
-the [additional targets](Dockerfile) use `-j1`. Inputs and the driver
+the [additional targets](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/full/Dockerfile) use `-j1`. Inputs and the driver
 can require network. Native slicing is a network-disabled build step
 with an eight-minute timeout; BuildKit can cache the result. Each
 browser arm runs in a fresh 5 GiB cgroup without extra swap, two CPUs
@@ -37,13 +41,13 @@ isolation. Check exit status as well as `ready`, 14 jobs and `closed`
   credited to reuse. Admission still charges every Arachne wall call.
   The single-use diagram, equality check and repair exclusions are
   unchanged; graph construction and both path decisions still run.
-- The [native fixture change](native.patch) selects the same STL and
+- The [native fixture change](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/full/native.patch) selects the same STL and
   checks the larger file after export. It doesn't modify native
   libslic3r. Verify the ELF before running, the mesh and resolved
   settings against the previous controls, and the entire export, not
   just a layer count or command subset. Native's file-size check is
   **not** a bounded writer.
-- [Only this diagnostic](limits.patch) links with a 4 GiB wasm32
+- [Only this diagnostic](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/full/limits.patch) links with a 4 GiB wasm32
   ceiling, starting at 256 MiB. The long browser job has 900 s from worker
   construction, 12,591 wall calls, 192 MiB output and 400 MiB cumulative
   logical MEMFS growth. The 512 KiB preset read guard stays in force.

@@ -1,5 +1,9 @@
 # West-facing channel: a tie between two boundary connections
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 The [region-only worker](../compare_orca_u1_candidate/results.md) clips
 the same lines as native. It joins them differently. A second, separately
 [pinned worker](workers.sha256) matches the complete native exports for
@@ -11,7 +15,7 @@ the native references or the earlier west refusal.
 ## Where the paths split
 
 1. In OrcaSlicer 2.5.5, [crosshatch][hatch] rotates the boundary, generates
-   the pattern, clips it and removes small remnants. The [trace](trace.patch)
+   the pattern, clips it and removes small remnants. The [trace](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_crosshatch/trace.patch)
    records the actual scaled coordinates. In the final layer-10 pass, the
    contour and all 13 pattern lines match. Both sides produce the same 12
    clipped lines, in the same direction and order, and keep all 12.
@@ -54,7 +58,7 @@ are diagnostic only, never part of the candidate.
 
 ## Candidate and limits
 
-The [patch](ties.patch) changes just the initial arc sort on top of #57,
+The [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_crosshatch/ties.patch) changes just the initial arc sort on top of #57,
 not clipping, costs, contour alternatives or G-code. A trial breaking
 ties by descending endpoint index matched west but broke **both boxes**.
 Instead the [ordering helper](arc_order.hpp) follows the pinned Linux
@@ -100,8 +104,8 @@ bun install --frozen-lockfile --ignore-scripts
 sh tools/ci/compare_orca_u1_crosshatch/run.sh
 ```
 
-The [appended stages](Dockerfile.append) inherit the locked controls.
-The [runner](run.sh) first repeats #57 unchanged, including the stock
+The [appended stages](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_crosshatch/Dockerfile.append) inherit the locked controls.
+The [runner](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_crosshatch/run.sh) first repeats #57 unchanged, including the stock
 refusals. Its second offline browser run mounts the crosshatch trace as
 `instrumented` and the new worker as `candidate` and `repeat`. Inspect
 `browser.json`, `hatch.json` and `trace/` under the reported `target/`

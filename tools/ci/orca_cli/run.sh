@@ -2,10 +2,7 @@
 # Run from the repository root. The release CLI gets no host mounts.
 set -eu
 app=${1:?Supply the path to a local Prism3D Git checkout}
-case "$#:${2-}" in
-    1:|2:--candidate|2:--wipe|2:--channel|2:--support|2:--tower) ;;
-    *) echo "Usage: $0 APP [--candidate|--wipe|--channel|--support|--tower]" >&2; exit 2 ;;
-esac
+[ "$#" -eq 1 ] || { echo "Usage: $0 APP (settings control only)" >&2; exit 2; }
 revision=e3ac339c77614f7a19626884f79b6149a4c77f83
 case "$(uname -m)" in
     arm64|aarch64) ;;
@@ -52,50 +49,11 @@ echo "Local evidence: $out" >&2
     --output "type=local,dest=$temp/inputs" engines/orca
 python3 -B engines/orca/native/verify.py "$temp/inputs"
 cp "$temp/inputs/original.json" "$out/"
-if [ "${2-}" = --support ] || [ "${2-}" = --tower ]; then
-    mkdir "$out/mesh"
-    python3 -B "$here/support/ledge.py" "$out/mesh/ledge.stl"
-    sh "$here/candidate/build.sh" "$out" "$2"
-    cp "$out/mesh/ledge.stl" "$temp/"
-    echo 'COPY ledge.stl /ledge/box.stl' >> "$temp/Dockerfile"
-elif [ "$#" = 2 ]; then
-    sh "$here/candidate/build.sh" "$out" "$2"
-    cp "$temp/inputs/moved.stl" "$out/channel/south.stl" "$out/channel/west.stl" "$temp/"
-    cat >> "$temp/Dockerfile" <<'EOF'
-COPY moved.stl /moved/box.stl
-COPY south.stl /south/box.stl
-COPY west.stl /west/box.stl
-EOF
-fi
 docker buildx build --platform linux/arm64 --target capture --load \
     --iidfile "$temp/image.id" --tag "$image" "$temp"
-capture() {
-    docker run --rm --pull never --network none --read-only --cap-drop ALL \
-        --security-opt no-new-privileges --cgroupns private --cpus 2 --memory 4g --pids-limit 128 \
-        --tmpfs /run/slicer:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev \
-        --tmpfs /tmp:size=1g,mode=1777,noexec,nosuid,nodev \
-        "$(cat "$temp/image.id")" "$@"
-}
-capture > "$out/u1.json"
+docker run --rm --pull never --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --cgroupns private --cpus 2 --memory 4g --pids-limit 128 \
+    --tmpfs /run/slicer:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev \
+    --tmpfs /tmp:size=1g,mode=1777,noexec,nosuid,nodev \
+    "$(cat "$temp/image.id")" > "$out/u1.json"
 ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.evidence
-if [ "${2-}" = --support ] || [ "${2-}" = --tower ]; then
-    for fixture in unsupported tree supported dual; do
-        capture "$fixture" > "$out/$fixture.cli.json"
-    done
-    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.support.evidence
-    if [ "$2" = --tower ]; then
-        ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.tower.evidence
-    fi
-elif [ "$#" = 2 ]; then
-    for fixture in original moved south west; do
-        capture "$fixture" > "$out/$fixture.cli.json"
-    done
-    capture pair > "$out/pair.cli.json"
-    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.candidate.evidence
-fi
-if [ "${2-}" = --wipe ] || [ "${2-}" = --channel ]; then
-    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.wipe.evidence
-fi
-if [ "${2-}" = --channel ]; then
-    ORCA_CLI="$out" python3 -B -m unittest -v tools.ci.orca_cli.channel.evidence
-fi

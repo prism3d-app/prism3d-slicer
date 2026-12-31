@@ -1,5 +1,9 @@
 # What runs behind 15% on the U1 knurls?
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 **15% marks the start of wall generation, not a fraction of completed
 work.** The [scale replay](../probe/scale.md) repeatedly saw 15% at
 the deadline. This separate Chromium diagnostic for [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21)
@@ -21,8 +25,8 @@ slice runs offline in the pinned Playwright 1.66.1 image. Expect JSON
 lines for `ready`, 14 jobs, `closed` and exit 0. A crash, incomplete
 trace, different refusal, OOM event or missing recovery fails the test.
 
-The [appended stage](Dockerfile) checks the [export probe](../probe/observations.md)
-after its stock checks, applies a digest-checked [patch](meter.patch)
+The [appended stage](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/phases/Dockerfile) checks the [export probe](../probe/observations.md)
+after its stock checks, applies a digest-checked [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/phases/meter.patch)
 and [meter](meter.hpp) and relinks serial wasm32 with one build job.
 Only this mode runs the [new bytes](timed.sha256). Same OrcaSlicer 2.5.5,
 U1 0.4 mm, Generic PLA, 0.20 mm process, one mesh, 512 KiB final output

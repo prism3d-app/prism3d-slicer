@@ -40,7 +40,7 @@ size_t used = 0;
 
 bool clean()
 {
-    return !Capture::current && boost::filesystem::is_empty("/tmp/orca-engine");
+    return boost::filesystem::is_empty("/tmp/orca-engine");
 }
 
 // A work admission envelope, not a prediction of actual sliced layers.
@@ -63,7 +63,7 @@ int complete(Result result)
     if (auto error = std::get_if<BindingError>(&result))
         return *error == BindingError::unsupported ? -1 : 0;
     if (auto error = std::get_if<OutputError>(&result))
-        return *error == OutputError::limit_exceeded ? -2 : 0;
+        return *error == OutputError::limit_exceeded || *error == OutputError::allocation_failed ? -2 : 0;
     if (!clean())
         return 0;
     output = std::get<std::string>(std::move(result));

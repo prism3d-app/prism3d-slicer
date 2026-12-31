@@ -12,6 +12,7 @@ Link to those decisions rather than maintaining copies.
 - [0001 Slice one immutable plate through a headless protocol](0001-headless-plate-contract.md)
 - [0002 Give each slicer distribution an independent adapter identity](0002-distribution-adapters.md)
 - [0003 Qualify each build against its own native reference](0003-native-reference.md)
+- [0004 Keep slicing kernels upstream](0004-upstream-kernels.md)
 
 ## Maintaining a record
 

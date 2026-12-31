@@ -1,5 +1,8 @@
 # U1: Snapmaker Orca 2.4.3 source vs release
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 **No-go.** With [CLI project initialization](#cli-project-replay), even
 the date-normalized whole files match. The original `--pipeline` control
 matches only the executable blocks at both placements. The source
@@ -25,7 +28,7 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'snapmaker*_test.py'
 
 Use `SNAPMAKER_INPUTS` as in the [factory replay](../factory/README.md)
 to reuse the three verified downloads. Exit zero requires reproduction
-of the differences, including diagnostics. The [runner](../run.sh) compares
+of the differences, including diagnostics. The old runner (`../run.sh`) compares
 the source outputs in **two fresh** release containers. The release
 still receives separate system presets, not a
 combined source configuration or a source toolpath to reprocess.
@@ -58,7 +61,7 @@ native implementations receive the same three [hash-checked system
 files](../factory/pins.json). The source probes finish **before** the
 first release invocation.
 
-The [build](../factory/Dockerfile) extracts functions and statements from
+The build (`../factory/Dockerfile`) extracts functions and statements from
 the pinned [Snapmaker_Orca.cpp](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/Snapmaker_Orca.cpp)
 instead of linking the desktop entry point. `defaults.inc` supplies
 technology detection and G-code defaults. `load.inc` uses the CLI's
@@ -102,8 +105,8 @@ unchanged. This is not a general CLI parser or a release attestation.
 reloads the two verified STLs through `TriangleMesh::ReadSTLFile`
 and runs the manufacturer's multi-plane `slice_mesh` at each `Layer::slice_z`
 from `Print` (float32, 0.125 to 2.95 mm, **not** the print Z markers).
-The [offline Chromium comparison](../wasm/browser.mjs) pins the native
-records, passes only vertices, indices and planes to each control [worker](../wasm/worker.mjs)
+The offline Chromium comparison (`../wasm/browser.mjs`) pins the native
+records, passes only vertices, indices and planes to each control worker (`../wasm/worker.mjs`)
 and checks every signed XY coordinate in order, including collinear
 intersections. No ring rotation, sorting or tolerance.
 
@@ -122,7 +125,7 @@ and rejects descriptor reads, seeks, closes and other imports. Network
 is disabled; Playwright fulfills only the test page, worker, local
 plate helper and module.
 
-The [cross-build](../wasm/Dockerfile) uses pinned Emscripten and the
+The cross-build (`../wasm/Dockerfile`) uses pinned Emscripten and the
 same Snapmaker tree and Debian headers. It compiles `TriangleMeshSlicer.cpp`
 with serial ranges, standard locks and allocation, routes Boost logging
 to stderr, omits an unused OpenSSL include and takes just the edge-index
@@ -218,8 +221,8 @@ No claim about printer motion, macro expansion or other materials.
 
 ## Build and limits
 
-The [headless target](CMakeLists.txt) uses the [pinned manufacturer tree
-and catalog](../factory/Dockerfile). It compiles intact `PresetBundle.cpp`,
+The headless target (`CMakeLists.txt`) uses the pinned manufacturer tree
+and catalog (`../factory/Dockerfile`). It compiles intact `PresetBundle.cpp`,
 `Flow.cpp`, model, FFF, validation and export units, not the narrow
 factory-only adaptations. It links with dead section removal; the 3MF
 unit supplies model backup symbols, not a project input. No desktop,
@@ -239,7 +242,7 @@ including CGAL package-specific terms, bundled ADMesh, Clipper, QOI and
 the [existing inventory](../README.md#port-and-source-offer-review)
 before considering any distribution.
 
-The [build script](../factory/build.sh) runs serial Ninja in the existing
+The build script (`../factory/build.sh`) runs serial Ninja in the existing
 offline, non-root, read-only sandbox (5 GiB memory, 1 GiB tmpfs, two
 CPUs, 128 PIDs, 900 s). Verify the ELF and 15-entry loader closure
 before the 30 s probe with an 8 MiB file cap. The [probe](slice.cpp)
