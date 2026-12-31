@@ -183,6 +183,27 @@ logging commands or profiles. It does not resolve modal coordinates,
 infer deposition, or replace the full normalized comparison. The latter
 still fails on any drift even when the projections match.
 
+At `eb9e4fe8`, the [ARM64 control](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52881061063/job/163709625763)
+matched both exports. The [AMD64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52881075075/job/163709669885)
+reproduced both mismatches. `pair` retained all 13,760 commands by count
+and matched XY and extrusion on every layer, but command hashes differed
+on layers 2–15. `nine` differed on all 700 printed layers; XY and E
+first differed at layer 4 and matched again at layer 697. The first
+count difference was 10,519 vs 10,518 commands on layer 29. A count
+difference alone cannot identify an insertion or deletion.
+
+For those first differences, compare `native detail` batches on the
+same revision. Check contiguous one-based `first` ordinals and total
+row counts against each `native stream` summary before comparing.
+Each row gives the current role (or wipe marker), opcode and 16-hex
+SHA-256 prefixes for the command, XY, extrusion and explicit feed
+words. Unknown labels become `other`; absent fields are null. Prefixes
+are diagnostic hints only. Compare fields by ordinal until the first
+change; do not interpret all subsequent changes as independent if a
+command was added or removed. Only `pair` layer 2 and `nine` layers
+1, 4 and 29 are traced, with at most 64 rows per batch. No raw commands,
+comment text or settings values leave the runner.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).
