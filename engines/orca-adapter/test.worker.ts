@@ -2,7 +2,7 @@
 import create from "../../target/orca-adapter/plate.mjs";
 import { serve, type Port } from "../../families/slic3r/worker";
 import { sha256 } from "../../packages/protocol/wire";
-import { bind, type Native } from "./port";
+import { bind, type Native, openJobFiles } from "./port";
 import { select, type Pins } from "./selection";
 
 interface Start {
@@ -35,7 +35,10 @@ async function load(start: Start): Promise<Port> {
       const settings = engine.UTF8ToString(engine._settings() >>> 0);
       const bytes = start.conformance ? result.bytes.slice() : result.bytes;
       const conformance = start.conformance ? engine._conformance() : null;
-      start.evidence.postMessage({ ...metrics, settings, conformance, refusedGrowth: scratch.refusedGrowth });
+      const { refusedGrowth, refusedOutput } = scratch;
+      start.evidence.postMessage({ ...metrics, settings, conformance, refusedGrowth, refusedOutput });
+      if (refusedGrowth || refusedOutput) return { failure: "limit" };
+      if (conformance === 0 || openJobFiles(engine)) return { failure: "native" };
       return { ...result, bytes };
     },
   };

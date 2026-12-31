@@ -1,7 +1,7 @@
 import type { SliceEvent } from "@prism3d/slicer";
 import type { Port } from "../../families/slic3r/worker";
 import { boundScratch } from "../../qualification/resources/probe/worker.mjs";
-import { maxInput, maxScratch } from "./selection";
+import { maxInput, maxOutput, maxScratch } from "./selection";
 
 export interface Native {
   HEAPU8: Uint8Array<ArrayBuffer>;
@@ -23,6 +23,59 @@ export interface Native {
 
 type Job = Parameters<Port["run"]>[0];
 type Failure = "limit" | "unsupported";
+
+interface FileNode {
+  name: string;
+  usedBytes: number;
+}
+
+interface Operations {
+  write(stream: { node: FileNode }, buffer: Uint8Array, offset: number, length: number, position: number): number;
+}
+
+interface Memfs {
+  stream_ops: Operations;
+  ops_table: { file: { stream: Operations } };
+  resizeFileStorage(node: FileNode, size: number): void;
+}
+
+// Install outside boundScratch so an oversized final write is refused before
+// charging any scratch. Orca writes .gcode.tmp first, then replaces it by
+// rename from .postprocess and (with preheating enabled) .preheat. The file
+// limit is per rewrite; scratch remains cumulative across every job file.
+function boundOutput(
+  fs: Native["FS"], limit: number, noSpace: number, stats: { refusedGrowth: number; refusedOutput: number },
+) {
+  const memfs: Memfs = fs.filesystems.MEMFS;
+  const outputs = new WeakSet<FileNode>();
+  function check(node: FileNode, end: number) {
+    if (stats.refusedGrowth || stats.refusedOutput) throw new fs.ErrnoError(noSpace);
+    if (node.name.endsWith(".postprocess") || node.name.endsWith(".preheat") || node.name.endsWith(".gcode")) {
+      outputs.add(node);
+    }
+    if (outputs.has(node) && end > limit) {
+      stats.refusedOutput = end;
+      throw new fs.ErrnoError(noSpace);
+    }
+  }
+
+  // Emscripten caches file operations at mount; msync uses stream_ops.
+  const write = memfs.stream_ops.write;
+  const guardedWrite: Operations["write"] = (stream, buffer, offset, length, position) => {
+    if (length) check(stream.node, position + length);
+    return write(stream, buffer, offset, length, position);
+  };
+  memfs.stream_ops.write = memfs.ops_table.file.stream.write = guardedWrite;
+  const resize = memfs.resizeFileStorage;
+  memfs.resizeFileStorage = (node, size) => {
+    if (size > node.usedBytes) check(node, size);
+    resize(node, size);
+  };
+}
+
+export function openJobFiles(engine: Native) {
+  return engine.FS.streams.some((stream: { path: string } | null) => stream?.path.startsWith("/tmp/orca-engine/"));
+}
 
 function solid({ parts }: Job["plate"]["objects"][number]) {
   const part = parts[0];
@@ -72,16 +125,23 @@ function events(emit: (event: SliceEvent) => void) {
 
 export function bind(engine: Native, index: number, scratchLimit: number) {
   if (scratchLimit > maxScratch) throw Error("Invalid scratch budget");
-  const scratch = boundScratch(engine.FS, scratchLimit, engine._no_space());
+  const noSpace = engine._no_space();
+  const scratch = Object.assign(boundScratch(engine.FS, scratchLimit, noSpace), { refusedOutput: 0 });
   const run: Port["run"] = (job, emit) => {
+    const limit = job.maxOutputBytes;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxOutput) return { failure: "limit" };
     const failure = stage(engine, job);
     if (failure) return { failure };
     const height = job.settings.process["layer_height"];
     if (typeof height !== "number") return { failure: "unsupported" };
     engine.report = events(emit);
-    const size = engine._execute(index, height, job.maxOutputBytes);
-    if (scratch.refusedGrowth || size === -2) return { failure: "limit" };
-    return result(engine, size, job.maxOutputBytes);
+    // One worker, one dispatch. Keep both guards active for the SDK's
+    // conformance retries, which exercise smaller limits on the SDK writer.
+    boundOutput(engine.FS, limit, noSpace, scratch);
+    const size = engine._execute(index, height, limit);
+    if (openJobFiles(engine)) return { failure: "native" };
+    if (scratch.refusedGrowth || scratch.refusedOutput || size === -2) return { failure: "limit" };
+    return result(engine, size, limit);
   };
   return { run, scratch };
 }

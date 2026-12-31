@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sourced by the build-only and locked replay commands, from the repository root.
+# Shared by the build-only and verified SDK commands.
 require_native() {
     case "$1" in
         linux/amd64) runner=X64 ;;
@@ -13,23 +13,4 @@ require_native() {
         }
     fi
     sh tools/ci/native-platform.sh "${1#linux/}" >&2
-}
-
-reference_build() {
-    platform=$1
-    stage=$2
-    shift 2
-    cli=tools/ci/orca_cli
-    docker buildx build --platform "$platform" "$@" \
-        --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" \
-        --build-context channel="$cli/channel" --build-context tower="$cli/tower" \
-        --build-context recipe="$stage" --build-context adapter=engines/orca-adapter \
-        --output "type=local,dest=$stage/result" -f "$stage/Dockerfile" engines/orca >&2
-}
-
-# Each driver has a separate build and lock, but the same uncached plate checks.
-capture_plates() {
-    node qualification/resources/reuse/fixtures.mjs "$1" --full >&2
-    python3 -B -m "engines.orca-adapter.$3" stage "$1" "$2"
-    reference_build "linux/$2" "$1" --target plate-results --no-cache-filter plate-check
 }

@@ -1,56 +1,29 @@
-"""Only reviewed, complete adapter locks may enter the offline browser."""
+"""Only an independently reviewed upstream worker can enter the SDK replay."""
 
-import sys
-from pathlib import Path
+from . import upstream
 
-from qualification.comparisons import gate, provenance
-
-HERE = Path("engines/orca-adapter")
 FILES = ("catalog.json", "plate.mjs", "plate.wasm", "test.worker.js")
+LOCK = upstream.HERE / "upstream.sha256"
+# The historical segmented, compact/extent and section-cache kernels may
+# never be relabeled as a new upstream worker.
+RETIRED = {
+    "274f08674cb974ef9ee450cbf198d24c2c6786121034212327a871a82e6af8f0",
+    "57a5ad35e7791786a6b13faa5da68015d6725d26529738162aa3972dac7ef737",
+    "3c0a75e09591f0c9bac73be102bb4f84f0fd922b7790d728362e2ae1d9dcb136",
+}
 
 
-def read_lock(path):
-    if not path.is_file():
-        raise ValueError(f"missing reviewed adapter lock: {path}")
-    pins = provenance.pins(path)
-    if set(pins) != set(FILES) or len(path.read_text().splitlines()) != len(FILES):
-        raise ValueError("incomplete or duplicate adapter lock")
-    for digest in pins.values():
-        gate.check_digest(digest)
+def reviewed():
+    if not LOCK.is_file():
+        raise ValueError("missing reviewed upstream worker lock; build only")
+    pins = upstream.identities(LOCK.read_text(), FILES)
+    if pins["catalog.json"] != upstream.CATALOG:
+        raise ValueError("unexpected catalog")
+    if pins["plate.wasm"] in RETIRED:
+        raise ValueError("retired modified kernel")
     return pins
 
 
-def section_lock(*controls):
-    sections = read_lock(HERE / "sections.sha256")
-    for control in controls:
-        changed = {name for name in FILES if sections[name] != control[name]}
-        if changed != {"plate.mjs", "plate.wasm", "test.worker.js"}:
-            raise ValueError("sections must retain only the control catalog")
-    return sections
-
-
-def reviewed(variant):
-    control = read_lock(HERE / "artifacts.sha256")
-    if variant == "segmented":
-        return control
-    if variant not in ("compact", "extent", "sections"):
-        raise ValueError("unknown plate variant")
-    candidate = read_lock(HERE / "compact.sha256")
-    if candidate["catalog.json"] != control["catalog.json"]:
-        raise ValueError("changed compact catalog")
-    if candidate["plate.wasm"] == control["plate.wasm"]:
-        raise ValueError("compact lock reuses segmented worker")
-    if variant == "compact":
-        return candidate
-    extent = read_lock(HERE / "extent.sha256")
-    changed = {name for name in FILES if extent[name] != candidate[name]}
-    if changed != {"test.worker.js"}:
-        raise ValueError("extent must change only the compact worker")
-    if variant == "sections":
-        return section_lock(control, candidate, extent)
-    return extent
-
-
 if __name__ == "__main__":
-    for name, digest in reviewed(sys.argv[1]).items():
+    for name, digest in reviewed().items():
         print(f"{digest}  {name}")

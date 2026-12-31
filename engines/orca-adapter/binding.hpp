@@ -1,11 +1,11 @@
 #pragma once
 
 #include "adapter.hpp"
+#include "final_output.hpp"
 #include "session.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <functional>
-#include <sys/stat.h>
 
 namespace prism3d::orca {
 
@@ -13,7 +13,6 @@ using Json = nlohmann::json;
 using namespace prism3d::slic3r;
 constexpr size_t max_triangles = 4096;
 constexpr size_t max_objects = 16;
-constexpr size_t max_bytes = 160 * 1024 * 1024;
 
 struct Part {
     Geometry geometry;
@@ -53,28 +52,6 @@ inline std::string profile(const Json &pin)
 {
     return read("/resources/profiles/" + pin.at("path").get<std::string>());
 }
-
-// Only one serial invocation owns the final writer. It remains live through
-// the last post-processor flush and cannot survive a failed export.
-struct Capture {
-    using Writer = std::function<bool(const char *, size_t)>;
-    inline static Capture *current = nullptr;
-    Writer write;
-    std::string first_pass;
-    size_t accepted = 0;
-
-    Capture(Writer writer, const std::string &dir)
-        : write(std::move(writer)), first_pass(dir + "/out/plate_1.gcode.tmp") { current = this; }
-    ~Capture() { current = nullptr; }
-
-    bool append(const char *data, size_t size)
-    {
-        if (!write(data, size))
-            return false;
-        accepted += size;
-        return true;
-    }
-};
 
 inline bool reflected(const std::array<double, 12> &m)
 {
@@ -184,36 +161,14 @@ struct Binding : muon::JobReporter {
     template<class Write>
     bool export_to(Write write)
     {
-        Capture hook(write, session->job_dir.path());
-        try {
-            auto result = session->finish();
-            *input->stats = result.stats;
-            return boost::filesystem::file_size(result.gcode_path) == hook.accepted;
-        } catch (const std::exception &) {
-            // Preserve the shared writer's sticky first refusal.
+        // The session owns the directory until after the SDK writer has
+        // consumed the closed, post-processed file (including on refusal).
+        size_t expected = 0;
+        auto result = session->finish(expected);
+        if (!read_final(result.gcode_path, expected, write))
             return false;
-        }
+        *input->stats = std::move(result.stats);
+        return true;
     }
 };
 } // namespace prism3d::orca
-
-bool accept_output_block(const char *data, size_t size)
-{
-    auto capture = prism3d::orca::Capture::current;
-    return capture && capture->append(data, size);
-}
-
-namespace prism3d::slic3r {
-// Called only on the first admitted final block. Size the reservation
-// from actual first-pass bytes, not the caller's worst-case ceiling.
-size_t plate_reserve_hint()
-{
-    auto capture = orca::Capture::current;
-    struct stat info{};
-    if (!capture || stat(capture->first_pass.c_str(), &info) || info.st_size <= 0 ||
-        info.st_size > orca::max_bytes)
-        return 0;
-    const auto size = static_cast<size_t>(info.st_size);
-    return size + std::min<size_t>(size / 10, 1024 * 1024);
-}
-}

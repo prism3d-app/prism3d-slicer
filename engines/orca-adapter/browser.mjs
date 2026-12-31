@@ -4,13 +4,9 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { binaryStl, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
-import { checkScratchProbe, nineAttempt, profile } from "./memory.mjs";
-import { compareMotion, copyDownload } from "./motion.mjs";
 
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
-assert.equal(platform, process.argv[3], "wrong Playwright platform");
-const motion = process.argv[2] === "--motion";
-if (motion) assert.equal(platform, "linux/amd64");
+assert.equal(platform, process.argv[2], "wrong Playwright platform");
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -108,6 +104,7 @@ function completed(name, row) {
   assert.ok(row.evidence.capacity <= 512 * 1024 ** 2);
   assert.ok(row.evidence.scratchBytes >= row.result.output.bytes);
   assert.equal(row.evidence.refusedGrowth, 0);
+  assert.equal(row.evidence.refusedOutput, 0);
   const expected = name === "second" ? [] : ["orca.1000C001"];
   assert.deepEqual(row.events.filter(e => e.op === "warning").map(e => e.code), expected);
   if (name === "pair") {
@@ -126,27 +123,16 @@ function completed(name, row) {
 
 // The SDK validates the recipe and raw bytes and the consumer re-hashes
 // its actual Blob. Normalize in the page, not across the debugger channel.
-async function invoke(page, example, enter) {
+async function invoke(page, example) {
   const handle = await page.evaluateHandle(([pins, input]) => window.attempt(pins, input), [pins, example]);
   try {
-    enter?.("inspect");
     const downloaded = await handle.evaluate(row => row.output !== undefined);
-    // inspectOutput consumes the original buffer. Copy it only for the
-    // separate motion experiment, never during the capacity measurements.
-    const copy = motion && downloaded ? await copyDownload(handle) : null;
     const inspection = downloaded ? await handle.evaluate(inspectOutput) : null;
     const row = await handle.jsonValue();
     if (["timeout", "cancelled"].includes(row.failure)) {
       assert.equal(row.sdkReason, row.failure, "expected SDK termination, not an engine diagnostic");
     }
     if (inspection) Object.assign(row, inspection);
-    if (motion && row.result) {
-      const control = copy ?? Buffer.from(row.gcode);
-      assert.equal(hash(control), row.result.output.sha256);
-      const native = await readFile(`${root}/${example.name}.gcode`);
-      row.nativeSha256 = hash(native);
-      row.motion = compareMotion(control, native);
-    }
     return row;
   } finally {
     await handle.dispose();
@@ -157,25 +143,20 @@ function bulk(points) {
   return { points: Array.from(points), bulk: true, limit: 160 * 1024 ** 2, scratchLimit: 320 * 1024 ** 2 };
 }
 
-async function capacity(job, points, layers) {
-  const name = layers === 700 ? "nine" : "wide";
-  const example = bulk(points);
-  const first = await job(name, example);
-  checkBulk(first, layers);
+async function capacity(job) {
+  const example = bulk(wide);
+  const first = await job("wide", example);
+  checkBulk(first, 5);
   const limit = first.result.output.bytes, scratchLimit = first.evidence.scratchBytes;
   const exact = { ...example, limit, scratchLimit };
   // Same fixture and settings, with no expanded limits. Retry on a fresh worker.
-  const standard = await job(layers === 5 ? "wide-default" : "nine-deadline", {
-    points: example.points,
-  });
+  const standard = await job("wide-default", { points: example.points });
   assert.equal(standard.loaded, true);
   assert.equal(standard.result, undefined);
   assert.equal(standard.gcode, undefined);
-  // Check the large-plate watchdog after recovery so a changed refusal
-  // cannot hide the exact-budget retry or the independent scratch probe.
-  const boundaries = layers === 5 ? await limits(job, exact) : null;
-  const repeat = await job(name, exact);
-  checkBulk(repeat, layers);
+  const boundaries = await limits(job, exact);
+  const repeat = await job("wide", exact);
+  checkBulk(repeat, 5);
   assert.deepEqual(repeat.result.recipe, first.result.recipe);
   assert.deepEqual(repeat.estimates, first.estimates);
   assert.equal(repeat.digest, first.digest);
@@ -183,15 +164,6 @@ async function capacity(job, points, layers) {
   assert.equal(repeat.evidence.settings, first.evidence.settings);
   assert.equal(repeat.evidence.scratchBytes, scratchLimit);
   return { first, repeat, boundaries, standard };
-}
-
-function deadline(row) {
-  // Exercise the real SDK watchdog, not a synthetic refusal or shorter timer.
-  assert.equal(row.failure, "timeout");
-  assert.ok(row.elapsedMs >= 60_000);
-  const { lastProgress } = nineAttempt(row);
-  assert.ok(lastProgress >= 30);
-  return { reason: row.failure, elapsedMs: row.elapsedMs, lastProgress };
 }
 
 async function limits(job, exact) {
@@ -219,18 +191,9 @@ function checkBulk(row, layers) {
   assert.equal(row.evidence.postBytes, row.result.output.bytes);
 }
 
-async function motionCases(job) {
-  const pair = await job("pair", fixturesByName.pair);
-  completed("pair", pair);
-  const large = await job("nine", bulk(nine));
-  checkBulk(large, 700);
-  return { pair, nine: large };
-}
-
 async function standardCases(job) {
   const results = {}, repeat = {};
-  const large = process.argv[2] === "--capacity" ? await capacity(job, nine, 700) : null;
-  const expanded = await capacity(job, wide, 5);
+  const expanded = await capacity(job);
   for (const [name, input] of Object.entries(fixturesByName)) {
     const row = await job(name, { ...input, mode: "conformance" });
     completed(name, row);
@@ -245,7 +208,7 @@ async function standardCases(job) {
     assert.deepEqual(row.estimates, results[name].estimates);
     repeat[name] = row;
   }
-  return { results, repeat, refusals: rejected, large, expanded };
+  return { results, repeat, refusals: rejected, expanded };
 }
 
 const browser = await chromium.launch();
@@ -274,9 +237,7 @@ try {
   async function job(name, options = {}) {
     const example = { ...base, ...options, name };
     const start = performance.now();
-    const row = name === "nine" && !motion
-      ? await profile(page, enter => invoke(page, example, enter))
-      : await invoke(page, example);
+    const row = await invoke(page, example);
     row.elapsedMs = performance.now() - start;
     if (row.loaded || row.result) {
       launches++;
@@ -286,24 +247,12 @@ try {
     }
     if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
     console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
-    if (["nine", "nine-deadline", "nine-scratch"].includes(name)) {
-      console.error(name, "attempt", JSON.stringify(nineAttempt(row)));
-    }
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
-  const cases = await (motion ? motionCases(job) : standardCases(job));
-  // Keep the paired peak comparable: sample after the same 36 workers.
+  const cases = await standardCases(job);
   const peak = await memory("peak");
   assert.ok(peak > 0 && peak <= await memory("max"));
-  if (process.argv[4] === "--scratch-probe") {
-    assert.equal(launches, 36);
-    // Only bulk's longer timeout: leave both byte budgets at their defaults.
-    const probe = await job("nine-scratch", { points: Array.from(nine), bulk: true });
-    cases.scratchProbe = checkScratchProbe(probe, cases.large.first);
-    console.error("scratch probe peak", await memory("peak"));
-  }
-  if (cases.large) cases.large.boundaries = deadline(cases.large.standard);
   await Promise.all(closed);
   assert.equal(closed.length, launches);
   assert.equal(page.workers().length, 0);

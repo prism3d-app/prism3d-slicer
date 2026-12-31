@@ -1,8 +1,0 @@
---- a/engine/bounded_output.hpp
-+++ b/engine/bounded_output.hpp
-@@ -59 +59,5 @@
-+            if (bytes.empty()) {
-+                extern std::size_t plate_reserve_hint();
-+                bytes.reserve(std::min(limit, plate_reserve_hint()));
-+            }
-             bytes.append(data, count);
