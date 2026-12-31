@@ -10,7 +10,7 @@ from qualification.comparisons import gate
 
 from . import artifacts, capacity, evidence, reference_check as reference, stream_trace
 
-ROLES = set(stream_trace.ROLES.values()) | {"Bridge", "Overhang wall", "Gap infill", "other"}
+ROLES = (*stream_trace.ROLES.values(), "Bridge", "Overhang wall", "Gap infill", "other")
 OTHER = {
     "zLayers", "toolLayers", "temperatureLayers", "fanLayers", "accelerationLayers", "unclassifiedLayers",
     "velocityLimitLayers", "pressureAdvanceLayers", "objectBoundaryLayers", "resetLayers", "jerkLayers",
@@ -62,14 +62,16 @@ def valid_location(index, value, layers):
 
 
 def check_witness(witness, distance):
-    if distance == 0 and witness is None:
+    if distance == 0:
+        if witness is not None:
+            raise ValueError("unexpected witness for zero coverage distance")
         return
-    if not distance or not isinstance(witness, dict) or set(witness) != {"source", "role", "nearestRole"}:
+    if not isinstance(witness, dict) or set(witness) != {"source", "role", "nearestRole"}:
         raise ValueError("invalid coverage witness")
     if witness["source"] not in ("sdk", "native"):
         raise ValueError("invalid coverage source")
     for key in ("role", "nearestRole"):
-        if not isinstance(witness[key], str) or witness[key] not in ROLES:
+        if witness[key] not in ROLES:
             raise ValueError("unexpected coverage role")
 
 

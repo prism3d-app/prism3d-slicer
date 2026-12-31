@@ -114,6 +114,16 @@ function consume(layer, position, command, startup) {
   }
 }
 
+function readLine(layer, position, line, startup) {
+  if (line.startsWith(";TYPE:")) {
+    const role = line.slice(6).trim();
+    position.role = roles.has(role) ? role : "other";
+    return;
+  }
+  const command = line.split(";", 1)[0].trim();
+  if (command) consume(layer, position, command, startup);
+}
+
 function parseSection(bytes, start, end, position, number) {
   if (end - start > 8 * 1024 ** 2) throw Error("oversized motion layer");
   const text = bytes.toString("latin1", start, end);
@@ -122,14 +132,8 @@ function parseSection(bytes, start, end, position, number) {
     segments: [], depositLength: 0, depositE: 0,
   };
   for (const [index, line] of text.split("\n").entries()) {
-    if (line.startsWith(";TYPE:")) {
-      const role = line.slice(6).trim();
-      position.role = roles.has(role) ? role : "other";
-    }
-    const command = line.split(";", 1)[0].trim();
-    if (!command) continue;
     try {
-      consume(layer, position, command, number === 0);
+      readLine(layer, position, line, number === 0);
     } catch (error) {
       throw Error(`motion layer ${number}, line ${index + 1}: ${error.message}`);
     }
