@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -219,9 +220,8 @@ def main():
     start = time.monotonic()
     verify_geometry()
     controls = checkpoint("Through geometry", start)
-    subprocess.run(
-        ["cmake", "--build", "build", "-j1", "--target", "extrusion"], check=True
-    )
+    # A fresh verifier reads the raw objects in this container's /tmp/build.
+    subprocess.run([sys.executable, "-B", ROOT / "measure.py"], check=True)
     unresolved = inspect_object(EXTRUSION, GUARDED_ENTRIES, GUARDED_CALLS)
     extrusion.compare(GEOMETRY, EXTRUSION)
     hashes = digests(EXTRUSION, unresolved)
