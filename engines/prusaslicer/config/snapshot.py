@@ -10,9 +10,19 @@ from . import replay
 
 HERE = Path(__file__).parent
 MEASURED = json.loads((HERE / "measurements.json").read_bytes())
+SNAPSHOTS = json.loads((HERE / "snapshots.json").read_bytes())
 LIMIT = 32 * 1024
 KEYS = 374
 FORMATS = ("gcode", "bgcode")
+# Only the six fields under review for these single-filament selections.
+TEMPLATES = {
+    "start_gcode": replay.STRING,
+    "end_gcode": replay.STRING,
+    "start_filament_gcode": replay.VECTOR | replay.STRING,
+    "end_filament_gcode": replay.VECTOR | replay.STRING,
+    "before_layer_gcode": replay.STRING,
+    "layer_gcode": replay.STRING,
+}
 
 
 def digest(data):
@@ -88,6 +98,7 @@ def verify_settings(row, mode, data):
     if reader.offset != len(data) or len(options) != KEYS:
         raise ValueError("incomplete stock settings")
     replay.check_identity(options, tuple(value.encode() for value in row), mode == "bgcode")
+    return options
 
 
 def generate(row, mode, settings):
@@ -104,8 +115,29 @@ def select(row, mode, snapshot):
     if len(snapshot) > LIMIT or not snapshot.startswith(expected):
         raise ValueError("stock snapshot identity mismatch")
     settings = snapshot[len(expected):]
-    verify_settings(row, mode, settings)
-    return settings
+    return settings, verify_settings(row, mode, settings)
+
+
+def template_inventory(model, mode, options):
+    # Read only verified typed options. Keep bytes opaque: no decoding,
+    # unescaping, trimming, or inclusion of the record's framing words.
+    for key, tag in TEMPLATES.items():
+        if key not in options:
+            raise ValueError(f"missing stock template {key}")
+        reader = replay.Reader(options[key])
+        if reader.word() != tag or reader.flag():
+            raise ValueError(f"unexpected stock template type for {key}")
+        vector = tag & replay.VECTOR
+        if vector and reader.word() != 1:
+            raise ValueError(f"expected one filament slot for {key}")
+        if reader.flag():
+            raise ValueError(f"nil stock template {key}")
+        value = reader.text()
+        if reader.offset != len(reader.data):
+            raise ValueError(f"trailing stock template data for {key}")
+        slot = "0" if vector else "scalar"
+        yield (f"stock template {model} {mode} key={key} slot={slot} "
+               f"bytes={len(value)} sha256={digest(value)}")
 
 
 def write_pair(transfer, snapshot, settings):
@@ -117,16 +149,27 @@ def write_pair(transfer, snapshot, settings):
 
 def exercise(bundle, results, transfer=None):
     verify_sources(bundle)
+    inventory = []
     for row in profiles.STOCK:
         for mode in FORMATS:
             settings = results[row][mode]
             snapshot = generate(row, mode, settings)
-            if select(row, mode, snapshot) != settings:
+            checksum = digest(snapshot)
+            # The browser independently checks the same #165 envelope pins.
+            if transfer is None and checksum != SNAPSHOTS[row[0]][mode]:
+                raise ValueError("stock snapshot digest mismatch")
+            selected, options = select(row, mode, snapshot)
+            if selected != settings:
                 raise ValueError("selected settings mismatch")
             if transfer is not None:
                 write_pair(transfer, snapshot, settings)
+            else:
+                inventory.extend(template_inventory(row[0], mode, options))
             print(f"stock snapshot {row[0]} {mode} bytes={len(snapshot)} "
-                  f"snapshotSha256={digest(snapshot)}")
+                  f"snapshotSha256={checksum}")
+    # Never publish a partial template inventory on a later refusal.
+    for line in inventory:
+        print(line)
 
 
 if __name__ == "__main__":
