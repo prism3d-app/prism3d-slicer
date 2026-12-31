@@ -124,6 +124,11 @@ class NativeStreams(unittest.TestCase):
             self.assertNotIn("native sample ", output.getvalue())
             self.assertIn("native stream ", output.getvalue())
 
+    def test_one_explicit_axis_is_enough_for_xy_but_not_for_extrusion(self):
+        self.assertEqual(trace.measure(b"G1 Y1 E.01", "XYE"), {"Y": "1", "E": ".01"})
+        self.assertIsNone(trace.measure(b"G1 Y1", "XYE"))
+        self.assertIsNone(trace.measure(b"G1 E.01", "XYE"))
+
     def test_incomplete_selection_rejects_entire_known_layer_before_logging_numbers(self):
         commands = b"G1 F100\nG1 X3\n"
         self.path.write_bytes(b";LAYER_CHANGE\n" * 2 + commands)

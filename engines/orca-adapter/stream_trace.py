@@ -31,6 +31,16 @@ SAMPLES = {
 }
 
 
+def decimal_words(parts):
+    values = {}
+    for part in parts:
+        match = WORD.fullmatch(part)
+        if not match or len(part) > 32 or match[1] in values:
+            return {}
+        values[match[1]] = match[2]
+    return values
+
+
 def measure(command, fields):
     """Keep exact decimal spellings for selected G1 words, never the source line."""
     if len(command) > 192 or not command.isascii():
@@ -38,13 +48,12 @@ def measure(command, fields):
     parts = command.decode("ascii").split()
     if not parts or parts[0] != "G1":
         return None
-    values = {}
-    for part in parts[1:]:
-        match = WORD.fullmatch(part)
-        if not match or len(part) > 32 or match[1] in values:
-            return None
-        values[match[1]] = match[2]
-    return {field: values[field] for field in fields if field in values} or None
+    values = decimal_words(parts[1:])
+    # A move can specify just one axis; don't invent the other coordinate.
+    required = fields.replace("XY", "")
+    if not set(required) <= values.keys() or ("XY" in fields and values.keys().isdisjoint("XY")):
+        return None
+    return {field: values[field] for field in fields if field in values}
 
 
 def hint(data):
