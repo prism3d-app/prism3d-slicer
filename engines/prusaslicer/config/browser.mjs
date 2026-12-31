@@ -7,6 +7,9 @@ import measurements from "./measurements.json" with { type: "json" };
 const origin = "https://prusa.invalid";
 const pin = (await readFile("config.sha256", "utf8")).split(" ")[0];
 const planning = process.argv[2] === "--stock-plan";
+const arch = process.arch === "x64" ? "amd64" : process.arch;
+if (planning && (process.platform !== "linux" || arch !== process.env.EXPECTED_ARCH))
+  throw Error("unexpected stock planner host");
 
 function frameSize(pending, index) {
   // Six envelope/control pairs, then only the ten accepted stock plans.
@@ -77,13 +80,15 @@ async function replay(page) {
   const input = frames(process.stdin);
   const envelopes = await configurations(page, input);
   if (planning) {
-    const { compareStock } = await import("./stock/compare.mjs");
+    const { compareStock, verifyStockDigests } = await import("./stock/compare.mjs");
     const stockPin = (await readFile("plan-stock.sha256", "utf8")).split(" ")[0];
     const run = (code, expectedPin = stockPin) =>
       attempt(page, `stock:${code}`, envelopes[code % 6], expectedPin);
     if (await run(0, pin) !== "module") throw Error("accepted configuration pin as planner");
     console.log(`Verified distinct stock planner pin ${stockPin}`);
-    await compareStock(input, run, index => selection(index, measurements));
+    const digests = await compareStock(input, run, index => selection(index, measurements));
+    verifyStockDigests(digests);
+    console.log(`Stock plan controls matched #173 on linux/${arch}`);
   }
   if (!(await input.next()).done) throw Error("extra private frame");
 }

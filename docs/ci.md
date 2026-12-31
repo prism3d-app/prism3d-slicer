@@ -110,8 +110,8 @@ gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
   wide-plate times per runner; times and timestamped file hashes are not
   reproducibility keys. No native CLI comparison or capacity qualification.
 - Prusa builds only. Compare the four locked planner WASM identities across
-  CPUs, and the five native identities within each CPU. The AMD64 native
-  hashes are proposals, not permission to run an unreviewed executable.
+  CPUs and the five native identities within each CPU. `prusa-stock-plan`
+  separately executes the locked comparisons on both.
 
 The [comparator](../tools/ci/native_engines.py) rejects a missing job,
 repeated runner name, changed portable result or inconsistent host build.
@@ -130,7 +130,7 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 ```
 
 Check the run's commit SHA, not just the branch name. Except for the
-[paired diagnostics](#native-engine-comparisons), each dispatch gets
+[paired diagnostics](#native-engine-comparisons) and `prusa-stock-plan`, each dispatch gets
 a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `bambu-release`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
@@ -173,7 +173,7 @@ timings as native measurements.
 | `prusa-config-wasm-build` | Verify the compiler control, then propose a [configuration-only WASM](../engines/prusaslicer/README.md#configuration-wasm-build-only) checksum without instantiating it |
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
-| `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
+| `prusa-stock-plan` | Run the [locked stock planner](../engines/prusaslicer/README.md#stock-planner-replay) on native AMD64 and ARM64 after configuration checks; require ten exact 15-layer plans matching both the host reference and #173, and two MINI-specific bed refusals |
 | `prusa-export-link` | Verify the [export link baseline and add upstream motion units](../engines/prusaslicer/README.md#export-dependencies-link-only) to the strict WASM link; text inventory only, no exporter execution |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
