@@ -3,16 +3,21 @@ import { readFileSync } from "node:fs";
 
 const read = key => readFileSync(`/sys/fs/cgroup/memory.${key}`, "utf8");
 
+function refusedFirstPass({ scratchBytes, firstPassBytes, postBytes, refusedGrowth }, limit) {
+  return [scratchBytes, firstPassBytes, refusedGrowth, limit].every(Number.isSafeInteger)
+    && postBytes === 0 && firstPassBytes > 0 && firstPassBytes <= scratchBytes
+    && scratchBytes <= limit && refusedGrowth > limit - scratchBytes;
+}
+
 // Emit counters before the watchdog assertion: a faster worker can reach
 // export before the timer. Never print the worker's settings or file data.
 export function nineAttempt(row) {
   const lastProgress = row.events.findLast(event => event.op === "progress")?.percent;
-  const { scratchBytes, firstPassBytes, postBytes, refusedGrowth, capacity } = row.evidence ?? {};
+  const metrics = row.evidence ?? {};
+  const { scratchBytes, firstPassBytes, postBytes, refusedGrowth, capacity } = metrics;
   const scratchLimit = row.budget.scratchBytes;
   const firstPassScratchRefused = row.failure === "limit" && lastProgress >= 85 && lastProgress < 100
-    && [scratchBytes, firstPassBytes, refusedGrowth, scratchLimit].every(Number.isSafeInteger)
-    && postBytes === 0 && firstPassBytes > 0 && firstPassBytes <= scratchBytes
-    && scratchBytes <= scratchLimit && refusedGrowth > scratchLimit - scratchBytes;
+    && refusedFirstPass(metrics, scratchLimit);
   return {
     failure: row.failure, elapsedMs: row.elapsedMs, lastProgress, capacity, firstPassScratchRefused,
     scratchBytes, scratchLimit, firstPassBytes, postBytes, refusedGrowth,
