@@ -1,5 +1,10 @@
 # ELEGOO Slicer 1.5.3.5: Centauri release evidence
 
+Only the pinned, prebuilt release control is active. The source probes,
+factory-fed comparisons and partial links below are historical evidence at
+[`7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/elegoo-slicer).
+The release uses source resources, not a downstream kernel build.
+
 **Two no-go decisions.** [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 is a native-reference investigation under [SLC-0002](../../docs/adr/0002-distribution-adapters.md)
 and [SLC-0003](../../docs/adr/0003-native-reference.md). The verified Linux
@@ -39,16 +44,10 @@ Linux amd64 execution (tested via x86-64 translation on ARM64, Docker
 
 ```sh
 sh engines/elegoo-slicer/run.sh
-# Also build the source probe and run the factory, settings and warning controls:
-sh engines/elegoo-slicer/run.sh --factory
-# Include those checks and compare source-generated classic walls:
-sh engines/elegoo-slicer/run.sh --walls
-# Include all controls and compare the original and narrow-rib plates:
-sh engines/elegoo-slicer/run.sh --paths
 python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
-[The opt-in runner](run.sh) downloads public inputs into a private build
+[The opt-in runner](run.sh) accepts no arguments and downloads public inputs into a private build
 context. Use a local builder, not a remote service. Only dependency staging
 requires network. No upstream script, AppImage launcher, FUSE mount,
 post-processing hook, model supplied by a caller, printer or account is
@@ -113,7 +112,7 @@ ordinary offline CI test; it does not fetch or run the release.
    step 2. Check selected fields and all supplied G-code templates against
    the native export (641 / 642 keys), then measure the completed G-code
    separately. Keep these reports as **flattened controls**, not factory
-   profiles. `--factory` runs a fourth invocation per bed using the
+   profiles. The retired `--factory` ran a fourth invocation per bed using the
    [actual vendor preset loader](factory/README.md), without changing the
    earlier pins. Three [settings controls](factory/README.md#export-versus-plate)
    per printer and bed trace the seven/eight differences. **The CLI can
@@ -121,9 +120,9 @@ ordinary offline CI test; it does not fetch or run the release.
    silently use nozzle 1.** Do not use that export as proof of routing.
    For Carbon 2 it also runs two [warning controls](factory/README.md#carbon-2-warning-controls)
    per bed: remove one box or turn off overhang slowdown, never both.
-   `--walls` compares a separate source-generated trace with the original
-   factory-fed slice. `--paths` additionally compares the ordered trace
-   with that same slice, then runs another invocation with
+   `--walls` compared a separate source-generated trace with the original
+   factory-fed slice. `--paths` additionally compared the ordered trace
+   with that same slice, then ran another invocation with
    the first box replaced by a 1.25 × 8 × 1 mm rib. Verify the same preset
    export and warnings, separate whole-file hashes, and a new ordered
    trace per printer. This is not a GUI session or project round trip.

@@ -1,5 +1,8 @@
 # Classic U1 wall paths: locked diagnostic, no-go
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 This is a second, fixture-only WASM build for [#26](https://github.com/prism3d-app/prism3d-slicer/issues/26).
 The [locked `--wasm` control](../pipeline/README.md#browser-mesh-stage)
 still uses `mesh.wasm` and nine disposable workers. The wall experiment
@@ -20,7 +23,7 @@ centerlines or export are sent to this worker.
    [upstream compensation](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/ElephantFootCompensation.cpp#L544-L635)
    to the first region, **not** the uncompensated 80 mm² island used for
    the mesh check. `EdgeGrid.cpp` omits the unused PNG header.
-2. [Extract](extract.sh) reviewed branches of
+2. Extract (`extract.sh`) reviewed branches of
    [`PerimeterGenerator::process_classic`](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/PerimeterGenerator.cpp#L1129-L1436)
    and `traverse_loops` plus `Flow` spacing and volume calculations
    from the hash-checked source. Run simplification, Clipper outer and
@@ -48,7 +51,7 @@ centerlines or export are sent to this worker.
 
 Run `bun test engines/snapmaker-orca/walls/compare.test.mjs` and
 `python3 -B -m unittest tools.ci.tests.snapmaker_walls_test` without Docker.
-For the [build](Dockerfile) use native ARM64 Docker with BuildKit, Python
+For the build (`Dockerfile`) use native ARM64 Docker with BuildKit, Python
 3.11+ and curl:
 
 ```sh

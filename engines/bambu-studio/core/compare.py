@@ -225,23 +225,5 @@ def cli_leaf(native, target, key, expected_name, version):
     return {**preset, "type": "filament", "filament_id": filament_id}
 
 
-def stage():
-    from presets import MODELS, VERSION, digest, validate_options
-
-    root = Path("/in")
-    native = json.loads(Path("/factory.json").read_bytes())
-    metadata = json.loads((root / "profiles.json").read_bytes())
-    metadata["catalogSha256"] = digest((root / "catalog.sha256").read_bytes())
-    for target in MODELS:
-        pins = metadata["targets"][target]
-        for key, pin in pins.items():
-            preset = cli_leaf(native, target, key, pin["id"], VERSION)
-            validate_options(preset, pins["machine"]["id"])
-            data = encoded(preset)
-            (root / target / f"{key}.json").write_bytes(data)
-            pin["sha256"] = digest(data)
-    (root / "profiles.json").write_bytes(encoded(metadata))
-
-
 if __name__ == "__main__":
-    stage()
+    raise SystemExit("Bambu factory staging retired; offline analysis only")

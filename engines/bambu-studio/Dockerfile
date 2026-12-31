@@ -50,16 +50,3 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
 COPY --from=binding /binding /
 COPY release.py evidence.py /
 WORKDIR /tmp
-
-# Reuse the verified release unchanged; compare both input sets independently.
-FROM reference AS comparison
-COPY factory.json core/compare.py /
-RUN --network=none echo '9a8fc25c8a37c02519ef50e742b2619f43cda20ad6a6da96f2f2b727cdee8003  /factory.json' | sha256sum -c -
-
-FROM comparison AS factory
-USER root
-RUN --network=none python3 -B /compare.py && \
-    cp /in/P1S/machine.json '/app/resources/profiles/BBL/machine_full/Bambu Lab P1S 0.4 nozzle.json' && \
-    cp /in/P1S/process.json '/app/resources/profiles/BBL/process_full/0.20mm Standard @BBL X1C.json' && \
-    sha256sum /in/profiles.json
-USER 65534:65534

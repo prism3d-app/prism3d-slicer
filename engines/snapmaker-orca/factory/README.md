@@ -1,5 +1,8 @@
 # Snapmaker Orca 2.4.3: U1 system presets
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 **No-go.** `--factory` tests the manufacturer’s configuration code against its
 Linux CLI. The separate [print pipeline](../pipeline/README.md) also slices
 from source. Neither verifies printer firmware or qualifies a browser
@@ -119,14 +122,14 @@ sentinel. This tests display geometry, not collision checks or motion.
 
 ## Scope and reproduction limits
 
-The [release inventory](../Dockerfile) and [source build](Dockerfile)
+The [release inventory](../Dockerfile) and source build (`Dockerfile`)
 check a common path-and-SHA-256 inventory of all 587 JSON files under
 `Snapmaker/`, not just selected parents. The separate `Snapmaker.json`
 index is among the [original pins](../u1.sha256). Five files are outside
 its 582 entries; byte agreement does not mean every file is instantiated.
 Only the original resources enter the CLI search path.
 
-The [narrow link](CMakeLists.txt) uses the manufacturer’s version header
+The narrow link (`CMakeLists.txt`) uses the manufacturer’s version header
 and bundled semver, libigl headers and GLU tessellator. As in the
 [ELEGOO probe](../../elegoo-slicer/factory/README.md), include
 `TriangleSelector.hpp` instead of the STEP/OCCT-dependent `Model.hpp`
@@ -142,7 +145,7 @@ and OpenSSL 3.0.22 describe this probe, not the publisher’s build.
 
 Compile serially in a non-root, read-only, offline container with no
 host mounts, dropped capabilities, no new privileges, two CPUs, 5 GiB
-RAM, 128 PIDs, 1 GiB executable tmpfs and 900 s overall. [Verify](build.sh)
+RAM, 128 PIDs, 1 GiB executable tmpfs and 900 s overall. Verify (`build.sh`)
 the ELF before loading and the 16-entry loader manifest before the 30 s run.
 Transfer only settings through temporary JSON and stdin. Two fresh
 release containers retain [the existing limits](../README.md#manufacturer-only).

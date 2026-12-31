@@ -1,5 +1,9 @@
 # Carbon: build the native `Print` path without the desktop
 
+**Historical only.** Commands and build files below refer to
+[the retired partial link](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/elegoo-slicer/print),
+not the [current release control](../README.md).
+
 **Build only, no-go.** This [#29](https://github.com/prism3d-app/prism3d-slicer/issues/29)
 diagnostic asks which parts of the real ELEGOO Slicer 1.5.3.5 print pipeline
 can compile and link together. It produces five relocatable ARM64 objects
@@ -32,7 +36,7 @@ artifact upload, fallback to the release CLI or change to the existing
   `export_gcode`. These are **compiled calls**. The build does not read
   the STL through the new code, load presets, validate the plate or
   generate G-code. No Carbon 2 or GUI plate handling is claimed.
-- [CMake](CMakeLists.txt) copies the pinned core into the build directory.
+- `CMakeLists.txt` copies the pinned core into the build directory.
   From `Model.hpp` and `Model.cpp` it removes the STEP include, declaration
   and reader only, avoiding the unrelated OpenCASCADE importer. Reject
   missing section boundaries. Remove this edit if the importer is split
@@ -161,7 +165,7 @@ Require the `export.o` and 881-entry undefined inventory from
 [ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52804462332/job/163450045812)
 and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52804482959/job/163450116154)
 at `9159890a`, including the original export dependency checks.
-Only then add the manufacturer's [geometry units](CMakeLists.txt)
+Only then add the manufacturer's geometry units (`CMakeLists.txt`)
 to the same partial link. These use the pinned archive's points, lines,
 polygons, bounding boxes, transforms, hulls, circles, arc fitting,
 Clipper and Clipper2 code. There are no new packages or geometry patches.
@@ -309,13 +313,13 @@ against another writer, persisted reuse or a cold-build speedup.
 
 ## Isolation and remaining work
 
-The [print-build stage](../factory/Dockerfile) branches from the factory's
+The `print-build` stage (`../factory/Dockerfile`) branches from the factory's
 verified Debian Bookworm compiler inventory before CGAL or the GUI helper
 sources. Use the same GCC 12.2, C++17, Boost 1.81, Eigen 3.4, TBB 2021.8,
 CMake and Ninja, and the same [manufacturer source pin](../README.md#what-was-measured)
 (`3f1042e9e44c4ad10a721d7c9432c8fe15205202`). Only the core, selected
 in-tree dependencies, version input and profile JSON are extracted.
-The [runner](run.sh) stages public inputs, then builds offline as a
+The runner (`run.sh`) stages public inputs, then builds offline as a
 non-root user with no host mounts or capabilities, a read-only root,
 one CPU, 4 GiB RAM, 1 GiB temporary storage and 128 PIDs.
 The 1,200-second timeout covers all five partial links and their checks

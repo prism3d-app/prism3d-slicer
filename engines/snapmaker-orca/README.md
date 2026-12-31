@@ -1,5 +1,10 @@
 # Snapmaker Orca 2.4.3 on the U1: no-go
 
+Only the pinned, prebuilt release control is active. The source and
+browser probes below are historical evidence at
+[`7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/snapmaker-orca).
+The release uses source resources, not a downstream kernel build.
+
 [Issue #26](https://github.com/prism3d-app/prism3d-slicer/issues/26) now has
 [repeatable native output](native.json) from the **Snapmaker Linux x86-64
 release CLI**, not a qualified reference. [Snapmaker's source loader](factory/README.md)
@@ -222,37 +227,19 @@ Linux amd64 Docker with BuildKit (tested under translation on ARM64):
 
 ```sh
 sh engines/snapmaker-orca/run.sh
-sh engines/snapmaker-orca/run.sh --factory  # also needs native ARM64 Docker
-sh engines/snapmaker-orca/run.sh --pipeline # includes factory controls and both plates
-sh engines/snapmaker-orca/run.sh --project  # also compare CLI-initialized source slices
-bun install --frozen-lockfile --ignore-scripts
-bun test engines/snapmaker-orca/wasm/plate.test.mjs
-sh engines/snapmaker-orca/run.sh --wasm     # includes --project and offline Chromium layer checks
-sh engines/snapmaker-orca/run.sh --walls-build # proposed digests only, not a replay
-sh engines/snapmaker-orca/run.sh --walls    # require the observer and wall module locks
-sh engines/snapmaker-orca/run.sh --fill     # also compare both fill boundaries per layer
-sh engines/snapmaker-orca/run.sh --scan     # also compare exterior solid patterns
-sh engines/snapmaker-orca/run.sh --draw     # trace decisions; keep the same failing scan gate
-sh engines/snapmaker-orca/run.sh --singleton-build # proposed WASM digest only
-sh engines/snapmaker-orca/run.sh --singleton # original scan control and locked candidate
 python3 -B -m unittest discover -s tools/ci/tests -p '*_test.py'
 ```
 
-The [runner](run.sh) downloads public inputs only. It checks source and
+The [runner](run.sh) accepts no arguments. It downloads public inputs unless
+`SNAPMAKER_INPUTS` names a directory containing `snap.tgz`, `profiles.tgz`
+and `vendor.AppImage`. It checks source and
 profile archives against the existing pins, then builds a local test
 image. Each replay uses a fresh non-root container, read-only root,
 no network or host mounts, no capabilities, no new privileges, two CPUs,
 2 GiB memory, 128 PIDs, 64 MiB no-exec `/tmp`, 8 MiB per file, 25 s per
 CLI and 90 s overall per container. No app launcher or stock approval.
 Only the summary leaves each release container. Both must match `native.json`.
-The optional [factory run](factory/README.md) repeats these controls
-before checking source-resolved inputs, output and a diagnostic variant.
-Success reproduces a **refusal**, not qualification. `--wasm`, the
-[lock-gated `--walls` replay](walls/README.md), [fill boundary
-comparison](fill/README.md), `--scan`, [draw diagnostic](draw/README.md)
-and [singleton comparison](singleton/README.md#locked-replay)
-require the frozen Bun install and run the
-pinned Chromium image.
+Success reproduces a **refusal**, not qualification.
 No stock build, printer, account or service is required.
 
 ### Original Flatpak input review and stock comparison

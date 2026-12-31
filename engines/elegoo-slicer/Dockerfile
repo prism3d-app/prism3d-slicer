@@ -34,4 +34,4 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
     LD_LIBRARY_PATH=/app/lib/orca-runtime:/app/bin /lib64/ld-linux-x86-64.so.2 --list /app/bin/elegoo-slicer > /tmp/loader && \
     awk '/ => / {print $3} /ld-linux/ {print $1}' /tmp/loader | sort | xargs sha256sum > /tmp/libraries && \
     echo '17264c0869a9928d388d27ab83d866eb54fa4ee6bb863d4165813d0295418ddb  /tmp/libraries' | sha256sum -c -
-COPY capture.py check.py departure.py resolution.py schedule.py spiral.py pins.json /
+COPY capture.py /

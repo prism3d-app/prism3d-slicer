@@ -160,4 +160,4 @@ def report():
 
 
 if __name__ == "__main__":
-    handoff()
+    raise SystemExit("ELEGOO partial link retired; offline analysis only")

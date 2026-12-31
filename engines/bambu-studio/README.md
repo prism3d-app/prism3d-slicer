@@ -1,5 +1,10 @@
 # Bambu Studio: isolated H3C sliced-3MF experiment
 
+Only the pinned, prebuilt release control is active. The modified source
+core, observer and factory comparison are historical evidence at
+[`7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/bambu-studio).
+The release uses source resources, not a downstream kernel build.
+
 **Blocked for production.** This is a native comparison port for
 [#23](https://github.com/prism3d-app/prism3d-slicer/issues/23), not a
 browser build, upload service or authorized printer output. The release
@@ -24,15 +29,12 @@ bun install --frozen-lockfile --ignore-scripts
 bunx tsc --noEmit -p engines/bambu-studio
 bun test engines/bambu-studio/repeat.test.ts
 python3 -B -m unittest discover -s tools/ci/tests -p 'bambu*_test.py'
-sh engines/bambu-studio/run.sh            # original amd64 controls
-sh engines/bambu-studio/run.sh --core     # native ARM64, no AppImage
-sh engines/bambu-studio/run.sh --observer # locked ARM64 source controls only
-sh engines/bambu-studio/run.sh --compare  # core, controls and factory-fed release
+sh engines/bambu-studio/run.sh
 ```
 
-Choose one `run.sh` command. Each downloads pinned public inputs. To reuse
-those downloads set `BAMBU_INPUTS` to a directory containing `source.tgz`
-and, except for `--core` and `--observer`, `b.AppImage`. Both paths verify the same pinned
+`run.sh` accepts no arguments. It downloads pinned public inputs unless
+`BAMBU_INPUTS` names a directory containing `source.tgz` and `b.AppImage`.
+Both paths verify the same pinned
 bytes inside the build before extracting them. The release
 requires the pinned artifacts in the [recipe](Dockerfile), including the
 signed Ubuntu snapshot and GCC 14.3.0. Each scenario gets a fresh offline
@@ -44,27 +46,17 @@ on the test host. An exit of zero reproduces **blocked** evidence, not
 permission to print. A changed command stream, unknown log line, partial
 export or timeout fails the replay.
 
-The [source repeatability check](core/README.md#source-repeatability)
-runs three fresh headless processes before any CLI comparison.
-`--core` (manual replay `bambu-core`) then builds a separate
-[route and cooling observer](core/README.md#observer-digest-proposal)
-for digest review only, without executing it. `--observer` (manual replay
-`bambu-observer`) requires the reviewed digest before the separate
-[controlled source comparison](core/README.md#controlled-source-comparison).
-Neither series clears a release refusal.
-
 ### Release pair repeatability
 
-The [consumer](consumer.ts) prepares one pair per CLI input variant and
+The [consumer](consumer.ts) prepares one original-profile pair and
 [launches it three times](repeat.ts), serially in fresh containers with
 the same image, plate bytes, single-CPU affinity policy and per-launch
 limits. This is separate from the adapter's replay of a *saved* ZIP.
 Single and retarget run once. No repeat count or retry-until-success
 option. A command refusal still produces no archive. Collect the remaining
-observations on that variant, then exit nonzero even if a later launch
+observations, then exit nonzero even if a later launch
 matches or all three rejected streams agree. Other errors, including
-timeouts and missing evidence, stop immediately. A failed original-profile
-series stops `--compare` before the factory-fed variant.
+timeouts and missing evidence, stop immediately.
 
 `H3C pair repeat` records the variant, sample, full command and canonical
 settings digests and whether the stream was rejected. `sameCommands` and
@@ -81,8 +73,8 @@ with null for a missing side. Later unequal ordinals need not be independent
 changes after an insertion or deletion. Missing heater detail is null.
 These projections are diagnostics only, never command acceptance tests.
 
-Compare original-profile `reference` (native amd64, `bambu-release`)
-with `comparison` (translated amd64, `bambu`) separately from `factory`.
+Keep `reference` (native amd64, `bambu-release`) separate from the
+historical `comparison` and `factory` observations.
 See the [native series and controlled route experiment](core/README.md#native-series-equal-counts-different-approaches).
 Three matches cannot establish determinism or qualify the result.
 

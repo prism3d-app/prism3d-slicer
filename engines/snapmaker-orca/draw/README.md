@@ -1,5 +1,8 @@
 # Monotonic region direction: diagnostic only
 
+**Historical only.** Commands and build files refer to the
+[retired experiments at `7e49db8`, not the current release control](../README.md).
+
 The [four-surface comparison](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52785895664/job/163386409273)
 failed on both bottoms. Each single 40-span path agreed on attributes
 but had 14 reversed and 26 different spans by index. Only 18 spans were
@@ -17,7 +20,7 @@ draw. And the first orientation need not win: compare the
 [relative costs](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Fill/FillRectilinear.cpp#L2171-L2182)
 and [strict shortest-path choice](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/Fill/FillRectilinear.cpp#L2542-L2563).
 
-[Instrument](instrument.sh) the original unit in native `Print` and its
+Instrument (`instrument.sh`) the original unit in native `Print` and its
 verified prefix in the standalone WASM build. Preserve the actual sampler,
 orientation expression, seed, costs and search. The [probe](draw.hpp)
 compares engine states before and after the index call. Preview two values

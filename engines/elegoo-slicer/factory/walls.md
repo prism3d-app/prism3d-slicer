@@ -1,5 +1,8 @@
 # ELEGOO Slicer 1.5.3.5: source STL to wall extrusions
 
+**Historical only.** Commands and build files refer to the
+[retired source experiment](README.md), not the [current release control](../README.md).
+
 **Both targets remain no-go.** The ARM64 source build reproduces the
 inner and outer wall `G1 X… Y… E…` lines from the official x86-64 release
 on both beds. It does not produce a printable plate. In particular, the
@@ -73,10 +76,10 @@ the release switches tools between objects and reverses order by layer.
 The [scheduled paths replay](paths.md) runs these same wall checks and
 addresses part of the list below. `--walls` alone is still tool-major.
 
-The [CMake extension](geometry.cmake) uses the [pinned factory
+The CMake extension (`geometry.cmake`) uses the [pinned factory
 toolchain](README.md#how-much-runs-without-the-cloud) and source archive.
 `-j1`, one CPU, 4 GiB, serial TBB; GCC collects its internal data more
-often for `PlaceholderParser.cpp` to limit compile memory. The [runner](build.sh)
+often for `PlaceholderParser.cpp` to limit compile memory. The runner (`build.sh`)
 checks an independent ELF pin and a 16-entry loader/library inventory
 (adds `libtbbmalloc`). No wx, Sentry, ElegooLink, MQTT or Agora in this
 link. Retain the [upstream notices and corresponding-source review](../README.md#build-and-distribution-blockers),

@@ -498,17 +498,5 @@ def check_plate(target, bed, control, pins, bundle, mode):
     )
 
 
-def main(target, mode):
-    import capture
-
-    pins = json.loads(Path("/pins.json").read_bytes())[target]
-    bundle = json.load(sys.stdin)
-    prepare(target, bundle, pins, Path("/tmp/presets"))
-    control = capture.report(target)
-    for bed in ("textured", "cool"):
-        check_plate(target, bed, control, pins[bed], bundle, mode)
-    print(json.dumps(control, indent=2, sort_keys=True))
-
-
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    raise SystemExit("ELEGOO factory comparison retired; offline analysis only")
