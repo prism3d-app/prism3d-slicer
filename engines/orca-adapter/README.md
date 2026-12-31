@@ -60,7 +60,15 @@ separately from the engine build.
 
 For each of the seven short cases, the workflow's `downloads` summary
 reports the printer, format, initial and retry byte counts and SHA-256s,
-normalized command digest, estimates and warning codes. Raw G-code and
+normalized command digest, estimates and warning codes. `resources.first`
+and `resources.repeat` keep separate scratch bytes and WASM capacity for
+the conformance and exact-output-limit attempts, respectively. Both
+`firstProgressMs` and `downloadMs` start before catalog lookup and
+validation on the caller's monotonic clock. They end at the first SDK
+progress event and the verified download, respectively, before debugger
+transfer or worker cleanup. The page may already cache the module bytes.
+These are not cold compile times, printer time estimates or a new deadline.
+The container peak covers the whole suite, not one job. Raw G-code and
 full receipts stay on the runner. The short replay verifies checked
 downloads and regression fixtures, **not** independent release parity.
 
