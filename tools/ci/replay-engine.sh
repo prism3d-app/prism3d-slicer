@@ -3,6 +3,7 @@
 set -eu
 [ "$#" -eq 1 ] || exit 2
 case "$1" in
+    orca-reference-amd64) exec sh engines/orca-adapter/verify-reference.sh --amd64 ;;
     orca-compact-build)
         # Proposed digests only. Never pipe build output into a trusted lock.
         exec sh engines/orca-adapter/build.sh --compact
@@ -70,6 +71,7 @@ case "$1" in
     prusa-stock-plan) exec sh engines/prusaslicer/verify.sh --stock-plan ;;
     prusa-export-link) exec sh engines/prusaslicer/verify.sh --export-link ;;
     snapmaker) exec sh engines/snapmaker-orca/run.sh --wasm ;;
+    snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     snapmaker-walls-build) exec sh engines/snapmaker-orca/run.sh --walls-build ;;
     snapmaker-walls) exec sh engines/snapmaker-orca/run.sh --walls ;;
     snapmaker-fill-build) exec sh engines/snapmaker-orca/run.sh --fill-build ;;
@@ -81,6 +83,7 @@ case "$1" in
     snapmaker-singleton-build) exec sh engines/snapmaker-orca/run.sh --singleton-build ;;
     snapmaker-singleton) exec sh engines/snapmaker-orca/run.sh --singleton ;;
     elegoo) exec sh engines/elegoo-slicer/run.sh --paths ;;
+    elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;
     elegoo-print-build) exec sh engines/elegoo-slicer/print/run.sh ;;
     *) echo 'Unknown engine replay' >&2; exit 2 ;;
 esac

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareStock } from "./compare.mjs";
+import { compareStock, verifyStockDigests } from "./compare.mjs";
 import { selection } from "../config/verify.mjs";
 import measurements from "../config/measurements.json" with { type: "json" };
 
@@ -20,11 +20,25 @@ const replay = code => code < 10 ? plan(code) : "outside bed";
 
 test("checks all ten complete plans and only the two MINI edge refusals", async () => {
   const log = [];
-  await compareStock(controls().values(), replay, select, (...args) => log.push(args));
+  const digests = await compareStock(controls().values(), replay, select, (...args) => log.push(args));
+  expect(digests).toEqual(log.slice(0, 10).map(([, entry]) => JSON.parse(entry).sha256));
+  // Agreement between synthetic native and browser results is not enough.
+  expect(() => verifyStockDigests(digests)).toThrow("stock plan control");
   expect(log.length).toBe(12);
   expect(log.slice(0, 10).every(([, entry]) => JSON.parse(entry).exact)).toBe(true);
   expect(log[10][0]).toContain("MINIIS gcode X=175: outside bed (-3)");
   expect(log[11][0]).toContain("MINIIS bgcode X=175: outside bed (-3)");
+});
+
+test("require the historical plan for each accepted placement, not just matching planners", () => {
+  const center = "63521e11a4f9c8c573ca78dd8c34957728ee483f89f803bd642dff3846a4f5e1";
+  const mini = "7a6cb34d27600a44910b4d5fddfb79dbbdd2c7bd3dd6c40f4269d35d75989c58";
+  const edge = "4740ca4695139652d12d0eee177f5bd36ee7b26138a830a4f39bcaba6983049e";
+  const expected = [center, center, center, center, mini, mini, edge, edge, edge, edge];
+  verifyStockDigests(expected);
+  for (const bad of [expected.slice(1), [...expected, edge], expected.with(4, center), expected.with(9, center)]) {
+    expect(() => verifyStockDigests(bad)).toThrow("stock plan control");
+  }
 });
 
 test.each(["refused", "limit", "configuration worker failure", plan(6)])(

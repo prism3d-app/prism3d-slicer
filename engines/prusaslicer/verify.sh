@@ -13,7 +13,8 @@ id="$tmp/image.id"
 trap cleanup EXIT
 mode=${1-}
 browser=
-arch=
+arch=arm64
+identities=false
 case "$#:${1-}" in
     0:) target=native ;;
     1:--config-build) target=config-digest ;;
@@ -21,23 +22,13 @@ case "$#:${1-}" in
     1:--stock-plan-build) target=stock-plan-digest ;;
     1:--amd64-stock-build|1:--arm64-stock-build)
         target=stock-plan-digest
-        arch=${mode#--}
-        arch=${arch%-stock-build}
-        host=$(uname -sm)
-        daemon=$(docker info --format '{{.OSType}}/{{.Architecture}}')
-        case "$arch:$host:$daemon" in
-            amd64:Linux\ x86_64:linux/x86_64|amd64:Linux\ x86_64:linux/amd64) ;;
-            arm64:Linux\ aarch64:linux/aarch64|arm64:Linux\ aarch64:linux/arm64) ;;
-            *) echo "Expected native Linux $arch, got $host and Docker $daemon" >&2; exit 1 ;;
-        esac
+        identities=true
+        requested=${mode#--}
+        arch=$(sh tools/ci/native-platform.sh "${requested%-stock-build}")
         ;;
     1:--export-link) target=export-link ;;
     1:--config|1:--snapshot|1:--config-wasm|1:--stock-plan)
         target=config-replay
-        if [ ! -s "$dir/config/config-reference.sha256" ]; then
-            echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
-            exit 1
-        fi
         if [ "$mode" = --config-wasm ] || [ "$mode" = --stock-plan ]; then
             browser='browser-config'
             if [ ! -s "$dir/config/config.sha256" ] || [ ! -s "$dir/config/snapshots.json" ]; then
@@ -48,8 +39,9 @@ case "$#:${1-}" in
         if [ "$mode" = --stock-plan ]; then
             target='stock-replay'
             browser='browser-stock'
-            if [ ! -s "$dir/stock/stock-reference.sha256" ] || [ ! -s "$dir/stock/plan-stock.sha256" ]; then
-                echo 'Missing reviewed stock planner pair; --stock-plan-build only proposes digests.' >&2
+            arch=$(sh tools/ci/native-platform.sh)
+            if [ ! -s "$dir/stock/plan-stock.sha256" ]; then
+                echo 'Missing reviewed stock WASM planner; --stock-plan-build only proposes digests.' >&2
                 exit 1
             fi
         fi
@@ -93,6 +85,26 @@ case "$#:${1-}" in
     *) echo "usage: sh $dir/verify.sh [--config-build|--config|--snapshot|--config-wasm-build|--config-wasm|--stock-plan-build|--arm64-stock-build|--amd64-stock-build|--stock-plan|--export-link|--wasm|--optimized-build|--optimized|--compiler-build|--compiler|--surface-build|--surface|--pattern-build|--pattern|--singleton-build|--singleton]" >&2; exit 2 ;;
 esac
 
+# Select the three native locks as a unit. The browser snapshot still names
+# the original producer of the pinned settings, not today's comparison host.
+candidate=$dir/candidate.sha256
+observer=$dir/config/config-reference.sha256
+planner=$dir/stock/stock-reference.sha256
+if [ "$arch" = amd64 ]; then
+    candidate=$dir/stock/amd64/candidate.sha256
+    observer=$dir/stock/amd64/config-reference.sha256
+    planner=$dir/stock/amd64/stock-reference.sha256
+fi
+if [ "$target" = config-replay ] && [ ! -s "$observer" ]; then
+    echo 'Missing reviewed config-reference.sha256; --config-build only proposes a digest.' >&2
+    exit 1
+fi
+if [ "$target" = stock-replay ] || [ "$identities" = true ]; then
+    for lock in "$candidate" "$observer" "$planner"; do
+        [ -s "$lock" ] || { echo "Missing native $arch lock: $lock" >&2; exit 1; }
+    done
+fi
+
 fetch() {
     curl -fLsS --proto '=https' "$1" -o "$tmp/$2"
 }
@@ -103,17 +115,8 @@ stock_identities() {
     docker build --no-cache --platform "linux/$arch" --target stock-native-identities \
         --output "type=local,dest=$tmp/native" "$tmp" >&2
     native=$tmp/native/native.sha256
-    cat "$dir/candidate.sha256" "$dir/config/config-reference.sha256" \
-        "$dir/stock/stock-reference.sha256" > "$tmp/arm64.sha256"
-    if [ "$arch" = arm64 ]; then
-        diff -u "$tmp/arm64.sha256" "$native" >&2
-    else
-        # Only the record layout is shared across native architectures.
-        cut -d ' ' -f3 "$tmp/arm64.sha256" > "$tmp/names"
-        awk 'length($1) != 64 || $1 ~ /[^0-9a-f]/ || $0 != $1 "  " $2 {exit 1}
-             {print $2}' "$native" > "$tmp/measured"
-        diff -u "$tmp/names" "$tmp/measured" >&2
-    fi
+    cat "$candidate" "$observer" "$planner" > "$tmp/expected-native.sha256"
+    diff -u "$tmp/expected-native.sha256" "$native" >&2
     docker build --no-cache --platform "linux/$arch" --target stock-wasm-identities \
         --build-arg PLANNER_CXX_OPT=-O2 --output "type=local,dest=$tmp/modules" "$tmp" >&2
     wasm=$tmp/modules/wasm.sha256
@@ -129,12 +132,12 @@ fetch https://codeload.github.com/atomicobject/heatshrink/zip/refs/tags/v0.4.1 h
 fetch https://codeload.github.com/prusa3d/libbgcode/zip/167c8e19a26e74de42bbb3622480ee04a9420394 bgcode.zip
 fetch https://codeload.github.com/fltk/nanosvg/zip/abcd277ea45e9098bed752cf9c6875b533c0892f nanosvg.zip
 
-if [ -n "$arch" ]; then
+if [ "$identities" = true ]; then
     python3 -B "$dir/profiles.py" "$tmp/source.tgz" >&2
 else
     python3 -B "$dir/profiles.py" "$tmp/source.tgz"
 fi
-cp "$dir"/Dockerfile "$dir"/*.sha256 "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
+cp "$dir"/Dockerfile "$candidate" "$dir/inputs.sha256" "$dir"/output.patch "$dir"/*.hpp "$dir"/check.cpp "$tmp/"
 mkdir -p "$tmp/families/slic3r"
 cp families/slic3r/*.hpp "$tmp/families/slic3r/"
 if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target" = stock-plan-digest ] || [ "$target" = stock-replay ]; then
@@ -147,8 +150,8 @@ if [ "$target" = config-digest ] || [ "$target" = config-replay ] || [ "$target"
         cat "$tmp/proposal/proposed.sha256"
         exit 0
     fi
-    cp "$dir/config/config-reference.sha256" "$tmp/"
-    if [ -z "$arch" ]; then cp "$dir/config/run.sh" "$tmp/"; fi
+    cp "$observer" "$tmp/"
+    if [ "$identities" = false ]; then cp "$dir/config/run.sh" "$tmp/"; fi
     if [ -n "$browser" ]; then
         cp "$dir/config/config.sha256" "$dir/config/measurements.json" "$dir/config/snapshots.json" \
             "$dir/config/browser.mjs" "$dir/config/worker.mjs" "$dir/config/verify.mjs" "$tmp/config/"
@@ -161,7 +164,7 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ] || [ "$target" = ex
         cp "$dir/stock/fixture.hpp" "$dir/stock/reference.cpp" "$dir/stock/wasm.hpp" "$tmp/stock/"
         cp "$dir/config/config.sha256" "$tmp/config/"
         if [ "$target" = stock-replay ]; then
-            cp "$dir/stock/"*.sha256 "$dir/stock/run.sh" "$dir/stock/compare.mjs" "$tmp/stock/"
+            cp "$planner" "$dir/stock/plan-stock.sha256" "$dir/stock/run.sh" "$dir/stock/compare.mjs" "$tmp/stock/"
         fi
     fi
     case "$target" in
@@ -175,7 +178,7 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ] || [ "$target" = ex
     mkdir "$tmp/wasm"
     cp "$dir"/wasm/*.cpp "$dir"/wasm/*.hpp "$dir"/wasm/*.mjs "$dir"/wasm/*.sha256 "$dir"/wasm/*.sh "$tmp/wasm/"
     cat "$dir/wasm/Dockerfile" >> "$tmp/Dockerfile"
-    if [ -n "$arch" ]; then
+    if [ "$identities" = true ]; then
         stock_identities
         exit 0
     fi
@@ -212,23 +215,26 @@ if [ -n "$browser" ] || [ "${target%-digest}" != "$target" ] || [ "$target" = ex
     fi
     mkdir "$tmp/node_modules"
     cp -R node_modules/playwright node_modules/playwright-core "$tmp/node_modules/"
-    docker build --platform linux/arm64 --target "$browser" "$@" --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
+    docker build --platform "linux/$arch" --target "$browser" "$@" --iidfile "$tmp/browser.id" -t "$image-browser" "$tmp"
 fi
-docker build --platform linux/arm64 --target "$target" --iidfile "$id" -t "$image" "$tmp"
+docker build --platform "linux/$arch" --target "$target" --iidfile "$id" -t "$image" "$tmp"
 native() {
-    docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+    docker run --rm --platform "linux/$arch" --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
         --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
         --memory 1g --cpus 1 --pids-limit 32 "$@" "$(cat "$id")"
 }
 run_browser() {
-    docker run -i --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
-        --user pwuser --cap-drop ALL --security-opt no-new-privileges \
+    docker run -i --rm --platform "linux/$arch" --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
+        --user pwuser --cap-drop ALL --security-opt no-new-privileges -e "EXPECTED_ARCH=$arch" \
         --memory 1g --cpus 1 --pids-limit 128 "$(cat "$tmp/browser.id")"
 }
 if [ "$target" = native ]; then
     native
 elif [ "$target" = config-replay ] || [ "$target" = stock-replay ]; then
     # Independent processes and tmpfs mounts. No daemon logs of the streams.
+    if [ "$target" = stock-replay ]; then
+        echo "Native stock comparison: linux/$arch" >&2
+    fi
     native --log-driver none > "$tmp/first.configs"
     native --log-driver none > "$tmp/second.configs"
     if [ -n "$browser" ]; then

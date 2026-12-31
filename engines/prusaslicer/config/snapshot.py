@@ -24,8 +24,8 @@ def pins(path):
 
 
 def provenance(bundle):
-    # The source audit and each isolated native execution verify the actual
-    # files against these locks. Bind the measurements to those same inputs.
+    # Identify the original #164 snapshot producer, not the comparison CPU.
+    # verify.sh stages separate executable locks for each native observer.
     inputs = HERE.parent / "inputs.sha256"
     return {
         "distribution": {
