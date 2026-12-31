@@ -3,16 +3,23 @@
 set -eu
 mode=
 platform=linux/arm64
+full_arch=
 build=
 memory=4g
 guard=240
 variant=segmented
 out=target/orca-adapter
 usage() {
-    echo 'Usage: sh engines/orca-adapter/verify.sh --amd64 | --motion-amd64 | [[--compact] --capacity] [APP] | (--extent|--sections) --capacity APP' >&2
+    echo 'Usage: sh engines/orca-adapter/verify.sh --sdk-full amd64|arm64 | --amd64 | --motion-amd64 | [[--compact] --capacity] [APP] | (--extent|--sections) --capacity APP' >&2
     exit 2
 }
 case "${1-}" in
+    --sdk-full)
+        [ "$#" -eq 2 ] || usage
+        case "$2" in amd64) build=--amd64 ;; arm64) ;; *) usage ;; esac
+        full_arch=$2
+        platform=linux/$full_arch
+        set -- --capacity ;;
     --amd64|--motion-amd64)
         [ "$#" -eq 1 ] || usage
         platform=linux/amd64
@@ -61,11 +68,17 @@ rm "$temp/web/plate.mjs"
 # never the in-tree consumer built alongside the worker or a previous fallback.
 sh tools/ci/build-sdk-consumer.sh >&2
 cp target/sdk-browser/orca/consumer.js "$temp/web/"
-if [ "$mode" = --capacity ]; then sh "$src/build.sh" --reference >&2; fi
-if [ "$mode" = --motion ]; then
+if [ -n "$full_arch" ]; then
+    . engines/orca-adapter/native.sh
+    mkdir "$temp/reference" "$temp/portable"
+    capture_plates "$temp/reference" "$full_arch" reference_check
+    capture_plates "$temp/portable" "$full_arch" portable_replay
+elif [ "$mode" = --capacity ]; then
+    sh "$src/build.sh" --reference >&2
+elif [ "$mode" = --motion ]; then
     . engines/orca-adapter/native.sh
     require_native "$platform"
-    capture_reference "$temp" amd64
+    capture_plates "$temp" amd64 reference_check
     # Node reads only the two exports. Neither is in the page asset map.
     cp "$temp/result/pair.gcode" "$temp/result/nine.gcode" "$temp/web/"
 fi
@@ -81,8 +94,10 @@ docker run --platform "$platform" --rm --pull never --network none --read-only -
     -v "$PWD/qualification/resources:/project/qualification/resources:ro" \
     -w /project mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
     timeout "$guard" node "$src/browser.mjs" "$mode" "$platform" > "$temp/capture.json"
-if [ "$mode" = --motion ]; then
+if [ -n "$full_arch" ]; then
+    python3 -B -m engines.orca-adapter.sdk_full "$temp" "$full_arch"
+elif [ "$mode" = --motion ]; then
     python3 -B -m engines.orca-adapter.motion_check "$temp"
-    exit
+else
+    python3 -B -m engines.orca-adapter.evidence "$variant" "$temp/capture.json" "$platform" "$@"
 fi
-python3 -B -m engines.orca-adapter.evidence "$variant" "$temp/capture.json" "$platform" "$@"

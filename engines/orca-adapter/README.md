@@ -46,7 +46,8 @@ stderr for the observed hashes even if verification fails. Missing or
 different bytes stop the run before Chromium; investigate the first
 divergence, never repin from the logs or substitute a previous build.
 `--amd64` cannot request a variant, `--capacity` or an APP comparison.
-Those need separate native references before they can run on AMD64.
+Use the [full standalone comparison](#full-standalone-sdk-comparison)
+for the large plate on either host.
 
 This is the headless **API** replay (`orca-sdk` in Engine replay). No
 Prism3D checkout, editor, HTTP service or printer is needed. The
@@ -80,7 +81,7 @@ Raw G-code, setting values and full receipts stay on the runner.
 The short replay verifies checked
 downloads and regression fixtures, **not** independent release parity.
 
-For the independent comparison on **ARM64 only**, run the following
+For the additional release comparison on **ARM64 only**, run the following
 instead of the short replay. It also needs the [existing ARM64 CLI launcher prerequisites](../../tools/ci/orca_cli/README.md#reproduce-locally),
 including a local Prism3D Git checkout containing `e3ac339c`. This checks
 both references via the [#7 gate](../../qualification/comparisons/README.md),
@@ -94,7 +95,7 @@ sh engines/orca-adapter/verify.sh --capacity /path/to/prism3d > target/orca-plat
 `--capacity` adds a separate Linux ARM64 reference build, the two-tool
 comparison and the long nine-knurl browser run. It works without the app
 path; the path adds the four existing release and native comparisons.
-Without `--capacity`, run only the short jobs and skip the large native
+The default replay runs only the short jobs and skips the large native
 build. Allow several minutes and use warm build caches. Do not run this
 as a general file loader or on a machine short of memory.
 
@@ -104,6 +105,41 @@ Exit zero means the **blocked** evidence reproduced. Inspect `noGo`,
 Only generated geometry enters the browser and native tests. Keep the
 JSON and the launcher's `target/orca-cli.*` local. No live hardware,
 printer credentials, uploaded assets or third-party engine services.
+
+## Full standalone SDK comparison
+
+Dispatch `orca-sdk-full-native` for two fresh builds on each CPU, or
+run one host locally with the prerequisites above:
+
+```sh
+sh engines/orca-adapter/verify.sh --sdk-full amd64  # or arm64 on ARM64
+```
+
+No app checkout, external release, translation or printer is involved.
+Each host checks the same segmented worker and packed caller. In addition
+to the short cases, run the 700-layer download twice with the real 60 s
+watchdog interruption in between. The retry gets exactly the first run's
+output and scratch byte counts. Both downloads use the expanded deadline;
+neither counts as success under the [standard limits](#capacity-and-recovery).
+Expect 36 closed workers, including cancellations and failed jobs.
+
+The [comparison](sdk_full.py) checks the original and
+[portable](#portable-width-and-spacing-replay) native drivers in separate
+temporary directories. Neither export is mounted in Chromium. Verify
+the placed meshes, settings, processor warning, byte length and entire
+timestamp-normalized digest against fixed controls on both downloads.
+`capacity.native` records `matchesSdk` separately for each driver and
+plate. The portable driver must match both plates on both hosts, as
+observed in [#213](https://github.com/prism3d-app/prism3d-slicer/issues/20#issuecomment-8253154669).
+The original ARM64 driver must also match. The original AMD64 driver
+must reproduce **both known mismatches** as negative controls, never as
+alternate SDK digests. Unexpected drift fails the run. The independent
+`verify-reference.sh --amd64` comparison still exits nonzero.
+
+Read the first/retry phase timings, heap, scratch and container peak per
+runner. Only deterministic results enter the [cross-host comparison](../../docs/ci.md#native-engine-comparisons).
+Success reproduces a **blocked** result, not stock release parity, a
+production memory budget or permission to enable the engine.
 
 ## Native pair/nine identity only
 
@@ -932,7 +968,7 @@ as a normal-budget success:
 | 1 mm tall, 0.20 mm layers (`wide`) | Output limit during postprocessing |
 | 140 mm tall, 0.10 mm (`nine-fine`) | Height limit before scratch growth |
 | 140 mm tall, doubled in Z at 0.20 mm (`nine-scaled`) | Same early height refusal |
-| 140 mm tall, 0.20 mm (`nine`) | 60 s timeout; only measured with `--capacity` |
+| 140 mm tall, 0.20 mm (`nine`) | 60 s timeout; measured with `--capacity` or `--sdk-full` |
 
 All four use 4,032 triangles. Geometry admission alone cannot establish
 a supported workload. Missing cases are unmeasured, not passes. No

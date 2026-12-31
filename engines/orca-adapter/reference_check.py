@@ -57,7 +57,7 @@ def bounded(path, limit):
     return data
 
 
-def plate(root, name, meshes, settings, expected_bytes, expected_digest, *, motion=None):
+def observe_plate(root, name, meshes, settings):
     base = root / name
     raw = bounded(base.with_suffix(".json"), compare.LIMIT)
     if not isinstance(json.loads(raw), dict):
@@ -78,12 +78,17 @@ def plate(root, name, meshes, settings, expected_bytes, expected_digest, *, moti
     observed["warnings"] = [WARNING.decode().strip()]
     check_fields(name, observed, meshes=list(meshes.values()), settings=settings)
     observed["settingsVerified"] = True
+    return observed
+
+
+def plate(root, name, meshes, settings, expected_bytes, expected_digest, *, motion=None):
+    observed = observe_plate(root, name, meshes, settings)
     if motion is not None:
         print("motion", name, json.dumps(motion[name], sort_keys=True), file=sys.stderr)
     if name == "pair":
-        counts = pair_trace.summarize(bounded(base.with_suffix(".trace"), 256 * 1024))
+        counts = pair_trace.summarize(bounded(root / "pair.trace", 256 * 1024))
         print("pair trace", json.dumps(counts, sort_keys=True), file=sys.stderr)
-    stream_trace.emit(gcode, name, sys.stderr)
+    stream_trace.emit(root / f"{name}.gcode", name, sys.stderr)
     check_fields(name, observed, bytes=expected_bytes, normalized=expected_digest)
     return observed
 
@@ -121,10 +126,15 @@ def compare_plates(root, variant, *, motion=None):
     return result
 
 
-def report(root, arch, *, motion=None):
+def checked_driver(root, arch):
     executable = reviewed(arch)
     if bounded(root / "identity.sha256", 4096) != LOCKS[arch].read_bytes():
         raise ValueError("wrong native build identities")
+    return executable
+
+
+def report(root, arch, *, motion=None):
+    executable = checked_driver(root, arch)
     result = {"status": "blocked", "platform": f"linux/{arch}", "executable": executable}
     result.update(compare_plates(root, "reference", motion=motion))
     print(json.dumps(result, sort_keys=True))

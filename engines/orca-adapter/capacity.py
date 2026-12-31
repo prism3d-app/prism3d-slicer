@@ -225,7 +225,7 @@ def check_wide(evidence, control):
         raise ValueError("unexpected standard scratch accounting")
 
 
-def evaluate(capture, jobs, root, variant):
+def measure(capture, jobs, variant):
     if variant in ("compact", "extent", "sections"):
         check_compact(capture, variant)
     settings = jobs["original"]["settings"]
@@ -254,10 +254,16 @@ def evaluate(capture, jobs, root, variant):
         if nine["normalized"] != NINE_OUTPUT:
             raise ValueError("changed nine-knurl export")
         result["nine"] = nine
-        result["native"] = compare(root, capture, jobs, nine)
     if variant == "sections":
         result["sections"] = {
             "nine": check_sections(capture["large"], 700),
             "wide": check_sections(capture["expanded"], 5),
         }
+    return result
+
+
+def evaluate(capture, jobs, root, variant):
+    result = measure(capture, jobs, variant)
+    if capture["large"] is not None:
+        result["native"] = compare(root, capture, jobs, result["nine"])
     return result
