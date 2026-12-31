@@ -72,13 +72,19 @@ COPY --from=plate-native /identity.sha256 /
     print(f"{gate.sha(dockerfile.read_bytes())}  staged Dockerfile", file=sys.stderr)
 
 
-def report(platform, path):
-    # A partial build or a stale control is not an identity proposal.
+def identities(path):
     pins = provenance.pins(path)
     if tuple(pins) != FILES or len(path.read_text().splitlines()) != len(FILES):
         raise ValueError("incomplete or duplicate reference identities")
-    for name, digest in pins.items():
+    for digest in pins.values():
         gate.check_digest(digest)
+    return pins
+
+
+def report(platform, path):
+    # A partial build or a stale control is not an identity proposal.
+    pins = identities(path)
+    for name, digest in pins.items():
         print(f"{digest}  {name}", file=sys.stderr)
     if platform == "linux/arm64":
         if pins[DRIVER] != capacity.NATIVE:
