@@ -87,6 +87,11 @@ class AdapterBuild(unittest.TestCase):
             run = subprocess.run([*command, *args], cwd=root, env=self.environment(root), capture_output=True)
             self.assertEqual(run.returncode, 2, run.stderr)
         self.assertFalse((root / "built").exists())
+        self.stub_drivers(root)
+        self.check_full_launch(root, command)
+
+    @staticmethod
+    def stub_drivers(root):
         (root / "python3").write_text("""#!/bin/sh
 set -eu
 case "$3" in
@@ -99,6 +104,8 @@ esac
 exec "$PYTHON" "$@"
 """)
         (root / "python3").chmod(0o755)
+
+    def check_full_launch(self, root, command):
         for arch, changes in (("arm64", {}), ("amd64", self.AMD64)):
             env = self.environment(root, PYTHON=sys.executable, **changes)
             run = subprocess.run([*command, arch], cwd=root, env=env, capture_output=True)
@@ -114,6 +121,29 @@ exec "$PYTHON" "$@"
             self.assertIn("--memory=5g --memory-swap=5g", browser)
             self.assertIn(f"timeout 2100 node {ADAPTER}/browser.mjs --capacity linux/{arch}", browser)
             self.assertNotIn("/result", browser)
+
+    def test_paired_sdk_checks_both_workers_before_launch_and_propagates_failure(self):
+        for arch, changes in (("arm64", {}), ("amd64", self.AMD64)):
+            root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            self.stage(root)
+            self.stub_drivers(root)
+            env = self.environment(root, PYTHON=sys.executable, PAIRED="1", **changes)
+            command = ["sh", ADAPTER / "verify.sh", "--sdk-sections", arch]
+            (root / ADAPTER / "sections.sha256").write_text(self.digests("sections", "sections", "loader"))
+            stale = root / "target/orca-sections/plate.wasm"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("sections")
+            for change in ("partial", "plate.wasm", "bad-control", "worker", "wasm"):
+                run = subprocess.run(command, cwd=root, env={**env, "CHANGE": change}, capture_output=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertFalse((root / "workers").exists())
+            run = subprocess.run(command, cwd=root, env=env, capture_output=True)
+            self.assertEqual(run.returncode, 18, run.stderr)
+            self.assertEqual((root / "workers").read_text().splitlines(), ["artifacts", "sections"])
+            self.assertEqual((root / "drivers").read_text().splitlines(), [
+                "engines.orca-adapter.reference_check", "engines.orca-adapter.portable_replay",
+            ])
+            self.assertIn(f"--capacity linux/{arch}", (root / "browser").read_text())
 
     def test_motion_requires_both_builds_in_the_same_amd64_run(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -296,8 +326,14 @@ case "$1" in
         echo "$*" > browser
         for arg in "$@"; do
             case "$arg" in
-                */web:/project/target/orca-adapter:ro)
+                *:/project/target/orca-adapter:ro)
                     cat "${arg%%:*}/consumer.js" > launched
+                    if [ "${PAIRED-}" = 1 ]; then
+                        test "$(cat launched)" = packed-client
+                        worker=$(cat "${arg%%:*}/test.worker.js")
+                        echo "$worker" >> workers
+                        test "$worker" != artifacts || exit 0
+                    fi
                     exit 18 ;;
             esac
         done
@@ -330,6 +366,7 @@ if [ "$name" = sections ]; then
     grep -Fq 'FROM compact-plate AS sections-plate' "$recipe"
     printf loader > "$out/plate.mjs"
     case "${CHANGE-}" in
+        partial) exit 0 ;;
         bad-catalog) printf drift > "$out/catalog.json" ;;
         same-wasm) name=compact ;;
         loader) printf drift > "$out/plate.mjs" ;;

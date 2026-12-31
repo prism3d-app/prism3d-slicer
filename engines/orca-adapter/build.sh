@@ -1,9 +1,15 @@
 #!/bin/sh
 # Run from the repository root. Reuse the pinned source stages and compatibility patches.
 set -eu
-[ "$#" -le 1 ] || exit 2
 . engines/orca-adapter/native.sh
 platform=linux/arm64
+if [ "$#" -gt 1 ]; then
+    case "$#:$1:${2-}" in
+        2:--sections:amd64|2:--compact:amd64) platform=linux/amd64 ;;
+        2:--sections:arm64|2:--compact:arm64) ;;
+        *) exit 2 ;;
+    esac
+fi
 case "${1-}" in
     --amd64|--amd64-reference-build) platform=linux/amd64 ;;
 esac
@@ -34,10 +40,7 @@ cat "$probe/Dockerfile.append" "$trial/Dockerfile.append" \
 case "${1-}" in
     ""|--amd64)
         target=plate-artifacts
-        out=target/orca-adapter
-        # The worker's pinned import path is shared across hosts. Never
-        # fill a partial export with another build's files.
-        rm -f "$out/catalog.json" "$out/plate.mjs" "$out/plate.wasm" "$out/test.worker.js" ;;
+        out=target/orca-adapter ;;
     --reference)
         target=plate-reference
         out=target/orca-adapter/reference
@@ -52,11 +55,16 @@ case "${1-}" in
         out=target/orca-sections
         control=target/orca-extent
         python3 -B -m engines.orca-adapter.artifacts extent > "$stage/extent.lock"
-        sh "$dir/extent-build.sh" >&2
+        sh "$dir/extent-build.sh" "${platform#linux/}" >&2
         (cd "$control" && shasum -a 256 -c - >&2) < "$stage/extent.lock"
         cat "$dir/compact.Dockerfile" "$dir/sections/Dockerfile" >> "$stage/Dockerfile" ;;
     *) exit 2 ;;
 esac
+if [ "$target" != plate-reference ]; then
+    # Each worker directory is shared across hosts. Never fill a partial
+    # artifact export with files left by another build.
+    rm -f "$out/catalog.json" "$out/plate.mjs" "$out/plate.wasm" "$out/test.worker.js"
+fi
 docker buildx build --platform "$platform" --target "$target" \
     --build-context probe="$probe" --build-context trial="$trial" --build-context hatch="$hatch" \
     --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" --build-context channel="$cli/channel" \

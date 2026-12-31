@@ -141,6 +141,14 @@ runner. Only deterministic results enter the [cross-host comparison](../../docs/
 Success reproduces a **blocked** result, not stock release parity, a
 production memory budget or permission to enable the engine.
 
+The [four-host baseline](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52963160974)
+at `9386a8e` reproduced all eight full downloads. The 700-layer fixture
+took 164.89–198.92 s on AMD64 and 206.67–210.83 s on ARM64 with expanded
+limits. The observed `process` phase accounted for 142.36–186.26 s across
+these runs. All four standard attempts timed out at 40% progress.
+Use the [paired comparison](sections/README.md#paired-standalone-sdk-comparison)
+to measure a different worker on the same host, not against historical times.
+
 ## Native pair/nine identity only
 
 To measure the **executable**, not its output, run one command on each

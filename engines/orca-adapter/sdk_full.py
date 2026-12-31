@@ -73,24 +73,18 @@ def check_driver(result, arch, label):
         )
 
 
-def report(stage, arch):
-    capture = json.loads(reference.bounded(stage / "capture.json", 16 * 1024**2))
+def browser_report(path, arch, variant):
+    capture = json.loads(reference.bounded(path, 16 * 1024**2))
     platform = f"linux/{arch}"
     reference.check_fields("full SDK", capture, platform=platform, closed=36)
     evidence.require(capture["large"] is not None, "missing nine-knurl exercise")
-    pins = artifacts.reviewed("segmented")
-    recipe = evidence.sdk_recipe(platform, "segmented", pins)
-    jobs = evidence.sdk_downloads(capture, "segmented", pins)
-    resources = capacity.measure(capture, jobs, "segmented")
+    pins = artifacts.reviewed(variant)
+    recipe = evidence.sdk_recipe(platform, variant, pins)
+    jobs = evidence.sdk_downloads(capture, variant, pins)
+    resources = capacity.measure(capture, jobs, variant)
     check_downloads(capture, jobs, resources)
-    resources["native"] = {
-        label: compare_driver(stage / label / "result", arch, label)
-        for label in ("reference", "portable")
-    }
-    for label, driver in resources["native"].items():
-        check_driver(driver, arch, label)
     return {
-        "status": "blocked", "platform": platform, "variant": "segmented",
+        "status": "blocked", "platform": platform, "variant": variant,
         "artifacts": pins, "buildSha256": provenance.identity(recipe),
         "clientSha256": capture["clientSha256"], "browser": capture["chromium"],
         "closed": capture["closed"], "peakBytes": capture["peak"],
@@ -98,6 +92,61 @@ def report(stage, arch):
     }
 
 
+def recipe_inputs(recipe, files):
+    # Match selection.ts: contentDigest hashes the ordered browser pin object.
+    pins = {"wasm": files["plate.wasm"], "catalog": files["catalog.json"],
+            "worker": files["test.worker.js"]}
+    selection = recipe["selection"]
+    build = dict(selection["build"])
+    for key, digest in (
+        ("artifactSha256", pins["wasm"]), ("adapterSha256", pins["worker"]),
+        ("manifestSha256", gate.sha(json.dumps(pins, separators=(",", ":")).encode())),
+    ):
+        evidence.require(build.pop(key) == digest, f"wrong recipe {key}")
+    return {**recipe, "selection": {**selection, "build": build}}
+
+
+def paired_inputs(result):
+    resources = result["capacity"]
+    rows = {**result["jobs"], "wide": resources["wide"], "nine": resources["nine"]}
+    return {
+        "client": result["clientSha256"], "browser": result["browser"],
+        "refusals": {key: row["failure"] for key, row in resources["refusals"].items()},
+        "standard": resources["standard"]["failures"],
+        "plates": {
+            name: (recipe_inputs(row["recipe"], result["artifacts"]), row.get("settings"),
+                   row["normalized"], row["estimates"], row["warnings"])
+            for name, row in rows.items()
+        },
+    }
+
+
+def check_pair(baseline, candidate):
+    evidence.require(paired_inputs(baseline) == paired_inputs(candidate), "section SDK result drift")
+    for name, layers in (("wide", 5), ("nine", 700)):
+        counts = candidate["capacity"]["sections"][name]
+        generated = capacity.check_section_work(counts, layers)
+        reference.check_fields(name, counts, generations=generated)
+
+
+def report(stage, arch, mode=None):
+    if mode not in (None, "--sections"):
+        raise ValueError("unknown full SDK comparison")
+    baseline = browser_report(stage / "capture.json", arch, "segmented")
+    drivers = {}
+    for label in ("reference", "portable"):
+        driver = compare_driver(stage / label / "result", arch, label)
+        check_driver(driver, arch, label)
+        drivers[label] = driver
+    baseline["capacity"]["native"] = drivers
+    if mode is None:
+        return baseline
+    candidate = browser_report(stage / "sections.json", arch, "sections")
+    check_pair(baseline, candidate)
+    candidate["capacity"]["native"] = drivers
+    return {"segmented": baseline, "sections": candidate}
+
+
 if __name__ == "__main__":
-    path, cpu = sys.argv[1:]
-    print(json.dumps(report(Path(path), cpu), allow_nan=False))
+    path, *args = sys.argv[1:]
+    print(json.dumps(report(Path(path), *args), allow_nan=False))
