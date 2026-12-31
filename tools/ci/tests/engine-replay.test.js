@@ -7,6 +7,7 @@ const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.
 const commands = {
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
+  "orca-reference-arm64": "engines/orca-adapter/verify-reference.sh --arm64",
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
@@ -224,10 +225,11 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
   }
 });
 
-test("the AMD64 reference cannot select a browser, release, app or alternate CPU", () => {
-  const name = "orca-reference-amd64";
+test.each(["amd64", "arm64"])("the %s reference cannot select a browser, release, app or alternate CPU", cpu => {
+  const name = `orca-reference-${cpu}`;
   const { strategy, steps } = workflow.jobs.replay;
   expect(strategy.matrix.arch).toContain(`inputs.experiment == 'orca-reference-amd64' && '["amd64"]'`);
+  expect(strategy.matrix.arch).not.toContain("orca-reference-arm64");
   const qemu = steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
   expect(qemu.if).not.toContain(name);
   const checkout = steps.find(step => step.with?.repository);

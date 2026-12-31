@@ -1,4 +1,4 @@
-"""Replay the reviewed AMD64 pair/nine controls. No release or parity claim."""
+"""Replay the reviewed native pair/nine controls. No release or parity claim."""
 
 import json
 import sys
@@ -8,29 +8,33 @@ from engines.orca.inputs import verified
 from qualification.comparisons import gate
 from tools.ci.orca_cli import compare
 
-from . import capacity, evidence, reference_build as build
+from . import capacity, evidence, reference_build as build, stream_trace
 
-PLATFORM = "linux/amd64"
-RECIPE = "76d14dc8d1e12ef9373242a95d1593094a2d9886eafb3927bfc546b492181b1a"
-LOCK = build.HERE / "reference-amd64.sha256"
+RECIPES = {
+    "amd64": "76d14dc8d1e12ef9373242a95d1593094a2d9886eafb3927bfc546b492181b1a",
+    "arm64": "5151c1bd9e70da2c08e144cde659a14ab910916c475c980ff57520a660e69c1b",
+}
+LOCKS = {arch: build.HERE / f"reference-{arch}.sha256" for arch in RECIPES}
 OUTPUT_LIMIT = 160 * 1024**2
 WARNING = b"1000C001\n"
+# #192 packed SDK, job 163695768984: PLA + High Speed, not two Generic PLA slots.
+PAIR_SETTINGS = "88118feddf784ccf0bb1ba1acb9f4d37a14839778cace2032cae67b432d7f719"
 
 
-def reviewed():
-    pins = build.identities(LOCK)
-    if pins[build.DRIVER] == capacity.NATIVE:
-        raise ValueError("ARM64 reference cannot authorize AMD64")
+def reviewed(arch):
+    pins = build.identities(LOCKS[arch])
+    if (arch == "arm64") != (pins[build.DRIVER] == capacity.NATIVE):
+        raise ValueError("wrong native reference architecture")
     return pins[build.DRIVER]
 
 
-def stage(root):
-    executable = reviewed()
-    build.stage(PLATFORM, root)
+def stage(root, arch):
+    executable = reviewed(arch)
+    build.stage(f"linux/{arch}", root)
     dockerfile = root / "Dockerfile"
-    verified(dockerfile, RECIPE)
+    verified(dockerfile, RECIPES[arch])
     verified(root / "nine.stl", capacity.NINE)
-    print(f"Appending locked AMD64 pair/nine replay for {executable}", file=sys.stderr)
+    print(f"Appending locked {arch} pair/nine replay for {executable}", file=sys.stderr)
     with dockerfile.open("ab") as stream:
         stream.write((build.HERE / "reference-check.Dockerfile").read_bytes())
 
@@ -62,9 +66,14 @@ def plate(root, name, meshes, settings, expected_bytes, expected_digest):
     if warning != WARNING:
         raise ValueError(f"{name}: expected 1000C001 once, observed warning SHA-256 {gate.sha(warning)}")
     observed["warnings"] = [WARNING.decode().strip()]
-    expected = {"meshes": list(meshes.values()), "bytes": expected_bytes, "normalized": expected_digest}
-    if settings is not None:
-        expected["settings"] = settings
+    check_fields(name, observed, meshes=list(meshes.values()), settings=settings)
+    observed["settingsVerified"] = True
+    stream_trace.emit(gcode, name, sys.stderr)
+    check_fields(name, observed, bytes=expected_bytes, normalized=expected_digest)
+    return observed
+
+
+def check_fields(name, observed, **expected):
     drift = [
         f"{key}: expected {value}, got {observed[key]}"
         for key, value in expected.items()
@@ -72,27 +81,23 @@ def plate(root, name, meshes, settings, expected_bytes, expected_digest):
     ]
     if drift:
         raise ValueError(f"{name}: " + "; ".join(drift))
-    observed["settingsVerified"] = settings is not None
-    return observed
 
 
 def controls():
-    # The old two-slot CLI probe used Generic PLA twice. Do not treat its
-    # settings as the PLA + High Speed pair or compare a capture to itself.
     boxes = {".stl": capacity.MESHES["original"], ".moved.stl": capacity.MESHES["moved"]}
     return {
-        "pair": (boxes, None, 448_971, evidence.CONTROLS["pair"]),
+        "pair": (boxes, PAIR_SETTINGS, 448_971, evidence.CONTROLS["pair"]),
         # The ARM64 comparison binds nine to original, which the release
         # matrix requires to match the single-slot CLI settings exactly.
         "nine": ({".stl": capacity.NINE}, compare.CLI, 149_460_362, capacity.NINE_OUTPUT),
     }
 
 
-def report(root):
-    executable = reviewed()
-    if bounded(root / "identity.sha256", 4096) != LOCK.read_bytes():
-        raise ValueError("wrong AMD64 build identities")
-    result = {"status": "blocked", "platform": PLATFORM, "executable": executable}
+def report(root, arch):
+    executable = reviewed(arch)
+    if bounded(root / "identity.sha256", 4096) != LOCKS[arch].read_bytes():
+        raise ValueError("wrong native build identities")
+    result = {"status": "blocked", "platform": f"linux/{arch}", "executable": executable}
     failures = []
     for name, expected in controls().items():
         try:
@@ -105,5 +110,5 @@ def report(root):
 
 
 if __name__ == "__main__":
-    action, path = sys.argv[1:]
-    {"stage": stage, "report": report}[action](Path(path))
+    action, path, arch = sys.argv[1:]
+    {"stage": stage, "report": report}[action](Path(path), arch)

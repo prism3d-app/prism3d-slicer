@@ -137,13 +137,14 @@ is invoked. Only checksums leave the build. An executable identity is
 not native slice evidence, a capacity result or permission to execute
 an unreviewed binary.
 
-## Locked AMD64 pair/nine comparison
+## Locked native pair/nine comparison
 
-From the root on native Linux AMD64 with Python 3.11+, Node and Docker
-BuildKit/buildx:
+From the root on the matching native Linux host with Python 3.11+, Node
+and Docker BuildKit/buildx:
 
 ```sh
 sh engines/orca-adapter/verify-reference.sh --amd64
+sh engines/orca-adapter/verify-reference.sh --arm64
 ```
 
 This command runs only the two-tool boxes and the full 700-layer nine
@@ -156,7 +157,7 @@ and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001
 at `0199debb1e9b9d4f7db20ac4d9c2da22c1d0b541`. All 14 hashes repeated.
 The [ARM64 first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672780107)
 and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672780189)
-matched each other and the prior ARM64 executable. Only the Dockerfile,
+matched the [ARM64 records](reference-arm64.sha256) and prior executable. Only the Dockerfile,
 CMake processor guard and ELF differed across architectures.
 
 The [uncached execution stage](reference-check.Dockerfile) checks all
@@ -169,14 +170,28 @@ nine-knurl mesh, output sizes, complete timestamp-normalized exports and
 exactly one `1000C001` processor warning per case. A mismatch exits
 nonzero and reports diagnostic hashes, not settings or G-code.
 
+The [AMD64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52875089802/job/163689810486)
+at `9391ed78` differed from both full-output controls: 448,938 vs
+448,971 bytes for `pair` and 149,463,679 vs 149,460,362 for `nine`.
+The normalized hashes differed too. Do not adopt the new hashes.
+
+Compare `native stream` rows across CPUs by plate and layer, starting
+with startup (0). The [streaming trace](stream_trace.py) hashes ordered
+commands without comments, then separately the XY words and E words
+of G0–G3 moves, including retractions. This localizes changes without
+logging commands or profiles. It does not resolve modal coordinates,
+infer deposition, or replace the full normalized comparison. The latter
+still fails on any drift even when the projections match.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).
 The earlier [two-slot probe](../../tools/ci/orca_cli/candidate/results.md#two-slots-settings-only)
-used Generic PLA twice, not Generic PLA plus High Speed. The latter pair's
-settings hash is **unverified** (`settingsVerified: false`) pending an
-independent SDK comparison. Even a successful run reports `blocked`,
-not release parity or qualification.
+used Generic PLA twice, not Generic PLA plus High Speed. The latter
+pair's lock comes from the independent [packed SDK measurement](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52876661949/job/163695768984)
+at `fb4b7e03`. Both native runs must match the settings and mesh pins
+before emitting layer fingerprints. Even a successful run reports
+`blocked`, not release parity or qualification.
 
 ## Opt-in compact history candidate
 
