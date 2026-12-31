@@ -10,69 +10,12 @@ on:
         required: true
         options:
           - orca-sdk-native
-          - orca-sdk-full-native
-          - orca-sdk-sections-native
+          - orca-sdk-build-native
           - orca-reference-native
-          - orca-contraction-build
-          - orca-contraction-replay
-          - orca-fma-build
-          - orca-fma-replay
-          - orca-portable-build
-          - orca-portable-replay
-          - orca-reference-amd64
-          - orca-reference-arm64
-          - orca-motion-amd64
           - prusa-stock-native
-          - orca-sdk
-          - orca-capacity
-          - orca-compact-build
-          - orca-compact-capacity
-          - orca-extent-build
-          - orca-extent-capacity
-          - orca-sections-build
-          - orca-sections-capacity
-          - orca-history
-          - orca-paths-build
-          - orca-paths
-          - orca-tower
-          - bambu
-          - bambu-core
-          - bambu-observer
           - bambu-release
-          - prusa
-          - prusa-optimized-build
-          - prusa-optimized
-          - prusa-compiler-build
-          - prusa-compiler
-          - prusa-surface-build
-          - prusa-surface
-          - prusa-pattern-build
-          - prusa-pattern
-          - prusa-singleton-build
-          - prusa-singleton
-          - prusa-config-build
-          - prusa-config
-          - prusa-snapshot
-          - prusa-config-wasm-build
-          - prusa-config-wasm
-          - prusa-stock-plan-build
-          - prusa-stock-plan
-          - prusa-export-link
-          - snapmaker
           - snapmaker-release
-          - snapmaker-walls-build
-          - snapmaker-walls
-          - snapmaker-fill-build
-          - snapmaker-fill
-          - snapmaker-scan-build
-          - snapmaker-scan
-          - snapmaker-draw-build
-          - snapmaker-draw
-          - snapmaker-singleton-build
-          - snapmaker-singleton
-          - elegoo
           - elegoo-release
-          - elegoo-print-build
 
 permissions:
   contents: read
@@ -87,60 +30,22 @@ jobs:
   replay:
     if: "!endsWith(inputs.experiment, '-native')"
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: >-
-          ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
-            inputs.experiment == 'orca-portable-build' && '["amd64","arm64"]' ||
-            inputs.experiment == 'orca-portable-replay' && '["amd64","arm64"]' ||
-            inputs.experiment == 'orca-reference-amd64' && '["amd64"]' ||
-            inputs.experiment == 'orca-motion-amd64' && '["amd64"]' ||
-            inputs.experiment == 'orca-fma-build' && '["amd64"]' ||
-            inputs.experiment == 'orca-fma-replay' && '["amd64"]' ||
-            endsWith(inputs.experiment, '-release') && '["amd64"]' || '["arm64"]') }}
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check native execution and record the environment
-        env:
-          ARCH: ${{ matrix.arch }}
         run: |
-          sh tools/ci/native-platform.sh "$ARCH"
+          sh tools/ci/native-platform.sh amd64
           test "$(docker info --format '{{.CgroupVersion}}')" = 2
           docker buildx version
           df -h .
-      - name: Fetch the historical release launcher for independent comparisons
-        if: inputs.experiment == 'orca-tower' || endsWith(inputs.experiment, '-capacity')
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: prism3d-app/prism3d
-          ref: e3ac339c77614f7a19626884f79b6149a4c77f83
-          path: target/app
-          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Register amd64 translation only for the vendor release controls
-        if: >-
-          inputs.experiment == 'bambu' || inputs.experiment == 'snapmaker' ||
-          inputs.experiment == 'snapmaker-walls' || inputs.experiment == 'snapmaker-fill' ||
-          inputs.experiment == 'snapmaker-scan' || inputs.experiment == 'snapmaker-draw' ||
-          inputs.experiment == 'snapmaker-singleton' || inputs.experiment == 'elegoo'
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          image: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-          platforms: amd64
-          cache-image: false
-      - name: Use BuildKit with per-step resource limits
-        if: inputs.experiment == 'orca-history' || inputs.experiment == 'orca-paths-build' || inputs.experiment == 'orca-paths'
-        run: |
-          docker buildx create --use --bootstrap --driver docker-container \
-            --driver-opt image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Replay the selected fixture
         env:
           EXPERIMENT: ${{ inputs.experiment }}

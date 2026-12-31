@@ -5,12 +5,16 @@ import os
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
+from importlib import import_module
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from qualification.comparisons.provenance import pins
-from tools.ci.native_engines import compare, orca, prusa, receipt, reference
+from tools.ci.native_engines import PRUSA_FILES, compare, orca, orca_build, prusa, receipt, record_orca
 
 
 def builds():
@@ -22,24 +26,20 @@ def builds():
 
 
 class NativeReplays(unittest.TestCase):
-    def test_reference_requires_one_build_only_digest_per_cpu(self):
-        from importlib import import_module
-
-        arm = import_module("engines.orca-adapter.capacity").NATIVE
-        amd = "b" * 64
-        proposal = f"{amd}  native-build/reference\n"
-        baseline = f"{arm}  native-build/reference\n"
-        portable, native = reference(proposal, "amd64")
-        self.assertEqual(native, amd)
-        self.assertEqual(reference(baseline, "arm64"), (portable, arm))
-        self.check_output("orca-reference", proposal, portable, native)
-        for text, arch in (
-            (proposal, "arm64"), (baseline, "amd64"), (proposal + baseline, "amd64"),
-            (proposal.replace("reference", "wrong"), "amd64"), (proposal[1:], "amd64"),
-            ("", "amd64"), ("launch\n" + proposal, "amd64"),
-        ):
-            with self.subTest(text=text, arch=arch), self.assertRaises(ValueError):
-                reference(text, arch)
+    def test_proposals_require_complete_build_records_and_the_frozen_catalog(self):
+        build = import_module("engines.orca-adapter.upstream")
+        artifacts = import_module("engines.orca-adapter.artifacts")
+        for engine, names in (("orca-reference", build.NATIVE_FILES), ("orca-sdk-build", artifacts.FILES)):
+            sdk = engine == "orca-sdk-build"
+            records = {name: build.CATALOG if name.endswith("catalog.json") else f"{i:064x}"
+                       for i, name in enumerate(names)}
+            proposal = "".join(f"{digest}  {name}\n" for name, digest in records.items())
+            portable, native = orca_build(proposal, sdk)
+            self.assertEqual(portable if sdk else native, records)
+            self.check_output(engine, proposal, portable, native)
+            for bad in ("", proposal[1:], proposal * 2, proposal.replace(build.CATALOG, "a" * 64)):
+                with self.subTest(engine=engine, text=bad), self.assertRaises(ValueError):
+                    orca_build(bad, sdk)
 
     def test_distinct_native_builds_same_portable_input(self):
         reports = builds()
@@ -74,21 +74,24 @@ class NativeReplays(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(reports, True)
 
-    def test_prusa_needs_exactly_five_native_and_four_wasm_digests(self):
-        files = [
-            "prusa-check", "build.sha256", "toolchain.tsv", "config-reference", "stock-reference",
-            "plan-compiler.wasm", "config.wasm", "plan-singleton.wasm", "plan-stock.wasm",
-        ]
-        rows = [f"{i:064x}  {name}" for i, name in enumerate(files)]
+    def test_prusa_requires_pristine_source_and_both_compiler_outputs(self):
+        from engines.prusaslicer.profiles import CATALOG
+
+        source = pins(Path("engines/prusaslicer/inputs.sha256"))["source.tgz"]
+        digests = [source, CATALOG, "1" * 64, "2" * 64, "3" * 64]
+        rows = [f"{digest}  {name}" for name, digest in zip(PRUSA_FILES, digests, strict=True)]
         portable, native = prusa("\n".join(rows))
-        self.assertEqual(list(portable), files[5:])
-        self.assertEqual(list(native), files[:5])
+        self.assertEqual(list(portable), [*PRUSA_FILES[:2], PRUSA_FILES[-1]])
+        self.assertEqual(list(native), list(PRUSA_FILES[2:4]))
         self.check_output("prusa-stock", "\n".join(rows), portable, native)
         for bad in (rows[:-1], rows + rows[:1], rows[::-1], ["bad  prusa-check", *rows[1:]]):
             with self.assertRaises(ValueError):
                 prusa("\n".join(bad))
 
     def test_orca_compares_semantics_not_timestamps_or_resource_noise(self):
+        artifacts = import_module("engines.orca-adapter.artifacts")
+        fixture = {name: f"{i:064x}" for i, name in enumerate(artifacts.FILES)}
+        self.enterContext(patch.object(artifacts, "reviewed", return_value=fixture))
         row = {
             "normalized": "1" * 64, "settings": "2" * 64,
             "warnings": [{"code": "orca.1000C001", "message": "not-for-logs"}],
@@ -101,8 +104,8 @@ class NativeReplays(unittest.TestCase):
             },
         }
         result = {
-            "platform": "linux/amd64", "status": "blocked", "variant": "segmented",
-            "artifacts": pins(Path("engines/orca-adapter/artifacts.sha256")),
+            "platform": "linux/amd64", "status": "blocked", "variant": "upstream",
+            "artifacts": fixture, "releaseDifferences": ["original"],
             "clientSha256": "5" * 64, "buildSha256": "8" * 64,
             "browser": "fixture", "peakBytes": 123, "closed": 33,
             "jobs": {name: deepcopy(row) for name in ("original", "moved", "south", "west", "pair", "second", "fine")},
@@ -111,7 +114,10 @@ class NativeReplays(unittest.TestCase):
             }},
         }
         expected = orca(result, "amd64")
-        stdout = self.check_output("orca-sdk", json.dumps(result), expected, result["buildSha256"])
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(record_orca(result, "amd64"), (expected, result["buildSha256"]))
+        stdout = output.getvalue()
+        self.assertEqual(json.loads(stdout.splitlines()[0])["releaseDifferences"], ["original"])
         self.assertNotIn("not-for-logs", stdout)
         jobs = [json.loads(line) for line in stdout.splitlines() if line.startswith('{"job"')]
         self.assertEqual({job["job"] for job in jobs}, set(result["jobs"]))

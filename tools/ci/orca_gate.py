@@ -24,6 +24,7 @@ PROOF_PATHS = (
 SHARED = (
     "families/slic3r", ".gitattributes", "engines/.gitattributes", ".github/workflows",
     "tools/ci/orca_gate.py", "tools/ci/native-replay.sh", "tools/ci/native_engines.py",
+    "tools/ci/kernel-inputs.sha256", "tools/ci/tests/orca_upstream_test.py",
 )
 ENGINE_INPUTS = {
     "orca-sdk": (

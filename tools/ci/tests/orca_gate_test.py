@@ -81,7 +81,8 @@ class ProofSelection(unittest.TestCase):
         for path, expected in (
             ("engines/orca-adapter/consumer.ts", ["orca-sdk"]),
             ("engines/orca/inputs.py", ["orca-sdk"]),
-            ("tools/ci/compare_orca_u1_candidate/Dockerfile.append", ["orca-sdk"]),
+            ("tools/ci/orca_cli/candidate/initialize.patch", ["orca-sdk"]),
+            ("tools/ci/kernel-inputs.sha256", ["orca-sdk", "prusa-stock"]),
             ("tools/ci/compare_orca_u1.py", ["orca-sdk"]),
             ("packages/sdk/index.ts", ["orca-sdk"]),
             ("engines/prusaslicer/verify.sh", ["prusa-stock"]),
