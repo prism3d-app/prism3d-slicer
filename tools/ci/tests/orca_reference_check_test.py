@@ -12,8 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 check = import_module("engines.orca-adapter.reference_check")
+portable = import_module("engines.orca-adapter.portable_replay")
 DRIVER = "298bfe8c84ec121005184fdda75700a1e8f622243991ef98e316592de427f36c"
 COMMAND = ["sh", check.build.HERE / "verify-reference.sh"]
+PORTABLE = ["sh", check.build.HERE / "portable-replay.sh"]
 
 
 class NativeReplay(unittest.TestCase):
@@ -75,10 +77,11 @@ exit 17
         for cpu, machine, runner in (("amd64", "x86_64", "X64"), ("arm64", "aarch64", "ARM64")):
             with self.subTest(cpu=cpu):
                 env.update(CPU=cpu, MACHINE=machine, RUNNER_ARCH=runner)
-                self.check_recipe(cpu, env)
+                self.check_recipe(cpu, env, [*COMMAND, f"--{cpu}"], "plate-native", "reference")
+                self.check_recipe(cpu, env, PORTABLE, "portable-build", "portable")
 
-    def check_recipe(self, cpu, env):
-        run = subprocess.run([*COMMAND, f"--{cpu}"], env=env, capture_output=True)
+    def check_recipe(self, cpu, env, command, source, lock):
+        run = subprocess.run(command, env=env, capture_output=True)
         self.assertEqual(run.returncode, 17, run.stderr)
         self.assertEqual(run.stdout, b"")
         self.assertIn(f"--platform linux/{cpu}", (self.root / "args").read_text())
@@ -86,11 +89,15 @@ exit 17
         recipe = (self.root / "staged").read_text()
         self.assertEqual(recipe.count("timeout "), 2)
         self.assertEqual(check.reviewed(cpu), DRIVER if cpu == "amd64" else check.capacity.NATIVE)
-        launch = recipe[recipe.index("FROM plate-native AS plate-check"):]
+        build, launch = recipe.split(f"FROM {source} AS plate-check")
+        if source == "portable-build":
+            self.assertLess(build.index("sha256sum -c /reviewed.sha256"), build.index("python3 -B portable_build.py"))
+            self.assertIn("cp /work/portable.sha256 /identity.sha256", launch)
+            self.assertNotIn("fma_cpu", recipe)
         guards, commands = launch.split("timeout -k 5 60 native-build/reference pair")
         for expected in (
             "USER 10001", "RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456",
-            "COPY --from=adapter reference-${TARGETARCH}.sha256 /reviewed.sha256",
+            f"COPY --from=adapter {lock}-${{TARGETARCH}}.sha256 /reviewed.sha256",
             "cmp /reviewed.sha256 /identity.sha256", "sha256sum -c /reviewed.sha256",
             check.capacity.NINE, "ulimit -f 163840",
         ):
@@ -99,6 +106,19 @@ exit 17
         self.assertTrue(commands.startswith(" >/dev/null 2>/evidence/pair.trace;"))
         self.assertIn("native-build/reference nine >/dev/null 2>&1", commands)
         self.assertIn("/evidence/pair.*", launch)
+
+    def test_portable_replay_refuses_arguments_and_wrong_or_incomplete_builds(self):
+        run = subprocess.run([*PORTABLE, "--amd64"], capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.enterContext(redirect_stderr(io.StringIO()))
+        lock = self.root / "portable.sha256"
+        amd = portable.LOCKS["amd64"].read_bytes()
+        for bad in (check.LOCKS["amd64"].read_bytes(), portable.LOCKS["arm64"].read_bytes(),
+                    amd[amd.index(b"\n") + 1:], amd + amd, amd.replace(b"Flow.cpp", b"Other.cpp")):
+            lock.write_bytes(bad)
+            with patch.dict(portable.LOCKS, amd64=lock), self.assertRaisesRegex(ValueError, "portable.sha256"):
+                portable.stage(self.root, "amd64")
+            self.assertNotIn("plate-check", (self.root / "Dockerfile").read_text())
 
 
 TRACE = (
@@ -220,4 +240,28 @@ class NativeResults(unittest.TestCase):
             (self.root / "identity.sha256").write_bytes(b"other driver")
             with self.assertRaisesRegex(ValueError, "wrong native"):
                 check.report(self.root, "amd64")
+        self.assertEqual(output.getvalue(), "")
+
+    def test_portable_receipt_requires_its_own_build_and_both_original_exports(self):
+        identity = self.root / "identity.sha256"
+        for wrong in (check.LOCKS["amd64"], portable.LOCKS["arm64"]):
+            identity.write_bytes(wrong.read_bytes())
+            with self.assertRaisesRegex(ValueError, "portable identities"):
+                portable.report(self.root, "amd64")
+        identity.write_bytes(portable.LOCKS["amd64"].read_bytes())
+        with patch.object(check, "plate", return_value={}) as plate, redirect_stdout(io.StringIO()) as output:
+            portable.report(self.root, "amd64")
+        receipt = json.loads(output.getvalue())
+        self.assertEqual(receipt["status"], "blocked")
+        self.assertEqual(receipt["variant"], "portable")
+        self.assertNotEqual(receipt["executable"], DRIVER)
+        self.assertEqual([call.args for call in plate.call_args_list],
+                         [(self.root, key, *args) for key, args in check.controls().items()])
+        with (
+            patch.object(check, "plate", side_effect=ValueError("normalized")),
+            redirect_stdout(io.StringIO()) as output, self.assertRaises(ValueError) as error,
+        ):
+            portable.report(self.root, "amd64")
+        self.assertIn("pair", str(error.exception))
+        self.assertIn("nine", str(error.exception))
         self.assertEqual(output.getvalue(), "")

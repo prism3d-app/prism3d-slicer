@@ -160,7 +160,8 @@ and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001
 matched the [ARM64 records](reference-arm64.sha256) and prior executable. Only the Dockerfile,
 CMake processor guard and ELF differed across architectures.
 
-The [uncached execution stage](reference-check.Dockerfile) checks all
+The [reference stage](reference-check.Dockerfile) uses the
+[uncached pair/nine checks](plate-run.Dockerfile) to verify all
 build records, including the executable and catalog, and the generated
 nine-knurl mesh **before** invoking either case. Run as UID 10001 with
 no network, 256 MiB temporary storage, a 160 MiB file limit, 60 s for
@@ -504,6 +505,33 @@ and static code-generation counts leave the build. No slicing occurs.
   CPU without FMA. On ARM64 inspect fused instructions in both objects.
 - Review identities before execution. Matching arithmetic on these two
   fixtures would not itself establish release parity or qualification.
+
+## Portable width and spacing replay
+
+The [ARM64 manifest](portable-arm64.sha256) and build recipe matched on
+[first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52948376258/job/163931606099)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52948384895/job/163931635434)
+at `d232ddf1fd91ceb7bba96acf8e11b44aba2060b2`. The two objects contained
+three fused instructions in `VariableWidth.cpp` and four in `Flow.cpp`.
+The [AMD64 manifest](portable-amd64.sha256) and recipe also matched on
+[first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52948376258/job/163931605680)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52948384895/job/163931635077)
+at that revision. Both objects imported `fmaf` without direct FMA
+instructions. Both edited source files matched across architectures.
+
+Run `sh engines/orca-adapter/portable-replay.sh` on each native Linux
+host or dispatch `orca-portable-replay` for both. The [replay](portable_replay.py)
+checks the original reference build before the edit, then checks the
+candidate manifest and all eight files before either launch. It uses
+the [same bounded, offline execution](plate-run.Dockerfile) and full
+export checks as the original pair/nine comparison. No AVX or FMA
+host guard, CPU emulation or fallback to the original driver.
+
+Expect the original settings, meshes, warning and timestamp-normalized
+exports (448,971 and 149,460,362 bytes) on **each** architecture.
+Agreement between the two candidates alone is insufficient. Even a
+successful `portable` receipt stays `blocked`: this is a modified
+native driver, not an independent stock release or a browser build.
 
 ## AMD64 reverse experiment (build only)
 
