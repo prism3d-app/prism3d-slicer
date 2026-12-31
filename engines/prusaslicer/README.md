@@ -152,9 +152,23 @@ overrides. It checks the payload digest, structure and embedded identity,
 then compares the selected bytes with native.
 
 `snapshotSha256` covers the entire diagnostic snapshot, not just its
-settings. Only sizes and digests are added to the replay report. No
-snapshot files, template expansion, new binary or browser execution.
-This does not establish that the browser can apply the settings.
+settings. `prusa-snapshot` also checks each complete envelope against
+the [#165 pins](config/snapshots.json) before inventorying its effective
+manufacturer templates. It publishes the inventory only after all six
+selections pass. Expect 36 `stock template` lines, six per model/format:
+
+- `start_gcode`, `end_gcode`, `before_layer_gcode` and `layer_gcode`
+  are non-null strings (`slot=scalar`).
+- `start_filament_gcode` and `end_filament_gcode` are string vectors
+  with exactly one non-null element (`slot=0`) for these stock requests.
+
+Each line identifies the selection, key and slot and reports `bytes` and
+`sha256` of the exact typed string bytes, including zero-length strings.
+No framing words, decoding, newline normalization or INI text enter the
+hash. Compare all six fields across formats for each model and across
+independent runs. These are observations, not permission to evaluate
+templates. No snapshot files, new binary or browser execution. The
+browser transfer path does not emit this inventory.
 
 The [#165 ARM64 replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52832531498/job/163545603804)
 at `25111e12c17af4da0a8cd30aae7829dbfda7778b` verified all nine source
@@ -465,9 +479,8 @@ not synthesize moves from the comparison records. This still needs:
   hashes, six complete envelopes, 374-key payloads and empty overrides
   independently verified. Bound one envelope and its typed settings to
   32 KiB. The fixed box, two placements and format are separate checks.
-  Stock start/end, filament start/end, before-layer and layer strings
-  are data inside those payloads. Before considering evaluation, inventory
-  each exact effective field by key, vector slot, byte count and digest,
+  Review the [stock snapshot inventory](#stock-snapshot-diagnostic) of
+  effective start/end, filament start/end, before-layer and layer strings,
   including empty fields. Do not log their text, trust just a profile name,
   or use the raw INI representation as an effective template pin.
 - **Policy decision.** [The generator](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/src/libslic3r/GCode.cpp#L958-L1140)
