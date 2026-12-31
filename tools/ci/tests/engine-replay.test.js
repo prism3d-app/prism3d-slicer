@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.yml").text());
 const commands = {
   "orca-sdk": "engines/orca-adapter/verify.sh",
+  "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
   "orca-capacity": "engines/orca-adapter/verify.sh --capacity target/app",
   "orca-compact-build": "engines/orca-adapter/build.sh --compact",
   "orca-compact-capacity": "engines/orca-adapter/verify.sh --compact --capacity target/app",
@@ -41,6 +42,7 @@ const commands = {
   "prusa-stock-plan": "engines/prusaslicer/verify.sh --stock-plan",
   "prusa-export-link": "engines/prusaslicer/verify.sh --export-link",
   snapmaker: "engines/snapmaker-orca/run.sh --wasm",
+  "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "snapmaker-walls-build": "engines/snapmaker-orca/run.sh --walls-build",
   "snapmaker-walls": "engines/snapmaker-orca/run.sh --walls",
   "snapmaker-fill-build": "engines/snapmaker-orca/run.sh --fill-build",
@@ -52,6 +54,7 @@ const commands = {
   "snapmaker-singleton-build": "engines/snapmaker-orca/run.sh --singleton-build",
   "snapmaker-singleton": "engines/snapmaker-orca/run.sh --singleton",
   elegoo: "engines/elegoo-slicer/run.sh --paths",
+  "elegoo-release": "engines/elegoo-slicer/run.sh",
   "elegoo-print-build": "engines/elegoo-slicer/print/run.sh",
 };
 
@@ -221,6 +224,37 @@ test("extent build and capacity are separate; equal WASM cannot substitute the c
   }
 });
 
+test("the AMD64 reference cannot select a browser, release, app or alternate CPU", () => {
+  const name = "orca-reference-amd64";
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy.matrix.arch).toContain(`inputs.experiment == 'orca-reference-amd64' && '["amd64"]'`);
+  const qemu = steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(qemu.if).not.toContain(name);
+  const checkout = steps.find(step => step.with?.repository);
+  expect(checkout.if).not.toContain(name);
+  const failed = replay([name], {}, 17);
+  expect(failed.exitCode).toBe(17);
+  expect(failed.stderr.toString().trim()).toBe(commands[name]);
+  for (const arg of ["--capacity", "--reference", "--arm64", "APP"]) {
+    expect(replay([name, arg], {}).exitCode).toBe(2);
+  }
+});
+
+test("release-only comparisons run the pinned AMD64 CLI without a translated source probe", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  const qemu = steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
+  expect(strategy.matrix.arch).toContain(`endsWith(inputs.experiment, '-release') && '["amd64"]'`);
+  expect(steps.find(step => step.run?.includes("native-platform.sh")).env.ARCH).toBe("${{ matrix.arch }}");
+  for (const vendor of ["snapmaker", "elegoo", "bambu"]) {
+    const selector = `${vendor}-release`;
+    expect(qemu.if).not.toContain(selector);
+    const result = replay([selector], short, 17);
+    expect(result.exitCode).toBe(17);
+    expect(result.stderr.toString().trim()).toBe(commands[selector]);
+    expect(replay([selector, "--factory"], short).exitCode).toBe(2);
+  }
+});
+
 test("ELEGOO partial link is separate from release translation and cannot request execution", () => {
   const qemu = workflow.jobs.replay.steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@"));
   expect(qemu.if).toContain("inputs.experiment == 'elegoo'");
@@ -298,12 +332,16 @@ test("Prusa digest collection and replay are separate and propagate failures", (
   }
 });
 
-function prusaLauncher(docker, check, python = "exit 0") {
+function prusaLauncher(docker, check, python = "exit 0", machine = "aarch64") {
   const temp = mkdtempSync(join(tmpdir(), "prusa-"));
   try {
     writeFileSync(join(temp, "curl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     writeFileSync(join(temp, "python3"), `#!/bin/sh\nset -eu\n${python}`, { mode: 0o755 });
-    writeFileSync(join(temp, "docker"), `#!/bin/sh\nset -eu\n${docker}`, { mode: 0o755 });
+    writeFileSync(join(temp, "uname"), `#!/bin/sh\necho 'Linux ${machine}'\n`, { mode: 0o755 });
+    writeFileSync(join(temp, "docker"), `#!/bin/sh
+set -eu
+if [ "$1" = info ]; then echo linux/${machine}; exit; fi
+${docker}`, { mode: 0o755 });
     const env = { ...process.env, TMPDIR: temp, PATH: `${temp}:${process.env.PATH}` };
     const script = resolve("engines/prusaslicer/verify.sh");
     const launch = cwd => (...args) => Bun.spawnSync(["sh", script, ...args], { cwd, env });
@@ -392,6 +430,11 @@ echo inventory > "$8/report/export-link.txt"
 
 test("stock planner proposal and locked replay cannot substitute one another", () => {
   expect(replay(["prusa-stock-plan"], full, 17).exitCode).toBe(17);
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy["fail-fast"]).toBe(false);
+  expect(strategy.matrix.arch).toContain(`'prusa-stock-plan' && '["amd64","arm64"]'`);
+  expect(strategy.matrix.arch).toContain(`'["amd64"]' || '["arm64"]'`);
+  expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("prusa");
   prusaLauncher("exit 17", (run, withoutLock) => {
     expect(withoutLock("--stock-plan").exitCode).toBe(1);
     expect(run("--stock-plan").exitCode).toBe(17);
@@ -400,6 +443,47 @@ test("stock planner proposal and locked replay cannot substitute one another", (
     expect(run("--stock-plan-build").exitCode).toBe(17);
   });
 });
+
+test.each([["x86_64", "amd64"], ["aarch64", "arm64"]])(
+  "stock replay stages only the native %s controls and the common reviewed modules",
+  (machine, cpu) => {
+    prusaLauncher(`
+case "$1" in
+  build)
+    test "$2 $3" = "--platform linux/${cpu}"
+    for context do :; done
+    src=engines/prusaslicer
+    if [ "${cpu}" = amd64 ]; then
+      cmp "$src/stock/amd64/candidate.sha256" "$context/candidate.sha256"
+      cmp "$src/stock/amd64/config-reference.sha256" "$context/config-reference.sha256"
+      cmp "$src/stock/amd64/stock-reference.sha256" "$context/stock/stock-reference.sha256"
+      ! cmp -s "$src/candidate.sha256" "$context/candidate.sha256" || exit 3
+    else
+      cmp "$src/candidate.sha256" "$context/candidate.sha256"
+      cmp "$src/config/config-reference.sha256" "$context/config-reference.sha256"
+      cmp "$src/stock/stock-reference.sha256" "$context/stock/stock-reference.sha256"
+    fi
+    for file in config/config.sha256 config/measurements.json config/snapshots.json stock/plan-stock.sha256; do
+      cmp "$src/$file" "$context/$file"
+    done
+    case "$5" in
+      browser-stock) echo "$5" > "$9" ;;
+      stock-replay) echo "$5" > "$7" ;;
+      *) exit 4 ;;
+    esac ;;
+  run)
+    case "$*" in
+      *"--platform linux/${cpu} "*"--log-driver none stock-replay") exit 31 ;;
+      *) exit 5 ;;
+    esac ;;
+  image) test "$2" = rm ;;
+  *) exit 6 ;;
+esac
+`, run => {
+      expect(run("--stock-plan").exitCode).toBe(31);
+    }, "exit 0", machine);
+  },
+);
 
 test.each(["surface", "pattern", "singleton"])("%s replay runs both locked images and transfers native fixtures", pair => {
   const native = pair === "singleton" ? "pattern" : pair;
@@ -556,7 +640,12 @@ case "$1" in
                     *"--log-driver none stock-replay") echo private ;;
                     *) exit 2 ;;
                 esac ;;
-            browser-stock) test "$(cat)" = "frames
+            browser-stock)
+                case "$*" in
+                    *"--platform linux/arm64 "*"--network none --read-only "*"EXPECTED_ARCH=arm64 "*) ;;
+                    *) exit 25 ;;
+                esac
+                test "$(cat)" = "frames
 plans" ;;
             *) exit 2 ;;
         esac
@@ -570,7 +659,8 @@ esac
     expect(result.stdout.toString()).toBe("");
     const kind = mode === "stock-plan" ? "stock" : "config";
     const runs = kind === "stock" && code !== 19 ? 3 : 2;
-    expect(result.stderr.toString()).toBe(`${kind}-replay\n`.repeat(runs) + (code ? "" : `browser-${kind}\n`));
+    const host = kind === "stock" ? "Native stock comparison: linux/arm64\n" : "";
+    expect(result.stderr.toString()).toBe(host + `${kind}-replay\n`.repeat(runs) + (code ? "" : `browser-${kind}\n`));
   }, `
 if [ "$2" = -m ]; then
     test "$3" = engines.prusaslicer.config.snapshot

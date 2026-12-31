@@ -41,15 +41,24 @@ async function comparePlan(input, run, code, label, x, log) {
   const output = await run(code);
   if (!Buffer.isBuffer(output)) throw Error(`${label}: ${output}`);
   const exact = native.equals(output);
+  const sha256 = hash(output);
   log("stock plan", JSON.stringify({
-    label, layers: layers.length, exact, bytes: output.length, sha256: hash(output),
+    label, layers: layers.length, exact, bytes: output.length, sha256,
     ...(!exact && { nativeBytes: native.length, nativeSha256: hash(native), ...drift(layers, native, output) }),
   }));
-  return exact;
+  return exact ? sha256 : null;
+}
+
+// The ordered, newline-terminated list of ten plan hashes from #173.
+// An identical regression in both the native and WASM planners must fail.
+export function verifyStockDigests(digests) {
+  if (hash(digests.join("\n") + "\n") !== "ba44c941376e86b7c79f79f9fa38a3f102156366775e96498162bc14f730b313")
+    throw Error("stock plan control differs from #173");
 }
 
 export async function compareStock(input, run, selection, log = console.log) {
   const failures = [];
+  const digests = [];
   for (let code = 0; code < 12; ++code) {
     const { model, format } = selection(code % 6);
     const x = code < 6 ? 33 : 175;
@@ -58,9 +67,12 @@ export async function compareStock(input, run, selection, log = console.log) {
       if (model !== "MINIIS" || await run(code) !== "outside bed")
         throw Error(`${label}: expected MINI bed refusal (-3)`);
       log(`stock plan ${label}: outside bed (-3)`);
-    } else if (!await comparePlan(input, run, code, label, x, log)) {
-      failures.push(label);
+    } else {
+      const digest = await comparePlan(input, run, code, label, x, log);
+      if (digest) digests.push(digest);
+      else failures.push(label);
     }
   }
   if (failures.length) throw Error(`stock plan drift: ${failures.join(", ")}`);
+  return digests;
 }

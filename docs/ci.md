@@ -117,8 +117,8 @@ gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
   source, catalog and compiler identities before reviewing any new pin.
   This manual check does not replace the SDK replay on affected changes.
 - Prusa builds only. Compare the four locked planner WASM identities across
-  CPUs, and the five native identities within each CPU. The AMD64 native
-  hashes are proposals, not permission to run an unreviewed executable.
+  CPUs and the five native identities within each CPU. `prusa-stock-plan`
+  separately executes the locked comparisons on both.
 
 The [comparator](../tools/ci/native_engines.py) rejects a missing job,
 repeated runner name, changed portable result or inconsistent host build.
@@ -137,17 +137,21 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 ```
 
 Check the run's commit SHA, not just the branch name. Except for the
-[paired diagnostics](#native-engine-comparisons), each dispatch gets
-a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `bambu-release`)
+[paired diagnostics](#native-engine-comparisons) and `prusa-stock-plan`, each dispatch gets
+a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `*-release`
+and `orca-reference-amd64`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
-individual timeouts or memory budgets. Only the vendor release controls
-for Bambu, Snapmaker and ELEGOO use amd64 translation. Do not treat their
-timings as native measurements.
+individual timeouts or memory budgets. The release-only jobs run the
+manufacturer's AMD64 CLI directly, with no emulation or source build.
+Separate ARM64 source comparisons still use translation for their AMD64
+vendor controls. Do not use those timings as native measurements or
+substitute a CLI result for a browser or source comparison.
 
 | `experiment` | Evidence |
 | --- | --- |
 | `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
+| `orca-reference-amd64` | Run the [locked AMD64 pair/nine driver](../engines/orca-adapter/verify-reference.sh) offline. No browser, application checkout or release CLI. Check settings verification separately for each plate. |
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
 | `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
@@ -163,6 +167,8 @@ timings as native measurements.
 | `bambu-core` | Three [headless source launches](../engines/bambu-studio/core/README.md#source-repeatability) on native ARM64, then propose an observer digest without executing it |
 | `bambu-observer` | Require the separate [observer lock](../engines/bambu-studio/core/README.md#controlled-source-comparison) after the source series and compare writer, zero and box-center X seeds; no AppImage or QEMU |
 | `bambu-release` | Same original-profile Bambu CLI controls on native amd64, no source build or QEMU |
+| `snapmaker-release` | [Snapmaker Orca U1](../engines/snapmaker-orca/README.md#manufacturer-only) release CLI twice on native AMD64; both receipts must match `native.json` |
+| `elegoo-release` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) release CLI on native AMD64; require the separate `ECC.json` and `ECC2.json` receipts |
 | `prusa` | [PrusaSlicer](../engines/prusaslicer/README.md) `--wasm` |
 | `prusa-optimized-build` | Apply the pinned SDK's [post-link optimizer](../engines/prusaslicer/README.md#optimized-planner-build-only) to the verified Prusa planner and print a proposed digest only |
 | `prusa-optimized` | Require the [reviewed optimized planner](../engines/prusaslicer/README.md#optimized-planner-replay) and replay the same native and browser checks, including the five expected refusals and seven-pass watchdog |
@@ -180,7 +186,7 @@ timings as native measurements.
 | `prusa-config-wasm-build` | Verify the compiler control, then propose a [configuration-only WASM](../engines/prusaslicer/README.md#configuration-wasm-build-only) checksum without instantiating it |
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
-| `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
+| `prusa-stock-plan` | Run the [locked stock planner](../engines/prusaslicer/README.md#stock-planner-replay) on native AMD64 and ARM64 after configuration checks; require ten exact 15-layer plans matching both the host reference and #173, and two MINI-specific bed refusals |
 | `prusa-export-link` | Verify the [export link baseline and add upstream motion units](../engines/prusaslicer/README.md#export-dependencies-link-only) to the strict WASM link; text inventory only, no exporter execution |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
