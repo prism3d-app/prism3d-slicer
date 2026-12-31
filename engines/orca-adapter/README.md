@@ -89,6 +89,38 @@ Only generated geometry enters the browser and native tests. Keep the
 JSON and the launcher's `target/orca-cli.*` local. No live hardware,
 printer credentials, uploaded assets or third-party engine services.
 
+## Native pair/nine identity only
+
+To measure the **executable**, not its output, run one command on each
+matching native Linux host with Python 3.11+ and Docker BuildKit/buildx.
+Repeat on two clean runners per architecture at the same revision.
+No APP checkout, Bun install, browser, fixture or translation is needed.
+
+```sh
+sh engines/orca-adapter/build.sh --arm64-reference-build
+sh engines/orca-adapter/build.sh --amd64-reference-build
+```
+
+Each successful build prints one `SHA256  native-build/reference` line to
+stdout. ARM64 must match the [existing pair/nine lock](capacity.py).
+AMD64 reports a **proposal**, never a replacement ARM64 pin. Compare the
+two results **within** each architecture. Inspect stderr for the upstream
+revision, SDK image leaf, target, staged recipe, patch and source hashes,
+Ninja build plan and catalog. Investigate differences rather than using a
+log as a lock. Unlike the common wasm32 module, native ELF files for the
+two processors must differ.
+
+The [build-only recipe](reference_build.py) takes the compilation steps
+from verified copies of the frozen core, wipe and [plate](reference.Dockerfile)
+recipes. It preserves the separate native prefix, release flags, three
+contraction sites, fillet change and the two-tool and nine-knurl driver.
+The AMD64 copy selects the matching emsdk leaf, Clang target
+`x86_64-linux-gnu` and CMake processor guard. Both check the BuildKit host
+and ELF machine. No reference, including the earlier control drivers,
+is invoked. Only checksums leave the build. An executable identity is
+not native slice evidence, a capacity result or permission to execute
+an unreviewed binary. AMD64 comparisons remain blocked.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the

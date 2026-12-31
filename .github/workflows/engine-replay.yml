@@ -10,6 +10,7 @@ on:
         required: true
         options:
           - orca-sdk-native
+          - orca-reference-native
           - prusa-stock-native
           - orca-sdk
           - orca-capacity
@@ -65,13 +66,13 @@ permissions:
 
 jobs:
   native:
-    if: inputs.experiment == 'orca-sdk-native' || inputs.experiment == 'prusa-stock-native'
+    if: endsWith(inputs.experiment, '-native')
     uses: ./.github/workflows/native-engines.yml
     with:
-      engine: ${{ inputs.experiment == 'orca-sdk-native' && 'orca-sdk' || 'prusa-stock' }}
+      engine: ${{ inputs.experiment }}
 
   replay:
-    if: inputs.experiment != 'orca-sdk-native' && inputs.experiment != 'prusa-stock-native'
+    if: "!endsWith(inputs.experiment, '-native')"
     timeout-minutes: 240
     strategy:
       fail-fast: false

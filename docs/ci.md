@@ -101,6 +101,7 @@ these dispatches runs **two fresh jobs per CPU** instead of one:
 
 ```sh
 gh workflow run engine-replay.yml --ref main -f experiment=orca-sdk-native
+gh workflow run engine-replay.yml --ref main -f experiment=orca-reference-native
 gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
 ```
 
@@ -109,6 +110,12 @@ gh workflow run engine-replay.yml --ref main -f experiment=prusa-stock-native
   normalized G-code, estimates and warnings. Read scratch, memory and the
   wide-plate times per runner; times and timestamped file hashes are not
   reproducibility keys. No native CLI comparison or capacity qualification.
+- `orca-reference-native` builds the [pair/nine reference](../engines/orca-adapter/README.md#native-pairnine-identity-only)
+  without launching it. Compare executable digests within each CPU pair
+  and common source inputs across pairs. ARM64 must reproduce its reviewed
+  lock; AMD64 must differ and is only a proposal. Check the logged patch,
+  source, catalog and compiler identities before reviewing any new pin.
+  This manual check does not replace the SDK replay on affected changes.
 - Prusa builds only. Compare the four locked planner WASM identities across
   CPUs and the five native identities within each CPU. `prusa-stock-plan`
   separately executes the locked comparisons on both.
