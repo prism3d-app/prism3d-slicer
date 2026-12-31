@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from importlib import import_module
 from pathlib import Path
+from unittest.mock import patch
 
 trace = import_module("engines.orca-adapter.stream_trace")
 
@@ -97,3 +98,52 @@ class NativeStreams(unittest.TestCase):
         for data in (b"G1 " + b"X" * 65536, b";LAYER_CHANGE\n" * 701, b"G1 X0\0\n"):
             with self.assertRaises(ValueError):
                 self.rows(data)
+
+    def test_measure_only_requested_words_after_complete_layer_identity(self):
+        commands = b"G1 F9741.909\nG1 X-0.001 Y2.34 E0.00001\nG1 X9 Y1 E0.03\n"
+        data = b";LAYER_CHANGE\n" * 2 + commands
+        controls = {("pair", 2): ({hashlib.sha256(commands).hexdigest()}, {1: "F", 2: "XE"})}
+        with patch.dict(trace.SAMPLES, controls):
+            output = io.StringIO()
+            self.path.write_bytes(data.replace(b"F9741.909", b"F9741.909 ; PRIVATE"))
+            trace.emit(self.path, "pair", output)
+            lines = output.getvalue().splitlines()
+            samples = [json.loads(s.removeprefix("native sample ")) for s in lines
+                       if s.startswith("native sample ")]
+            self.assertEqual(samples, [
+                {"plate": "pair", "layer": 2, "ordinal": 1, "words": {"F": "9741.909"}},
+                {"plate": "pair", "layer": 2, "ordinal": 2, "words": {"X": "-0.001", "E": "0.00001"}},
+            ])
+            self.assertNotIn("PRIVATE", output.getvalue())
+            self.assertNotIn("G1 ", output.getvalue())
+            self.assertNotIn("2.34", output.getvalue())
+            # A later command changed: even the earlier samples must be withheld.
+            self.path.write_bytes(data + b"G1 X10\n")
+            output = io.StringIO()
+            trace.emit(self.path, "pair", output)
+            self.assertNotIn("native sample ", output.getvalue())
+            self.assertIn("native stream ", output.getvalue())
+
+    def test_one_explicit_axis_is_enough_for_xy_but_not_for_extrusion(self):
+        self.assertEqual(trace.measure(b"G1 Y1 E.01", "XYE"), {"Y": "1", "E": ".01"})
+        self.assertIsNone(trace.measure(b"G1 Y1", "XYE"))
+        self.assertIsNone(trace.measure(b"G1 E.01", "XYE"))
+
+    def test_incomplete_selection_rejects_entire_known_layer_before_logging_numbers(self):
+        commands = b"G1 F100\nG1 X3\n"
+        self.path.write_bytes(b";LAYER_CHANGE\n" * 2 + commands)
+        controls = {("pair", 2): ({hashlib.sha256(commands).hexdigest()}, {1: "F", 2: "E"})}
+        output = io.StringIO()
+        with patch.dict(trace.SAMPLES, controls), self.assertRaisesRegex(ValueError, "incomplete"):
+            trace.emit(self.path, "pair", output)
+        self.assertNotIn("native sample ", output.getvalue())
+
+    def test_unknown_layers_and_malformed_words_never_produce_numeric_samples(self):
+        for command in (b"G1 F100", b"M73 P2", b"G1 X1 X2", b"G1 Xnan", b"G1 X1e2", b"G1 X1 PRIVATE",
+                        b"G1 X\xff", b"G1 X" + b"1" * 32, b"G1 X1" + b" " * 192):
+            with self.subTest(command=command):
+                self.assertIsNone(trace.measure(command, "X"))
+        output = io.StringIO()
+        self.path.write_bytes(self.data)
+        trace.emit(self.path, "pair", output)
+        self.assertNotIn("native sample ", output.getvalue())

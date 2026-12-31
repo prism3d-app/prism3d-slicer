@@ -168,7 +168,8 @@ no network, 256 MiB temporary storage, a 160 MiB file limit, 60 s for
 a temporary directory. The report checks both placed box meshes, the
 nine-knurl mesh, output sizes, complete timestamp-normalized exports and
 exactly one `1000C001` processor warning per case. A mismatch exits
-nonzero and reports diagnostic hashes, not settings or G-code.
+nonzero. Diagnostics include hashes and selected numeric samples from
+known synthetic layers, never raw commands or settings.
 
 The [AMD64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52875089802/job/163689810486)
 at `9391ed78` differed from both full-output controls: 448,938 vs
@@ -203,6 +204,23 @@ change; do not interpret all subsequent changes as independent if a
 command was added or removed. Only `pair` layer 2 and `nine` layers
 1, 4 and 29 are traced, with at most 64 rows per batch. No raw commands,
 comment text or settings values leave the runner.
+
+At `6b8c712c`, the [ARM64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52886706772/job/163728598859)
+and [AMD64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52886720226/job/163728648064)
+traces located four explicit feed changes on `pair` layer 2. On `nine`
+layer 1 the progress updates moved, but the ordered M73 and non-M73
+streams each matched separately. On layer 4 the first changed extrusion
+and XY words were in sparse infill at commands 562 and 589. On layer 29
+the ARM64 path contained an extra sparse infill point at command 10,480.
+
+`native sample` reports selected decimal words at 19 one-based command
+ordinals across these three motion layers, including progress commands
+when counting. Only a complete layer command hash from the two runs
+above permits numeric logging. Compare F, E and explicit X/Y values as
+decimals; don't assume an omitted axis is zero. Around the extra point,
+compare ARM64 10,481 with AMD64 10,480 before interpreting the extrusion
+change. These samples neither bound the worst difference over the plate
+nor establish a print tolerance. Both full export checks still apply.
 
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)

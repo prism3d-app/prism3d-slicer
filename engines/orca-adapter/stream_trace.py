@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from qualification.comparisons.orca import FEATURES
+from tools.ci.compare_orca_u1 import WORD
 
 # First changed command, first changed XY/E streams and first count
 # change from #197. Limit even a corrupt fixture to these four windows.
@@ -11,6 +12,48 @@ WINDOWS = {"pair": {2: 1024}, "nine": {1: 84000, 4: 6000, 29: 11000}}
 ROLES = {name.encode(): name for name in (*FEATURES, "Prime tower", "Bottom surface", "Top surface", "Brim")}
 OPCODES = {name.encode(): name for name in ("G0", "G1", "G2", "G3", "G92", "M73", "M106", "M107", "M204")}
 MOVES = (b"G0", b"G1", b"G2", b"G3")
+
+# #198 command-stream hashes identify the fixed synthetic layers only.
+# They never authorize a different export digest. Ordinals include M73.
+SAMPLES = {
+    ("pair", 2): ({
+        "757a4e8e173d148ccdec9942bca21efcf98a78eb9e194a267d5dda5a1b16119e",
+        "0f1747da28420a5d3fb4dce09bcb43127689101ecb2548e82b297b93c25741d0",
+    }, {68: "F", 643: "F", 650: "F", 662: "F"}),
+    ("nine", 4): ({
+        "5ad76f9e8facd5f4b31bdee901252c59ec5fddcb80267746defa686826e396ae",
+        "b8796f1e87243b15e61f609b3c93fa8d5dbc59f60833d22593b8487d4d8f05b9",
+    }, {265: "F", 436: "F", 562: "E", 571: "E", 589: "XY", 617: "XY", 618: "XY"}),
+    ("nine", 29): ({
+        "808f9eeb3858ca1c08dfeb01a4adba23e47d0882c7d57bedcc83e425e6b45bda",
+        "57336b144a0dd78d52b1580dfd51de33f651b9374f5b8c3a0762e4b3a240ac18",
+    }, {8: "E", 9: "E", 454: "XY", **dict.fromkeys(range(10479, 10484), "XYE")}),
+}
+
+
+def decimal_words(command):
+    if len(command) > 192 or not command.isascii():
+        return {}
+    parts = command.decode("ascii").split()
+    if parts[:1] != ["G1"]:
+        return {}
+    values = {}
+    for part in parts[1:]:
+        match = WORD.fullmatch(part)
+        if not match or len(part) > 32 or match[1] in values:
+            return {}
+        values[match[1]] = match[2]
+    return values
+
+
+def measure(command, fields):
+    """Keep exact decimal spellings for selected G1 words, never the source line."""
+    values = decimal_words(command)
+    # A move can specify just one axis; don't invent the other coordinate.
+    required = fields.replace("XY", "")
+    if not set(required) <= values.keys() or ("XY" in fields and values.keys().isdisjoint("XY")):
+        return None
+    return {field: values[field] for field in fields if field in values}
 
 
 def hint(data):
@@ -24,6 +67,8 @@ class Detail:
         self.limit = WINDOWS.get(name, {}).get(number, 0)
         self.batch = {"plate": name, "layer": number, "first": 1, "rows": []}
         self.output = output
+        self.identities, self.fields = SAMPLES.get((name, number), ((), {}))
+        self.samples = {}
         self.role = "other"
         self.wipe = False
 
@@ -37,8 +82,11 @@ class Detail:
 
     def add(self, command, opcode, args, xy):
         rows = self.batch["rows"]
-        if self.batch["first"] + len(rows) > self.limit:
+        ordinal = self.batch["first"] + len(rows)
+        if ordinal > self.limit:
             raise ValueError("native detail limit exceeded")
+        if ordinal in self.fields:
+            self.samples[ordinal] = measure(command, self.fields[ordinal])
         role = "wipe" if self.wipe else self.role
         extrusion = b" ".join(w for w in args if w.startswith(b"E"))
         feed = b" ".join(w for w in args if w.startswith(b"F"))
@@ -52,6 +100,17 @@ class Detail:
             print("native detail", json.dumps(self.batch, separators=(",", ":")), file=self.output)
             self.batch["first"] += len(rows)
             rows.clear()
+
+    def finish(self, commands):
+        self.flush()
+        if commands not in self.identities:
+            return
+        if self.samples.keys() != self.fields.keys() or not all(self.samples.values()):
+            raise ValueError("incomplete native motion samples")
+        for ordinal, words in self.samples.items():
+            row = {"plate": self.batch["plate"], "layer": self.batch["layer"],
+                   "ordinal": ordinal, "words": words}
+            print("native sample", json.dumps(row, separators=(",", ":")), file=self.output)
 
 
 class Layer:
@@ -89,10 +148,11 @@ class Layer:
                 self.extrusion.update(word + b"\n")
 
     def summary(self, name, number):
-        self.detail.flush()
+        commands = self.commands.hexdigest()
+        self.detail.finish(commands)
         return {
             "plate": name, "layer": number, "count": self.count,
-            "commands": self.commands.hexdigest(),
+            "commands": commands,
             "xy": self.xy.hexdigest(), "extrusion": self.extrusion.hexdigest(),
         }
 
