@@ -1,4 +1,4 @@
-// Diagnostic for the fixed U1 exports only. No inferred modal axes or tolerances.
+// Diagnostic for the fixed U1 exports only. No numeric tolerances.
 const marker = Buffer.from("\n;LAYER_CHANGE\n");
 const scale = 100_000;
 
@@ -22,12 +22,16 @@ export async function copyDownload(handle) {
 function* layers(bytes) {
   let at = bytes.indexOf(marker);
   if (at < 0) throw Error("missing layer marker");
+  // Preserve XY state across layers, never between files. Startup can
+  // establish the first position but contributes no measured endpoints.
+  const position = { relative: false };
+  parseSection(bytes, 0, at, position, 0);
+  let number = 0;
   while (at >= 0) {
     const start = at + marker.length;
     at = bytes.indexOf(marker, start - 1);
     const end = at < 0 ? bytes.length : at;
-    if (end - start > 8 * 1024 ** 2) throw Error("oversized motion layer");
-    yield parseLayer(bytes.toString("latin1", start, end));
+    yield parseSection(bytes, start, end, position, ++number);
   }
 }
 
@@ -40,39 +44,73 @@ function words(args) {
     }
     const value = Number(token.slice(1));
     if (Math.abs(value) > 1_000_000) throw Error("move outside diagnostic range");
-    values[axis] = value;
+    values[axis] = Math.round(value * scale);
   }
   return values;
 }
 
-function move(layer, args) {
+function coordinate(previous, word, relative) {
+  const next = relative ? previous + (word ?? 0) : word ?? previous;
+  if (!Number.isSafeInteger(next)) throw Error("unknown XY coordinate");
+  return next;
+}
+
+function move(layer, position, args) {
   const { X, Y, Z, E, F } = words(args);
-  if ((X === undefined) !== (Y === undefined)) throw Error("partial XY move");
-  if (X !== undefined) {
+  if (X !== undefined || Y !== undefined) {
+    position.x = coordinate(position.x, X, position.relative);
+    position.y = coordinate(position.y, Y, position.relative);
+    const x = position.x / scale, y = position.y / scale;
     const last = layer.points.at(-1);
-    if (last) layer.length += Math.hypot(X - last.x, Y - last.y);
-    layer.points.push({ x: X, y: Y, distance: layer.length });
+    if (last) layer.length += Math.hypot(x - last.x, y - last.y);
+    layer.points.push({ x, y, distance: layer.length });
   }
-  if (E !== undefined) layer.extrusion += Math.round(E * scale);
-  if (F !== undefined) layer.feeds.push(Math.round(F * scale));
+  if (E !== undefined) layer.extrusion += E;
+  if (F !== undefined) layer.feeds.push(F);
   if (Z !== undefined) layer.other.push(`Z${Z}`);
 }
 
-function consume(layer, command) {
-  const [op, ...args] = command.split(/\s+/);
-  if (op === "G1") move(layer, args);
-  else if (op === "M73") layer.progress.push(command);
-  else if (/^G0*[0123]$/i.test(op)) throw Error("unsupported motion opcode");
-  else layer.other.push(command);
+function home(position, args) {
+  // G28 with no axes homes all. A Z-only home preserves both XY axes.
+  const axes = args.map(word => word[0]).filter(axis => "XYZ".includes(axis));
+  if (!axes.length || axes.includes("X")) position.x = undefined;
+  if (!axes.length || axes.includes("Y")) position.y = undefined;
 }
 
-function parseLayer(text) {
-  const layer = { points: [], length: 0, feeds: [], extrusion: 0, progress: [], other: [] };
-  for (const line of text.split("\n")) {
-    const command = line.split(";", 1)[0].trim();
-    if (command) consume(layer, command);
+function positioning(position, op, args) {
+  if (op === "G90" || op === "G91") position.relative = op === "G91";
+  if (op === "G28") home(position, args);
+  if (op === "G92" && (!args.length || args.some(word => /^[XY]/i.test(word)))) {
+    throw Error("unsupported XY reset");
   }
-  if (!layer.points.length || !Number.isSafeInteger(layer.extrusion)) throw Error("invalid layer path");
+}
+
+function consume(layer, position, command, startup) {
+  const [op, ...args] = command.split(/\s+/);
+  if (op === "G1" || (startup && op === "G0")) move(layer, position, args);
+  else if (op === "M73") layer.progress.push(command);
+  else if (/^G0*[0123]$/i.test(op)) throw Error("unsupported motion opcode");
+  else {
+    positioning(position, op, args);
+    layer.other.push(command);
+  }
+}
+
+function parseSection(bytes, start, end, position, number) {
+  if (end - start > 8 * 1024 ** 2) throw Error("oversized motion layer");
+  const text = bytes.toString("latin1", start, end);
+  const layer = { points: [], length: 0, feeds: [], extrusion: 0, progress: [], other: [] };
+  for (const [index, line] of text.split("\n").entries()) {
+    const command = line.split(";", 1)[0].trim();
+    if (!command) continue;
+    try {
+      consume(layer, position, command, number === 0);
+    } catch (error) {
+      throw Error(`motion layer ${number}, line ${index + 1}: ${error.message}`);
+    }
+  }
+  if (number && !layer.points.length) throw Error("invalid layer path");
+  if (!Number.isSafeInteger(layer.extrusion)) throw Error("invalid layer extrusion");
   return layer;
 }
 
