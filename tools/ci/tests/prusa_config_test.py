@@ -5,7 +5,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,6 +36,14 @@ def settings(selection, binary, *, keys=9):
         "start_gcode": words(3, 0, 0) + text("PRIVATE\n::error::\0"),
         "overrides": words(0x4005, 1, 2, 1, 0) + struct.pack("<dI", 1.25, 1),
     }
+    if keys == 374:
+        options.update({
+            "end_gcode": words(3, 0, 0) + text(""),
+            "start_filament_gcode": words(0x4003, 0, 1, 0) + text(""),
+            "end_filament_gcode": words(0x4003, 0, 1, 0) + text(model + "opaque;\n{1+2}"),
+            "before_layer_gcode": words(3, 0, 0) + text("µ\r\n"),
+            "layer_gcode": words(3, 0, 0, 3) + b"\xff\0 ",
+        })
     for i in range(keys - len(options)):
         options[f"synthetic_{i}"] = words(2, 0, 0, i)
     return options
@@ -171,9 +179,13 @@ class PrusaSnapshot(unittest.TestCase):
     def setUp(self):
         self.report = io.StringIO()
         self.enterContext(redirect_stdout(self.report))
+        self.enterContext(redirect_stderr(self.report))
         self.bundle = synthetic_catalog()
         data = stream(keys=374)
         self.results = compare(data, data)
+        self.pin_synthetic_records()
+
+    def pin_synthetic_records(self):
         # Independent test-only references. Never regenerate the real measurements.
         rows = {}
         for row, pair in self.results.items():
@@ -184,21 +196,90 @@ class PrusaSnapshot(unittest.TestCase):
                 "bgcode": hashlib.sha256(pair["bgcode"]).hexdigest(),
             }
         self.enterContext(patch.dict(snapshot.MEASURED, rows=rows))
+        pins = {
+            row[0]: {mode: hashlib.sha256(snapshot.header(row, mode) + data).hexdigest()
+                     for mode, data in pair.items()}
+            for row, pair in self.results.items()
+        }
+        self.enterContext(patch.dict(snapshot.SNAPSHOTS, pins))
 
     def tearDown(self):
         self.assertNotIn("PRIVATE", self.report.getvalue())
+        self.assertNotIn("opaque", self.report.getvalue())
+
+    def test_snapshot_inventory_hashes_exact_string_bytes_including_empty_slots(self):
+        snapshot.exercise(self.bundle, self.results)
+        expected = []
+        for model, *_ in STOCK:
+            fields = (
+                ("start_gcode", "scalar", b"PRIVATE\n::error::\0"),
+                ("end_gcode", "scalar", b""),
+                ("start_filament_gcode", "0", b""),
+                ("end_filament_gcode", "0", model.encode() + b"opaque;\n{1+2}"),
+                ("before_layer_gcode", "scalar", "µ\r\n".encode()),
+                ("layer_gcode", "scalar", b"\xff\0 "),
+            )
+            expected.extend(
+                f"stock template {model} {mode} key={key} slot={slot} "
+                f"bytes={len(value)} sha256={hashlib.sha256(value).hexdigest()}"
+                for mode in ("gcode", "bgcode") for key, slot, value in fields
+            )
+        lines = self.report.getvalue().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("stock template ")], expected)
+        self.assertEqual(lines[-36:], expected)
+
+    def test_no_inventory_on_late_envelope_or_payload_drift(self):
+        row = STOCK[-1]
+        with patch.dict(snapshot.SNAPSHOTS[row[0]], bgcode="0" * 64):
+            with self.assertRaisesRegex(ValueError, "snapshot digest"):
+                snapshot.exercise(self.bundle, self.results)
+        data = self.results[row]["bgcode"].replace(b"PRIVATE", b"CHANGED")
+        with patch.dict(self.results[row], bgcode=data):
+            with self.assertRaisesRegex(ValueError, "settings drift"):
+                snapshot.exercise(self.bundle, self.results)
+        self.assertNotIn("stock template ", self.report.getvalue())
+
+    def test_inventory_refuses_wrong_template_shapes_even_with_matching_pins(self):
+        row = STOCK[-1]
+        for key, value in (
+            ("start_gcode", None),
+            ("end_gcode", words(8, 0, 0, 1)),
+            ("layer_gcode", words(0x4003, 0, 1, 0) + text("PRIVATE")),
+            ("start_filament_gcode", words(3, 0, 0) + text("PRIVATE")),
+            ("end_filament_gcode", words(0x4003, 0, 0)),
+            ("end_filament_gcode", words(0x4003, 0, 2) + (words(0) + text("")) * 2),
+        ):
+            for binary, mode in enumerate(("gcode", "bgcode")):
+                options = settings(row, binary, keys=374)
+                if value is None:
+                    options["other_key"] = options.pop(key)
+                else:
+                    options[key] = value
+                self.results[row][mode] = encode(options)
+            self.pin_synthetic_records()
+            with self.assertRaisesRegex(ValueError, key):
+                snapshot.exercise(self.bundle, self.results)
+        self.assertNotIn("stock template ", self.report.getvalue())
+
+    def test_fingerprint_requires_one_complete_non_nullable_string_record(self):
+        valid = words(3, 0, 0) + text("PRIVATE")
+        for bad in (valid[:-1], valid + b"x", words(3, 1, 0) + text(""), words(3, 0, 1)):
+            with self.assertRaises(ValueError):
+                snapshot.template_fingerprint("start_gcode", 3, bad)
 
     def test_round_trip_one_selection_at_a_time(self):
         transfer = io.BytesIO()
         snapshot.exercise(self.bundle, self.results, transfer)
         transfer.seek(0)
         self.assertEqual(self.report.getvalue().count("snapshotSha256="), 6)
+        self.assertNotIn("stock template ", self.report.getvalue())
         for row, pair in self.results.items():
             for mode, data in pair.items():
                 packet = snapshot.generate(row, mode, data)
                 self.assertLessEqual(len(packet), 32 * 1024)
                 self.assertEqual(packet.count(b"PRIVATE"), 1)
-                self.assertEqual(snapshot.select(row, mode, packet), data)
+                selected, _ = snapshot.select(row, mode, packet)
+                self.assertEqual(selected, data)
                 for frame in (packet, data):
                     self.assertEqual(transfer.read(4), words(len(frame)))
                     self.assertEqual(transfer.read(len(frame)), frame)
