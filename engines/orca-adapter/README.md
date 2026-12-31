@@ -266,13 +266,20 @@ the reviewed normalized controls also reproduced by **native ARM64**.
 This is an SDK/native comparison on AMD64, not execution of an ARM binary.
 
 The [comparison](motion.mjs) projects each printed layer onto the ordered
-G1 endpoints with explicit X and Y, including travel and wipes. Compare
-the two polylines at equal fractions of their respective total XY lengths.
+G1 endpoints with X or Y, including travel and wipes. The [first replay](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52901613295)
+stopped on a single-axis move before reporting any measurements. Track
+position separately for each export. Startup G0/G1 moves can establish
+position but do not contribute to the measured layers. Carry coordinates
+across layer markers, respecting G90/G91. An omitted axis stays fixed;
+G92 E0 does not reset XY. Homing invalidates the affected coordinates
+until they are explicitly positioned again.
+
+Compare the two polylines at equal fractions of their total XY lengths.
 Between consecutive vertex fractions from either side, the displacement
 vector varies linearly, so the maximum distance occurs at a breakpoint.
 This includes extra intermediate vertices without shifting all subsequent
 command indices. A stationary path stays at its only location. Reject
-missing layers, partial axes, arcs and unsupported G1 words.
+missing layers, unknown coordinates, XY resets, arcs and unsupported G1 words.
 
 Each `motion` row reports the largest such separation (`maxDistanceMm`,
 one-based `maxDistanceLayer`), largest absolute layer length difference,

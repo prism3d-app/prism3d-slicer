@@ -53,8 +53,46 @@ test("separate progress placement, feed, signed E totals and other command chang
   expect(compareMotion(left, file(start))).toMatchObject({ unequalFeedCounts: 1, progressPayloadLayers: 1 });
 });
 
+test("one-axis travel and wipes retain the other coordinate through E resets and layer changes", () => {
+  const partial = file("G1 X10 Y30\nG1 X12 E.1\nG92 E0\nG1 Z.4", "G1 Y31\nG1 F100\nG1 X8 E-.5");
+  const full = file("G1 X10 Y30\nG1 X12 Y30 E.1\nG92 E0\nG1 Z.4", "G1 X12 Y31\nG1 F100\nG1 X8 Y31 E-.5");
+  expect(compareMotion(full, partial)).toMatchObject({
+    maxDistanceMm: 0, maxLengthChangeMm: 0, controlPoints: 4, nativePoints: 4, maxLayerEChange: 0,
+  });
+  const shifted = file("G1 X10 Y30\nG1 X12 E.1", "G1 Y32\nG1 X8 E-.5");
+  expect(compareMotion(partial, shifted)).toMatchObject({ maxDistanceMm: 1, maxDistanceLayer: 2 });
+});
+
+test("U1 startup seeds position but not layer lengths, feed or extrusion", () => {
+  const primed = Buffer.from("G28 X Y\nG90\nG0 X5 Y17 Z.2 F100\nG1 X7 E.4\nG90\n;LAYER_CHANGE\nG1 Y16\nG1 X2\n");
+  expect(compareMotion(primed, file("G1 X7 Y16\nG1 X2 Y16"))).toMatchObject({
+    maxDistanceMm: 0, maxLengthChangeMm: 0, maxLayerEChange: 0, unequalFeedCounts: 0, controlPoints: 2,
+  });
+});
+
+test("relative XY starts from the previous position and G90 restores absolute positioning", () => {
+  const partial = file("G1 X.1 Y10\nG91\nG1 X.2", "G1 X-.1 Y-2 Z1\nG90\nG1 Y1");
+  const full = file("G1 X.1 Y10\nG1 X.3 Y10", "G1 X.2 Y8 Z1\nG1 X.2 Y1");
+  expect(compareMotion(partial, full)).toMatchObject({ maxDistanceMm: 0, maxLengthChangeMm: 0 });
+});
+
+test("only the homed axes need a fresh absolute position", () => {
+  const actual = file("G1 X2 Y8\nG28 Z\nG1 Y6\nG28 X\nG1 X3");
+  const expected = file("G1 X2 Y8\nG1 X2 Y6\nG1 X3 Y6");
+  expect(compareMotion(actual, expected).maxDistanceMm).toBe(0);
+  expect(() => compareMotion(expected, file("G1 X2 Y8\nG28 X\nG1 Y6"))).toThrow(
+    "motion layer 1, line 3: unknown XY coordinate",
+  );
+});
+
+test("unknown coordinates cannot be borrowed from the other export or guessed after homing", () => {
+  for (const bad of ["G1 X1", "G1 Y1", "G91\nG1 X1 Y2", `${start}\nG28\nG1 X1`, `${start}\nG92 X1\nG1 Y2`]) {
+    expect(() => compareMotion(file(start), file(bad))).toThrow();
+  }
+});
+
 test("reject incomplete paths and unsupported moves rather than underreporting displacement", () => {
-  for (const bad of ["G1 X1", "G1 X1 Ybad", "G2 X1 Y2", "G1 X1 X2 Y3", "G1 E1e2", "G1 E.000001"]) {
+  for (const bad of ["G1 X1 Ybad", "G2 X1 Y2", "G1 X1 X2 Y3", "G1 E1e2", "G1 E.000001"]) {
     expect(() => compareMotion(file(start), file(`${start}\n${bad}`))).toThrow();
   }
   for (const bad of [file(start, start), file("M73 P1"), Buffer.from("no layers")]) {
