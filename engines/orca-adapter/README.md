@@ -549,6 +549,36 @@ will **still exit nonzero** with seven full-export mismatches. Check each
 row rather than treating failure alone as evidence. Even a match does
 not replace an independent native reference or qualify the worker.
 
+### Observed reverse results
+
+The [native AMD64 run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52936395570/job/163891526406)
+at `3c7d3d065ce2cd9eac35ae4e6717ef3e5478121d` reproduced **all ten**
+predicted byte counts and timestamp-normalized SHA-256s. Only `both`
+matched both original exports (448,971 and 149,460,362 bytes). `width`
+also matched the pair, but on `nine` it changed 699 command layers
+without changing the XY or E projections relative to AMD64 `base`.
+`flow` alone changed XY and E on 693 `nine` layers starting at 4, but
+did not restore either complete export. The AVX-only driver reproduced
+both baseline discrepancies. The strict comparison failed on seven rows.
+
+This establishes sufficiency for these two fixtures on an FMA-capable
+AMD64 host. The unmodified AMD64 driver still disagrees. In particular,
+this does not justify requiring FMA on client machines, replacing the
+reference with `both`, or accepting a tolerance.
+
+To check the full negative result against the [ARM64 matrix](#arm64-contraction-replay):
+
+```sh
+mkdir -p target
+gh api repos/prism3d-app/prism3d-slicer/actions/jobs/163891526406/logs > target/fma.log
+python3 -B -m engines.orca-adapter.fma_results target/fma.log
+```
+
+The [offline check](fma_results.py) requires ten ordered records, their
+driver and output identities, all first/count projections and the exact
+failure list. Its `blocked` result is regression evidence only. The log
+cannot establish the host or prove that the execution guards ran.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the

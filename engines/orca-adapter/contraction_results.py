@@ -65,32 +65,40 @@ def contrasts(digests):
     return result
 
 
-def records(log):
+def records(log, prefix):
     for raw in log:
         line = STAMP.sub("", raw.rstrip("\r\n"))
-        if line.startswith("contraction "):
-            yield json.loads(line.removeprefix("contraction "))
+        if line.startswith(prefix):
+            yield json.loads(line.removeprefix(prefix))
         elif line.startswith(FAILURE):
             yield line
 
 
-def verify(log):
-    rows = records(log)
-    digests = {"pair": {}, "nine": {}}
+def check_matrix(log, label, expected_rows):
+    rows = records(log, label + " ")
+    checked = []
     failures = []
-    for wanted in expected():
+    for wanted in expected_rows:
         row = next(rows, None)
         key = f'{wanted["mode"]}/{wanted["plate"]}'
         # JSON booleans must not compare equal to Python integers.
         if json.dumps(row, sort_keys=True) != json.dumps(wanted, sort_keys=True):
-            raise ValueError(f"missing or changed contraction evidence at {key}")
-        digests[row["plate"]][row["mode"]] = row["normalized"]
+            raise ValueError(f"missing or changed {label} evidence at {key}")
+        checked.append(row)
         if not row["matchesControl"]:
             failures.append(key)
     if next(rows, None) != FAILURE + ", ".join(failures) or next(rows, None) is not None:
         raise ValueError("expected one complete failed comparison")
+    return checked, len(failures)
+
+
+def verify(log):
+    rows, mismatches = check_matrix(log, "contraction", expected())
+    digests = {"pair": {}, "nine": {}}
+    for row in rows:
+        digests[row["plate"]][row["mode"]] = row["normalized"]
     return {
-        "status": "blocked", "mismatches": len(failures),
+        "status": "blocked", "mismatches": mismatches,
         **{name: contrasts(values) for name, values in digests.items()},
     }
 
