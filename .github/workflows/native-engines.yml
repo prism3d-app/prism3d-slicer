@@ -39,15 +39,19 @@ jobs:
           test "$(docker info --format '{{.CgroupVersion}}')" = 2
           docker buildx version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: startsWith(inputs.engine, 'orca-sdk')
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
+        if: startsWith(inputs.engine, 'orca-sdk')
       - id: measure
         env:
           ENGINE: ${{ inputs.engine }}
           ARCH: ${{ matrix.arch }}
           REPLICA: ${{ matrix.replica }}
         run: |
+          # Manual experiments carry a -native suffix; PRs pass the engine key.
+          ENGINE=${ENGINE%-native}
           report=$(mktemp)
           trap 'rm -f "$report"' EXIT
           sh tools/ci/native-replay.sh "$ENGINE" "$ARCH" > "$report"

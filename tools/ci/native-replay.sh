@@ -1,5 +1,5 @@
 #!/bin/sh
-# Only the short, app-independent SDK replay or the stock build measurement.
+# Only the short, app-independent SDK replay or build-only measurements.
 set -eu
 [ "$#" = 2 ] || exit 2
 case "$1:$2" in
@@ -9,6 +9,8 @@ case "$1:$2" in
             exec sh engines/orca-adapter/verify.sh --amd64
         fi
         exec sh engines/orca-adapter/verify.sh ;;
+    orca-reference:amd64|orca-reference:arm64)
+        exec sh engines/orca-adapter/build.sh "--$2-reference-build" ;;
     prusa-stock:amd64|prusa-stock:arm64)
         exec sh engines/prusaslicer/verify.sh "--$2-stock-build" ;;
     *) exit 2 ;;
