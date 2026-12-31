@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.yml").text());
 const commands = {
+  "orca-contraction-build": "engines/orca-adapter/contraction-build.sh",
   "orca-sdk": "engines/orca-adapter/verify.sh",
   "orca-reference-amd64": "engines/orca-adapter/verify-reference.sh --amd64",
   "orca-reference-arm64": "engines/orca-adapter/verify-reference.sh --arm64",
@@ -137,6 +138,16 @@ test("each manual option dispatches exactly its fixed experiment", () => {
       expect(result.stdout.toString()).not.toContain("raw capture");
     }
   }
+});
+
+test("the contraction matrix builds only on ARM64 without vendor translation or an app", () => {
+  const { strategy, steps } = workflow.jobs.replay;
+  expect(strategy.matrix.arch).not.toContain("orca-contraction-build");
+  expect(strategy.matrix.arch).toContain(`|| '["arm64"]'`);
+  expect(steps.find(step => step.uses?.startsWith("docker/setup-qemu-action@")).if).not.toContain("contraction");
+  expect(steps.find(step => step.with?.repository).if).not.toContain("contraction");
+  expect(replay(["orca-contraction-build", "APP"], {}).exitCode).toBe(2);
+  expect(replay(["orca-contraction-build"], {}, 17).exitCode).toBe(17);
 });
 
 test("native replay schedules both architectures without translation, an app checkout or a worker fallback", async () => {

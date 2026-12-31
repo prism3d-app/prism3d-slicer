@@ -258,6 +258,42 @@ at `fb4b7e03`. Both native runs must match the settings and mesh pins
 before emitting layer fingerprints. Even a successful run reports
 `blocked`, not release parity or qualification.
 
+## ARM64 contraction matrix (build only)
+
+At `f63eb223`, [ARM64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52896869193/job/163762020004)
+and [AMD64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52896869721/job/163762021196)
+each reproduced all 2,284 records from the prior measurements. The
+two-box traces matched the fused and separate predictions respectively
+for 112 of 120 width rows, 28 of 30 wall-flow rows, 14 complete wall
+feeds and 14 wipe speeds at the 12 mm³/s candidate cap. The predictions
+round to 9741.909 and 9741.910 mm/min, consistent with the observed
+0.001 mm/min change. They do not explain the sparse-infill path.
+
+Run `sh engines/orca-adapter/contraction-build.sh` on native Linux ARM64
+or dispatch `orca-contraction-build` twice on fresh runners at the same
+commit. No app, browser, fixture, translated execution or printer is
+involved. Start from the [reviewed build](reference-arm64.sha256);
+verify the recipe, all build records and the executable before changing
+anything. Keep the compiler target and sources fixed. ARM64 can switch
+contraction without adding CPU features to the AMD64 baseline.
+
+The [matrix](contraction.py) changes just one `-ffp-contract` setting
+between links. Read each three-bit name from left to right:
+
+| Bit | Translation unit | Hypothesis |
+| --- | --- | --- |
+| First | `VariableWidth.cpp` | Extrusion width and resulting feed |
+| Second | `Flow.cpp` | Spacing and area calculations |
+| Third | `clipper.engine.cpp` | Clipping intersections |
+
+`1` permits contraction; `0` disables it. `111` is the unmodified driver.
+For every object require exactly two stable identities, with more fused
+instructions in the `on` disassembly. These are static instruction counts
+for the whole object, not runtime counts at one expression. Require eight
+distinct executable digests. Only `matrix.sha256` and `objects.json`
+leave the build. Compare both files and recipe hashes across runs before
+reviewing any proposed identities. No new driver is run or accepted here.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the

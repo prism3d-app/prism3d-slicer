@@ -11,6 +11,7 @@ on:
         options:
           - orca-sdk-native
           - orca-reference-native
+          - orca-contraction-build
           - orca-reference-amd64
           - orca-reference-arm64
           - prusa-stock-native
