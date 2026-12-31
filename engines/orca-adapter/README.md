@@ -68,8 +68,16 @@ validation on the caller's monotonic clock. They end at the first SDK
 progress event and the verified download, respectively, before debugger
 transfer or worker cleanup. The page may already cache the module bytes.
 These are not cold compile times, printer time estimates or a new deadline.
-The container peak covers the whole suite, not one job. Raw G-code and
-full receipts stay on the runner. The short replay verifies checked
+The container peak covers the whole suite, not one job.
+
+The native comparison logs one JSON line per job with `settingsSha256`,
+normalized commands digest, warning codes, estimates, byte counts and
+both resource observations. Compare `pair` with the native two-tool
+reference and `original` with the nine-knurl settings control. Do not
+substitute another profile just because it uses the same tool count.
+Neither timings nor scratch measurements enter the shared result digest.
+Raw G-code, setting values and full receipts stay on the runner.
+The short replay verifies checked
 downloads and regression fixtures, **not** independent release parity.
 
 For the independent comparison on **ARM64 only**, run the following

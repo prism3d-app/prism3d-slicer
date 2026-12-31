@@ -90,10 +90,15 @@ class NativeReplays(unittest.TestCase):
 
     def test_orca_compares_semantics_not_timestamps_or_resource_noise(self):
         row = {
-            "normalized": "1" * 64, "settings": "2" * 64, "warnings": [],
+            "normalized": "1" * 64, "settings": "2" * 64,
+            "warnings": [{"code": "orca.1000C001", "message": "not-for-logs"}],
             "estimates": {"grams": 1.0, "seconds": 30},
             "raw": [{"bytes": 42, "sha256": "3" * 64}, {"bytes": 42, "sha256": "4" * 64}],
-            "recipe": {"selection": {"format": "gcode"}}, "scratch": 256, "capacity": 2048,
+            "recipe": {"selection": {"format": "gcode", "private": "not-for-logs"}},
+            "resources": {
+                "first": {"firstProgressMs": 100, "downloadMs": 1100, "scratchBytes": 256, "capacity": 2048},
+                "repeat": {"firstProgressMs": 70, "downloadMs": 900, "scratchBytes": 249, "capacity": 2048},
+            },
         }
         result = {
             "platform": "linux/amd64", "status": "blocked", "variant": "segmented",
@@ -106,8 +111,18 @@ class NativeReplays(unittest.TestCase):
             }},
         }
         expected = orca(result, "amd64")
-        self.check_output("orca-sdk", json.dumps(result), expected, result["buildSha256"])
+        stdout = self.check_output("orca-sdk", json.dumps(result), expected, result["buildSha256"])
+        self.assertNotIn("not-for-logs", stdout)
+        jobs = [json.loads(line) for line in stdout.splitlines() if line.startswith('{"job"')]
+        self.assertEqual({job["job"] for job in jobs}, set(result["jobs"]))
+        for job in jobs:
+            self.assertEqual(job["settingsSha256"], row["settings"])
+            self.assertEqual(job["resources"], row["resources"])
+            self.assertEqual(job["outputBytes"], [42, 42])
+            self.assertEqual(job["normalized"], row["normalized"])
+            self.assertEqual(job["warningCodes"], ["orca.1000C001"])
         result["peakBytes"] += 10
+        result["jobs"]["original"]["resources"]["repeat"]["downloadMs"] += 12
         result["jobs"]["original"]["raw"][0]["sha256"] = "7" * 64
         self.assertEqual(orca(result, "amd64"), expected)
         for field in ("warnings", "estimates", "normalized", "settings", "recipe"):
@@ -122,10 +137,11 @@ class NativeReplays(unittest.TestCase):
     def check_output(self, engine, text, portable, native):
         with TemporaryDirectory() as folder:
             dest = Path(folder) / "output"
-            subprocess.run(
+            run = subprocess.run(
                 [sys.executable, "-B", "-m", "tools.ci.native_engines", "record", engine, "amd64", "first"],
                 env={**os.environ, "GITHUB_OUTPUT": str(dest), "RUNNER_NAME": "runner-a"},
                 input=text, text=True, capture_output=True, check=True,
             )
             expected = receipt("amd64", "first", "runner-a", portable, native)
             self.assertEqual(dest.read_text(), f"amd64_first={expected}\n")
+            return run.stdout
