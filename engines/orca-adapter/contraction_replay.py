@@ -18,18 +18,21 @@ SCRIPT = "9df7f92a524675c80ad7e4d1ab2fdcad6d86bd2889e910e101dd80495e963a6b"
 OBJECTS = "1f20673d343b48e3ea0eccbb30b3e9953d6fa6541becd4796fe64dd26851194f"
 
 
-def reviewed():
-    pins = provenance.pins(LOCK)
-    names = tuple(f"matrix/{mode}" for mode in MODES)
-    if tuple(pins) != names or len(set(pins.values())) != len(MODES):
+def reviewed_matrix(lock, names, arch):
+    pins = provenance.pins(lock)
+    if tuple(pins) != names or len(set(pins.values())) != len(names):
         raise ValueError("incomplete contraction matrix")
     for digest in pins.values():
         gate.check_digest(digest)
-    if LOCK.read_bytes() != "".join(f"{pins[name]}  {name}\n" for name in names).encode():
+    if lock.read_bytes() != "".join(f"{pins[name]}  {name}\n" for name in names).encode():
         raise ValueError("noncanonical contraction matrix")
-    if pins["matrix/111"] != reference.reviewed("arm64"):
+    if pins[names[0]] != reference.reviewed(arch):
         raise ValueError("changed original driver")
     return pins
+
+
+def reviewed():
+    return reviewed_matrix(LOCK, tuple(f"matrix/{mode}" for mode in MODES), "arm64")
 
 
 def stage(root):
