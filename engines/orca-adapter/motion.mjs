@@ -3,6 +3,10 @@ import { coverage } from "./coverage.mjs";
 
 const marker = Buffer.from("\n;LAYER_CHANGE\n");
 const scale = 100_000;
+const roles = new Set([
+  "Inner wall", "Outer wall", "Overhang wall", "Gap infill", "Sparse infill", "Internal solid infill",
+  "Bottom surface", "Top surface", "Bridge", "Internal Bridge", "Prime tower", "Brim",
+]);
 
 // Transfer bounded chunks of the already verified SDK download in the offline
 // container. Never serialize a complete nine-knurl output in a debugger message.
@@ -26,7 +30,7 @@ function* layers(bytes) {
   if (at < 0) throw Error("missing layer marker");
   // Preserve XY state across layers, never between files. Startup can
   // establish the first position but contributes no measured endpoints.
-  const position = { relative: false };
+  const position = { relative: false, role: "other" };
   parseSection(bytes, 0, at, position, 0);
   let number = 0;
   while (at >= 0) {
@@ -65,7 +69,7 @@ function endpoint(layer, position, extrusion) {
   const point = { x, y, distance: layer.length };
   layer.points.push(point);
   if (length && extrusion > 0) {
-    layer.segments.push({ a: last, b: point });
+    layer.segments.push({ a: last, b: point, role: position.role });
     layer.depositLength += length;
     layer.depositE += extrusion;
   }
@@ -118,6 +122,10 @@ function parseSection(bytes, start, end, position, number) {
     segments: [], depositLength: 0, depositE: 0,
   };
   for (const [index, line] of text.split("\n").entries()) {
+    if (line.startsWith(";TYPE:")) {
+      const role = line.slice(6).trim();
+      position.role = roles.has(role) ? role : "other";
+    }
     const command = line.split(";", 1)[0].trim();
     if (!command) continue;
     try {
@@ -152,6 +160,8 @@ function atVertices(source, target) {
 const classes = {
   zLayers: /^Z-?\d+$/, toolLayers: /^T\d+$/, temperatureLayers: /^M(?:104|109|140|190)\b/,
   fanLayers: /^M10[67]\b/, accelerationLayers: /^M204\b/,
+  velocityLimitLayers: /^SET_VELOCITY_LIMIT\b/, pressureAdvanceLayers: /^(?:SET_PRESSURE_ADVANCE|M900|M572)\b/,
+  objectBoundaryLayers: /^EXCLUDE_OBJECT_(?:START|END)\b/, resetLayers: /^G92\b/, jerkLayers: /^M(?:205|566)\b/,
 };
 
 function classify(commands) {
@@ -168,6 +178,10 @@ function compareOther(a, b, stats) {
   if (a.other.join("\n") === b.other.join("\n")) return;
   stats.otherCommandLayers++;
   stats.firstOtherLayer ??= stats.layers;
+  // Distinguish extra or reordered commands from a change to which
+  // distinct payloads occur. Neither comparison suppresses the other.
+  const unique = layer => [...new Set(layer.other)].sort().join("\n");
+  if (unique(a) !== unique(b)) stats.changedVocabularyLayers++;
   const left = classify(a.other), right = classify(b.other);
   for (const key of [...Object.keys(classes), "unclassifiedLayers"]) {
     if (left.get(key)?.join("\n") !== right.get(key)?.join("\n")) stats[key]++;
@@ -188,8 +202,21 @@ function compareWords(a, b, stats) {
   }
 }
 
+function compareOuterWalls(a, b, stats) {
+  const outer = segment => segment.role === "Outer wall";
+  const left = a.segments.filter(outer), right = b.segments.filter(outer);
+  if (!left.length && !right.length) return;
+  const { lower, upper } = coverage(left, right);
+  stats.outerWallLayers++;
+  stats.maxOuterWallUpperMm = Math.max(stats.maxOuterWallUpperMm, upper);
+  if (lower > stats.maxOuterWallLowerMm) {
+    stats.maxOuterWallLowerMm = lower;
+    stats.maxOuterWallLayer = stats.layers;
+  }
+}
+
 function compareDeposits(a, b, stats) {
-  const { lower, upper } = coverage(a.segments, b.segments);
+  const { lower, upper, witness } = coverage(a.segments, b.segments);
   stats.controlSegments += a.segments.length;
   stats.nativeSegments += b.segments.length;
   stats.maxDepositLengthChangeMm = Math.max(stats.maxDepositLengthChangeMm, Math.abs(a.depositLength - b.depositLength));
@@ -197,6 +224,7 @@ function compareDeposits(a, b, stats) {
   if (lower > stats.maxCoverageLowerMm) {
     stats.maxCoverageLowerMm = lower;
     stats.maxCoverageLayer = stats.layers;
+    stats.coverageWitness = witness;
   }
   stats.maxCoverageUpperMm = Math.max(stats.maxCoverageUpperMm, upper);
   if (stats.maxDistanceLayer === stats.layers) stats.orderedPeakCoverageUpperMm = upper;
@@ -208,9 +236,11 @@ export function compareMotion(control, native) {
     maxDistanceMm: 0, maxDistanceLayer: null, maxLengthChangeMm: 0,
     maxLayerEChange: 0, maxFeedChange: 0, unequalFeedCounts: 0,
     otherCommandLayers: 0, progressPayloadLayers: 0, firstOtherLayer: null, firstUnequalFeedLayer: null,
-    zLayers: 0, toolLayers: 0, temperatureLayers: 0, fanLayers: 0, accelerationLayers: 0, unclassifiedLayers: 0,
+    ...Object.fromEntries(Object.keys(classes).map(key => [key, 0])),
+    unclassifiedLayers: 0, changedVocabularyLayers: 0,
     controlSegments: 0, nativeSegments: 0, maxDepositLengthChangeMm: 0, maxDepositEChange: 0,
     maxCoverageLowerMm: 0, maxCoverageUpperMm: 0, maxCoverageLayer: null, orderedPeakCoverageUpperMm: 0,
+    coverageWitness: null, outerWallLayers: 0, maxOuterWallLowerMm: 0, maxOuterWallUpperMm: 0, maxOuterWallLayer: null,
   };
   const candidate = layers(native);
   for (const a of layers(control)) {
@@ -228,6 +258,7 @@ export function compareMotion(control, native) {
     stats.maxLengthChangeMm = Math.max(stats.maxLengthChangeMm, Math.abs(a.length - b.length));
     compareWords(a, b, stats);
     compareDeposits(a, b, stats);
+    compareOuterWalls(a, b, stats);
   }
   if (!candidate.next().done) throw Error("extra native layer");
   return stats;

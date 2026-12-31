@@ -18,6 +18,7 @@ def summary(layers):
         **dict.fromkeys(motion.MAXIMA | motion.COUNTS, 0), **dict.fromkeys(motion.LOCATIONS),
         "layers": layers, "controlPoints": layers * 10, "nativePoints": layers * 10,
         "controlSegments": layers * 8, "nativeSegments": layers * 8,
+        "coverageWitness": None, "outerWallLayers": layers,
     }
 
 
@@ -79,6 +80,17 @@ class Motion(unittest.TestCase):
         self.assertIn("motion nine ", self.logs.getvalue())
         self.assertNotIn("G1 X", self.logs.getvalue())
 
+    def test_only_reviewed_role_labels_can_describe_a_nonzero_distance(self):
+        stats = summary(700)
+        witness = {"source": "native", "role": "Internal Bridge", "nearestRole": "Outer wall"}
+        stats.update(maxCoverageLowerMm=0.36812, maxCoverageUpperMm=0.36815,
+                     maxCoverageLayer=696, coverageWitness=witness)
+        self.assertEqual(motion.measurements(stats, 700)["coverageWitness"], witness)
+        for bad in (None, {**witness, "source": "other"}, {**witness, "role": "private"},
+                    {**witness, "nearestRole": ["raw"]}, {**witness, "extra": "raw"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                motion.measurements({**stats, "coverageWitness": bad}, 700)
+
     def test_missing_mixed_or_extra_measurements_are_not_logged(self):
         row = self.capture["nine"]
         for fields, key, bad in (
@@ -90,6 +102,8 @@ class Motion(unittest.TestCase):
             (row["motion"], "nativeSegments", 7000), (row["motion"], "maxCoverageLowerMm", 1),
             (row["motion"], "orderedPeakCoverageUpperMm", 1), (row["motion"], "toolLayers", 1),
             (row["motion"], "firstOtherLayer", 1), (row["motion"], "firstUnequalFeedLayer", 1),
+            (row["motion"], "outerWallLayers", 0), (row["motion"], "maxOuterWallUpperMm", 0.01),
+            (row["motion"], "coverageWitness", {"role": "private"}),
         ):
             with self.subTest(key=key), patch.dict(fields, {key: bad}), self.assertRaises(ValueError):
                 self.replay()

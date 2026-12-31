@@ -323,6 +323,30 @@ Hausdorff distance). This ignores traversal order and repeated visits.
   They do not describe local material distribution, bead width, Z or
   physical print error. Keep the full-output comparison authoritative.
 
+The [first coverage run](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52916272255/job/163825443507)
+at `50a1e1b7` found zero separation for the 10,517 segments per side on
+`pair`. On `nine`, the largest centerline gap was between 0.368122 and
+0.368146 mm (5,139,562 SDK segments vs 5,139,537 native). The sample
+establishing the lower bound was on layer 696. The same layer had
+unequal feed counts and a difference outside the original command
+categories. The 55.9743 mm ordered peak is **not** a feature offset,
+but the discrepancy cannot be attributed to order alone.
+
+`coverageWitness` reports which side supplied the farthest sample,
+its last recognized `;TYPE:` label and one nearest segment's label on
+the other side. Ties need not have unique roles. Unknown labels become
+`other`; a zero lower bound has no witness. Independently compare only
+`Outer wall` segments so nearby infill cannot mask perimeter differences.
+Check `outerWallLayers` alongside the outer-wall bounds; this projection
+does not include roles such as `Overhang wall`. A wall present on just
+one side fails the comparison.
+
+The additional command groups distinguish Klipper velocity limits,
+pressure advance, object boundaries, G92 and jerk settings. A change to
+the set of distinct `other` payloads increments `changedVocabularyLayers`;
+repetition or reordering alone does not. The ordered comparison still
+detects those differences. No command text is included in the report.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).

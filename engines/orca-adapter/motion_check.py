@@ -8,32 +8,39 @@ from pathlib import Path
 
 from qualification.comparisons import gate
 
-from . import artifacts, capacity, evidence, reference_check as reference
+from . import artifacts, capacity, evidence, reference_check as reference, stream_trace
 
-OTHER = {"zLayers", "toolLayers", "temperatureLayers", "fanLayers", "accelerationLayers", "unclassifiedLayers"}
+ROLES = set(stream_trace.ROLES.values()) | {"Bridge", "Overhang wall", "Gap infill", "other"}
+OTHER = {
+    "zLayers", "toolLayers", "temperatureLayers", "fanLayers", "accelerationLayers", "unclassifiedLayers",
+    "velocityLimitLayers", "pressureAdvanceLayers", "objectBoundaryLayers", "resetLayers", "jerkLayers",
+    "changedVocabularyLayers",
+}
 COUNTS = OTHER | {
     "layers", "controlPoints", "nativePoints", "controlSegments", "nativeSegments", "unequalCounts", "unequalFeedCounts",
-    "otherCommandLayers", "progressPayloadLayers",
+    "otherCommandLayers", "progressPayloadLayers", "outerWallLayers",
 }
 MAXIMA = {
     "maxDistanceMm", "maxLengthChangeMm", "maxLayerEChange", "maxFeedChange",
     "maxCoverageLowerMm", "maxCoverageUpperMm", "orderedPeakCoverageUpperMm",
-    "maxDepositLengthChangeMm", "maxDepositEChange",
+    "maxDepositLengthChangeMm", "maxDepositEChange", "maxOuterWallLowerMm", "maxOuterWallUpperMm",
 }
 LOCATIONS = {
     "maxDistanceLayer": "maxDistanceMm", "maxCoverageLayer": "maxCoverageLowerMm",
+    "maxOuterWallLayer": "maxOuterWallLowerMm",
     "firstOtherLayer": "otherCommandLayers", "firstUnequalFeedLayer": "unequalFeedCounts",
 }
 
 
 def measurements(stats, layers):
-    if set(stats) != COUNTS | MAXIMA | LOCATIONS.keys():
+    if set(stats) != COUNTS | MAXIMA | LOCATIONS.keys() | {"coverageWitness"}:
         raise ValueError("unexpected motion fields")
     for key in COUNTS:
         if type(stats[key]) is not int or stats[key] < 0:
             raise ValueError("invalid motion count")
     check_maxima(stats, layers)
     check_coverage(stats)
+    check_witness(stats["coverageWitness"], stats["maxCoverageLowerMm"])
     if stats["layers"] != layers or min(stats["controlPoints"], stats["nativePoints"]) < layers:
         raise ValueError("incomplete motion layers")
     return stats
@@ -54,13 +61,30 @@ def valid_location(index, value, layers):
     return type(index) is int and 1 <= index <= layers
 
 
+def check_witness(witness, distance):
+    if distance == 0 and witness is None:
+        return
+    if not distance or not isinstance(witness, dict) or set(witness) != {"source", "role", "nearestRole"}:
+        raise ValueError("invalid coverage witness")
+    if witness["source"] not in ("sdk", "native"):
+        raise ValueError("invalid coverage source")
+    for key in ("role", "nearestRole"):
+        if not isinstance(witness[key], str) or witness[key] not in ROLES:
+            raise ValueError("unexpected coverage role")
+
+
 def check_coverage(stats):
     for side in ("control", "native"):
         if not 0 < stats[side + "Segments"] <= stats[side + "Points"] - stats["layers"]:
             raise ValueError("invalid extrusion segment count")
-    lower, upper = stats["maxCoverageLowerMm"], stats["maxCoverageUpperMm"]
-    if not lower <= upper <= lower + 0.0005 or stats["orderedPeakCoverageUpperMm"] > upper:
-        raise ValueError("invalid extrusion distance bounds")
+    for group in ("Coverage", "OuterWall"):
+        lower, upper = stats[f"max{group}LowerMm"], stats[f"max{group}UpperMm"]
+        if not lower <= upper <= lower + 0.0005:
+            raise ValueError("invalid extrusion distance bounds")
+    if stats["orderedPeakCoverageUpperMm"] > stats["maxCoverageUpperMm"]:
+        raise ValueError("invalid ordered peak coverage")
+    if not 0 < stats["outerWallLayers"] <= stats["layers"]:
+        raise ValueError("missing or invalid outer wall count")
     if max(stats[key] for key in OTHER) > stats["otherCommandLayers"]:
         raise ValueError("inconsistent command classifications")
 
