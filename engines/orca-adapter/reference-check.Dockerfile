@@ -12,7 +12,7 @@ RUN --network=none --mount=type=tmpfs,target=/tmp,size=268435456 \
     echo '3786d02ed6092b6200472e7d1982a3b0c7518da3c318929d00d170f274ab6228  /nine.stl' | sha256sum -c -; \
     bash -ec 'ulimit -f 163840; \
         echo "Running pair (60 s)" >&2; \
-        timeout -k 5 60 native-build/reference pair >/dev/null 2>&1; \
+        timeout -k 5 60 native-build/reference pair >/dev/null 2>/evidence/pair.trace; \
         echo "Running nine (480 s)" >&2; \
         timeout -k 5 480 native-build/reference nine >/dev/null 2>&1'
 
