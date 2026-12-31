@@ -293,6 +293,37 @@ class Evidence(unittest.TestCase):
                     drift[channel][field] += 1
                     capacity.check_boundaries(drift, control)
 
+    def test_keep_each_checked_downloads_own_time_and_memory(self):
+        first = {
+            "timing": {"firstProgressMs": 12.5, "downloadMs": 90},
+            "evidence": {"scratchBytes": 61, "capacity": 256},
+            "result": {"output": {"bytes": 42}},
+        }
+        repeat = {
+            **first,
+            "timing": {"firstProgressMs": 7, "downloadMs": 58.75},
+            "evidence": {"scratchBytes": 54, "capacity": 128},
+        }
+        self.assertEqual(evidence.resources(first), {
+            "firstProgressMs": 12.5, "downloadMs": 90, "scratchBytes": 61, "capacity": 256,
+        })
+        self.assertEqual(evidence.resources(repeat), {
+            "firstProgressMs": 7, "downloadMs": 58.75, "scratchBytes": 54, "capacity": 128,
+        })
+        for values in (
+            {}, {"downloadMs": 1}, {"firstProgressMs": -1, "downloadMs": 1},
+            {"firstProgressMs": 2, "downloadMs": 1},
+            {"firstProgressMs": 0, "downloadMs": 0},
+            {"firstProgressMs": True, "downloadMs": 1},
+            {"firstProgressMs": 0, "downloadMs": float("inf")},
+            {"firstProgressMs": float("nan"), "downloadMs": 1},
+        ):
+            with self.subTest(timing=values), self.assertRaisesRegex(ValueError, "timing"):
+                evidence.resources({**first, "timing": values})
+        for change in ({"scratchBytes": 41}, {"capacity": 0}, {"capacity": 512 * 1024**2 + 1}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "memory"):
+                evidence.resources({**first, "evidence": {**first["evidence"], **change}})
+
     def test_refuse_partial_or_wrong_run(self):
         with self.assertRaisesRegex(ValueError, "incomplete exercise"):
             evidence.summarize({"results": {}, "repeat": {}}, {})
