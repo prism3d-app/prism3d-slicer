@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -112,22 +113,22 @@ def verify(path: Path, sha: str, *, cap: int, size: int | None = None, copy: Pat
         length = os.fstat(src.fileno()).st_size
         if not 0 < length <= cap or (size is not None and length != size):
             raise ValueError(f"Unexpected length: {path}")
-        digest = hashlib.sha256()
-        count = 0
-        dst = copy.open("xb") if copy is not None else None
-        try:
-            while chunk := src.read(1024 * 1024):
-                count += len(chunk)
-                if count > length:
-                    raise ValueError(f"File grew during verification: {path}")
-                digest.update(chunk)
-                if dst is not None:
-                    dst.write(chunk)
-            if count != length or digest.hexdigest() != sha:
-                raise ValueError(f"SHA-256 mismatch: {path}")
-        finally:
-            if dst is not None:
-                dst.close()
+        with copy.open("xb") if copy is not None else nullcontext() as dst:
+            hash_stream(src, dst, path, length, sha)
+
+
+def hash_stream(src, dst, path, length, expected):
+    digest = hashlib.sha256()
+    count = 0
+    while chunk := src.read(1024 * 1024):
+        count += len(chunk)
+        if count > length:
+            raise ValueError(f"File grew during verification: {path}")
+        digest.update(chunk)
+        if dst is not None:
+            dst.write(chunk)
+    if count != length or digest.hexdigest() != expected:
+        raise ValueError(f"SHA-256 mismatch: {path}")
 
 
 def check_elf(path: Path, asset: Asset, *, appimage: bool = False):
@@ -199,10 +200,7 @@ def read_output(path: Path, cap: int, *, empty: bool = False) -> bytes:
     return data
 
 
-def observe(settings: bytes, receipt: bytes, gcode: bytes, log: bytes) -> tuple[bytes, dict]:
-    config = json.loads(settings)
-    if not isinstance(config, dict) or config.get("curr_bed_type") != BED:
-        raise ValueError("CLI settings do not report the requested bed")
+def completed_plate(receipt):
     result = json.loads(receipt)
     plates = result.get("sliced_plates") if isinstance(result, dict) else None
     if (not isinstance(plates, list) or len(plates) != 1 or not isinstance(plates[0], dict)
@@ -210,12 +208,27 @@ def observe(settings: bytes, receipt: bytes, gcode: bytes, log: bytes) -> tuple[
                    ((result.get("return_code"), 0), (plates[0].get("id"), 1),
                     (plates[0].get("triangle_count"), 12)))):
         raise ValueError("CLI did not report a completed plate 1 for the box")
+    return result, plates[0]
+
+
+def warning_evidence(result, plate, log):
     warnings = result.get("warnings")
-    if (not isinstance(plates[0].get("warning_message"), str) or not isinstance(warnings, list)
+    if (not isinstance(plate.get("warning_message"), str) or not isinstance(warnings, list)
             or any(not isinstance(w, dict) or not isinstance(w.get("class"), str) or not w["class"]
                    for w in warnings)):
         raise ValueError("CLI warning receipt is missing or malformed")
+    return {
+        "structuredWarnings": warnings,
+        "plateWarning": plate["warning_message"],
+        # The raw log is retained because formatted warning lines are not an exhaustive channel.
+        "diagnosticLines": [
+            line for line in log.decode("utf-8", errors="replace").splitlines()
+            if re.search(r"\b(?:warn(?:ing)?|error|fatal)\b", line, flags=re.I)
+        ],
+    }
 
+
+def effective_configuration(gcode):
     # Preserve the exact config block and the whole export, including comments
     # and timestamps. Check completion, not agreement with another run.
     exec_start, exec_end, conf_start, conf_end = (
@@ -231,15 +244,15 @@ def observe(settings: bytes, receipt: bytes, gcode: bytes, log: bytes) -> tuple[
     effective = gcode[c:d + len(conf_end)]
     if f"; curr_bed_type = {BED}\n".encode() not in effective.splitlines(keepends=True):
         raise ValueError("G-code config does not report the requested bed")
-    return effective, {
-        "structuredWarnings": warnings,
-        "plateWarning": plates[0]["warning_message"],
-        # The raw log is retained because formatted warning lines are not an exhaustive channel.
-        "diagnosticLines": [
-            line for line in log.decode("utf-8", errors="replace").splitlines()
-            if re.search(r"\b(?:warn(?:ing)?|error|fatal)\b", line, flags=re.I)
-        ],
-    }
+    return effective
+
+
+def observe(settings: bytes, receipt: bytes, gcode: bytes, log: bytes) -> tuple[bytes, dict]:
+    config = json.loads(settings)
+    if not isinstance(config, dict) or config.get("curr_bed_type") != BED:
+        raise ValueError("CLI settings do not report the requested bed")
+    result, plate = completed_plate(receipt)
+    return effective_configuration(gcode), warning_evidence(result, plate, log)
 
 
 def write_capture(files: dict[str, bytes], dest):
@@ -250,9 +263,7 @@ def write_capture(files: dict[str, bytes], dest):
             archive.addfile(entry, io.BytesIO(data))
 
 
-def capture():
-    arch = host_arch()
-    asset = ASSETS[arch]
+def check_isolation():
     status = dict(line.split(":\t", 1) for line in Path("/proc/self/status").read_text().splitlines()
                   if ":\t" in line)
     if (os.geteuid() != 65534 or status.get("NoNewPrivs") != "1" or status.get("Seccomp") != "2"
@@ -262,12 +273,22 @@ def capture():
                   for line in Path("/proc/net/dev").read_text().splitlines()[2:]}
     if interfaces != {"lo"} or not os.statvfs(APP).f_flag & os.ST_RDONLY:
         raise ValueError("Expected no network interface other than loopback and a read-only image")
+
+
+def check_scratch_limits():
     scratch_fs = os.statvfs("/tmp")
     scratch_flags = os.ST_NOEXEC | os.ST_NODEV | os.ST_NOSUID
     if ((scratch_fs.f_flag & scratch_flags) != scratch_flags
             or scratch_fs.f_blocks * scratch_fs.f_frsize > (64 << 20)
             or not 0 < resource.getrlimit(resource.RLIMIT_FSIZE)[1] <= (2 << 20)):
         raise ValueError("Expected restricted scratch and file size limits")
+
+
+def capture():
+    arch = host_arch()
+    asset = ASSETS[arch]
+    check_isolation()
+    check_scratch_limits()
     check_executable(APP, asset)
     verify(BOX, BOX_SHA, size=684, cap=684)
     evidence = inputs(arch)
