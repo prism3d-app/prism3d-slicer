@@ -1,6 +1,7 @@
 """Evaluate the real SDK worker. Reproducing a no-go does not authorize use."""
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -80,6 +81,28 @@ def check_job(row, target, pins):
     return report.u1.digest(report.normalized(row["gcode"]))
 
 
+def resources(row):
+    """Measure each SDK attempt independently of the printer time estimate."""
+    timing = row.get("timing", {})
+    progress, download = timing.get("firstProgressMs"), timing.get("downloadMs")
+    require(
+        all(type(ms) in (int, float) and math.isfinite(ms) for ms in (progress, download))
+        and 0 <= progress <= download and download > 0,
+        "invalid SDK download timing",
+    )
+    scratch = row["evidence"]["scratchBytes"]
+    capacity_bytes = row["evidence"]["capacity"]
+    require(
+        type(scratch) is int and scratch >= row["result"]["output"]["bytes"]
+        and type(capacity_bytes) is int and 0 < capacity_bytes <= 512 * 1024**2,
+        "invalid SDK memory measurement",
+    )
+    return {
+        "firstProgressMs": progress, "downloadMs": download,
+        "scratchBytes": scratch, "capacity": capacity_bytes,
+    }
+
+
 def summarize(capture, catalog):
     expected = {**report.RELEASE, **CONTROLS}
     require(
@@ -107,6 +130,7 @@ def summarize(capture, catalog):
             "settings": gate.sha(row["evidence"]["settings"].encode()),
             "estimates": row["estimates"],
             **diagnostics.compare(name, row, other),
+            "resources": {"first": resources(row), "repeat": resources(other)},
             "capacity": row["evidence"]["capacity"],
             "scratch": row["evidence"]["scratchBytes"],
         }
