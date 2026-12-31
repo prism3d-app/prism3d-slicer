@@ -85,25 +85,29 @@ class Catalog:
             raise ValueError("unexpected profile identity")
         return raw, data
 
+    def locate(self, kind, path):
+        owner, *parts = path.parts
+        if owner not in self.indexes or not parts:
+            raise ValueError("invalid preset owner or path")
+        sub_path = Path(*parts).as_posix()
+        entries = self.entries(owner, kind)
+        matches = [r["name"] for r in entries if r["sub_path"] == sub_path]
+        if len(matches) != 1:
+            raise ValueError(f"path not uniquely listed as a {kind} preset: {path}")
+        (name,) = matches
+        if sum(r["name"] == name for r in entries) != 1:
+            raise ValueError(f"ambiguous {kind} preset: {name}")
+        return owner, name
+
     def chain(self, kind, path):
         path = resource_path(path)
         result = []
         seen = set()
         while True:
-            owner, *parts = path.parts
-            if owner not in self.indexes or not parts:
-                raise ValueError("invalid preset owner or path")
-            sub_path = Path(*parts).as_posix()
-            entries = self.entries(owner, kind)
-            matches = [r["name"] for r in entries if r["sub_path"] == sub_path]
-            if len(matches) != 1:
-                raise ValueError(f"path not uniquely listed as a {kind} preset: {path}")
-            (name,) = matches
-            if sum(r["name"] == name for r in entries) != 1:
-                raise ValueError(f"ambiguous {kind} preset: {name}")
             if path in seen:
                 raise ValueError("cyclic inheritance")
             seen.add(path)
+            owner, name = self.locate(kind, path)
             raw, data = self.read_preset(kind, path, name)
             if raw.get("include"):
                 raise ValueError("unsupported profile includes")
@@ -146,6 +150,15 @@ class Catalog:
                 if printer_names.intersection(printer_list(values)):
                     raise ValueError("library filament is excluded for this printer")
 
+    def filament(self, path, bed, machine_name, printer_owner, parent_name):
+        pin, material = self.preset("filament", path)
+        compatible = printer_list(material)
+        if (compatible and machine_name not in compatible) or int(material[TEMP[bed]][0]) <= 0:
+            raise ValueError("unsupported filament or bed")
+        if not compatible and Path(path).parts[0] == LIBRARY:
+            self.check_library_exclusions(pin["id"], printer_owner, {machine_name, parent_name})
+        return pin
+
     def target(self, row):
         machine, printer = self.preset("machine", row["machine"])
         process, params = self.preset("process", row["process"])
@@ -157,20 +170,10 @@ class Catalog:
         compatible = printer_list(params)
         if set(diameters) != {"0.4"} or (compatible and machine["id"] not in compatible):
             raise ValueError("unsupported machine or process")
-        filaments = []
-        for path in row["filaments"]:
-            pin, material = self.preset("filament", path)
-            compatible = printer_list(material)
-            if (
-                (compatible and machine["id"] not in compatible)
-                or int(material[TEMP[row["bed"]]][0]) <= 0
-            ):
-                raise ValueError("unsupported filament or bed")
-            if not compatible and Path(path).parts[0] == LIBRARY:
-                self.check_library_exclusions(
-                    pin["id"], owner, {machine["id"], printer.get("inherits", "")},
-                )
-            filaments.append(pin)
+        filaments = [
+            self.filament(path, row["bed"], machine["id"], owner, printer.get("inherits", ""))
+            for path in row["filaments"]
+        ]
         if not 1 <= len(filaments) <= min(len(diameters), 2):
             raise ValueError("invalid slot count")
         return {
