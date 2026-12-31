@@ -174,7 +174,7 @@ timings as native measurements.
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
 | `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
-| `prusa-export-link` | Verify the [export link baselines](../engines/prusaslicer/README.md#export-dependencies-link-only) before measuring upstream seam placement dependencies; text inventory only, no exporter execution |
+| `prusa-export-link` | Verify the [export link baseline and add upstream motion units](../engines/prusaslicer/README.md#export-dependencies-link-only) to the strict WASM link; text inventory only, no exporter execution |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
