@@ -119,7 +119,48 @@ The AMD64 copy selects the matching emsdk leaf, Clang target
 and ELF machine. No reference, including the earlier control drivers,
 is invoked. Only checksums leave the build. An executable identity is
 not native slice evidence, a capacity result or permission to execute
-an unreviewed binary. AMD64 comparisons remain blocked.
+an unreviewed binary.
+
+## Locked AMD64 pair/nine comparison
+
+From the root on native Linux AMD64 with Python 3.11+, Node and Docker
+BuildKit/buildx:
+
+```sh
+sh engines/orca-adapter/verify-reference.sh --amd64
+```
+
+This command runs only the two-tool boxes and the full 700-layer nine
+knurls. No app checkout, release CLI, browser or external model. It does
+not enable `verify.sh --amd64 --capacity` or alter ARM64 evidence.
+
+The [reviewed AMD64 records](reference-amd64.sha256) and [staged build
+recipe digest](reference_check.py) come from [first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672779497)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672780042)
+at `0199debb1e9b9d4f7db20ac4d9c2da22c1d0b541`. All 14 hashes repeated.
+The [ARM64 first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672780107)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52870001606/job/163672780189)
+matched each other and the prior ARM64 executable. Only the Dockerfile,
+CMake processor guard and ELF differed across architectures.
+
+The [uncached execution stage](reference-check.Dockerfile) checks all
+build records, including the executable and catalog, and the generated
+nine-knurl mesh **before** invoking either case. Run as UID 10001 with
+no network, 256 MiB temporary storage, a 160 MiB file limit, 60 s for
+`pair` and 480 s for `nine` (5 s kill grace). Raw files stay local in
+a temporary directory. The report checks both placed box meshes, the
+nine-knurl mesh, output sizes, complete timestamp-normalized exports and
+exactly one `1000C001` processor warning per case. A mismatch exits
+nonzero and reports diagnostic hashes, not settings or G-code.
+
+`settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
+binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
+checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).
+The earlier [two-slot probe](../../tools/ci/orca_cli/candidate/results.md#two-slots-settings-only)
+used Generic PLA twice, not Generic PLA plus High Speed. The latter pair's
+settings hash is **unverified** (`settingsVerified: false`) pending an
+independent SDK comparison. Even a successful run reports `blocked`,
+not release parity or qualification.
 
 ## Opt-in compact history candidate
 
