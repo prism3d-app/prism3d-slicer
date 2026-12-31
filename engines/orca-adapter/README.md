@@ -331,6 +331,36 @@ distinct executable digests. Only `matrix.sha256` and `objects.json`
 leave the build. Compare both files and recipe hashes across runs before
 reviewing any proposed identities. No new driver is run or accepted here.
 
+## ARM64 contraction replay
+
+The [eight executable pins](contraction.sha256), recipe and object report
+come from [first](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52902634779/job/163780830633)
+and [repeat](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52902641637/job/163780852869)
+at `994895d82871734aa2cc747068d75f96193adfa1`. Different ARM64 hosts
+reproduced all 24 object records. Each object contained zero fused
+instructions with contraction off and respectively 5, 9 and 23 with it
+on (width, flow, clipping). These are not execution counts.
+
+This is a separate opt-in diagnostic. Run
+`sh engines/orca-adapter/contraction-replay.sh` on native Linux ARM64
+with the same prerequisites as the locked reference replay, or dispatch
+`orca-contraction-replay`. The uncached execution stage verifies the
+entire ordered manifest, every executable, the object report and the
+generated nine-knurl mesh **before the first launch**. Use the same
+isolation, file limits and per-plate deadlines as the reference. Keep
+the temporary directory local; allow space for eight large exports.
+
+`111` must reproduce both original normalized exports and byte counts.
+For each combination, check settings, placed meshes, the warning and
+layer counts. Compare `contraction` rows by mode and plate. `changed`
+counts layers differing from `111`; `first` gives the first difference
+or null. Startup is layer 0. Compare command counts, ordered commands,
+explicit XY and E projections separately. An unchanged projection is not
+a full match. The runner reports every valid comparison before failing
+on any full export mismatch; an invalid control stops the comparison.
+Compare each normalized digest with the independent AMD64 evidence, not
+just its file length. Do not substitute intervention outputs as references.
+
 ## Opt-in compact history candidate
 
 The observations below are for **#97**, not this candidate. Keep the

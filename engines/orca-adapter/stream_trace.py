@@ -64,7 +64,7 @@ def hint(data):
 
 class Detail:
     def __init__(self, name, number, output):
-        self.limit = WINDOWS.get(name, {}).get(number, 0)
+        self.limit = WINDOWS.get(name, {}).get(number, 0) if output is not None else 0
         self.batch = {"plate": name, "layer": number, "first": 1, "rows": []}
         self.output = output
         self.identities, self.fields = SAMPLES.get((name, number), ((), {}))
@@ -103,7 +103,7 @@ class Detail:
 
     def finish(self, commands):
         self.flush()
-        if commands not in self.identities:
+        if not self.limit or commands not in self.identities:
             return
         if self.samples.keys() != self.fields.keys() or not all(self.samples.values()):
             raise ValueError("incomplete native motion samples")
@@ -164,7 +164,7 @@ def bounded_lines(stream):
         yield line
 
 
-def emit(path, name, output):
+def summaries(path, name, output=None):
     # Stream the 149 MB control; retain at most startup and 700 layer summaries.
     rows = []
     layer = Layer(name, 0, output)
@@ -178,5 +178,9 @@ def emit(path, name, output):
             else:
                 layer.consume(line)
     rows.append(layer.summary(name, len(rows)))
-    for row in rows:
+    return rows
+
+
+def emit(path, name, output):
+    for row in summaries(path, name, output):
         print("native stream", json.dumps(row, separators=(",", ":")), file=output)
