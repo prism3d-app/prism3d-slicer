@@ -7,7 +7,7 @@ from importlib import import_module
 from pathlib import Path
 
 from qualification.comparisons.gate import check_digest, sha
-from qualification.comparisons.provenance import UPSTREAM, files, identity, pins
+from qualification.comparisons.provenance import UPSTREAM, files, identity
 
 ARCHES = ("amd64", "arm64")
 PRUSA_NATIVE = ("prusa-check", "build.sha256", "toolchain.tsv", "config-reference", "stock-reference")
@@ -43,16 +43,17 @@ def reference(report, arch):
     return {"source": UPSTREAM, "inputs": common}, digest
 
 
-def orca(report, arch, *, full=False):
+def orca(report, arch, *, full=False, variant="segmented"):
     """Compare the pinned SDK downloads, not absolute times or timestamped bytes."""
     if (
         report["platform"] != f"linux/{arch}"
-        or report["variant"] != "segmented"
+        or report["variant"] != variant
         or report["status"] != "blocked"
         or (report["capacity"]["native"] is not None) != full
     ):
         raise ValueError("wrong native Orca SDK replay")
-    if report["artifacts"] != pins(Path("engines/orca-adapter/artifacts.sha256")):
+    artifacts = import_module("engines.orca-adapter.artifacts")
+    if report["artifacts"] != artifacts.reviewed(variant):
         raise ValueError("different Orca artifacts")
     if report["jobs"].keys() != ORCA_JOBS:
         raise ValueError("incomplete Orca matrix")
@@ -75,6 +76,8 @@ def orca(report, arch, *, full=False):
         shared["nine"] = {key: nine[key] for key in ("mesh", "layers", "normalized", "recipe", "estimates", "warnings")}
         shared["standard"] = resources["standard"]["failures"]
         shared["refusals"] = {name: row["failure"] for name, row in resources["refusals"].items()}
+        if variant == "sections":
+            shared["sections"] = resources["sections"]
     return shared
 
 
@@ -163,8 +166,8 @@ def log_nine(resources):
         print("nine phases", json.dumps(run["memory"], allow_nan=False))
 
 
-def record_orca(report, arch, full):
-    portable = orca(report, arch, full=full)
+def record_orca(report, arch, full, variant="segmented"):
+    portable = orca(report, arch, full=full, variant=variant)
     check_digest(report["buildSha256"])
     native = full_measurements(report, arch) if full else report["buildSha256"]
     fields = ("platform", "buildSha256", "clientSha256", "artifacts", "peakBytes", "closed")
@@ -173,6 +176,21 @@ def record_orca(report, arch, full):
         log_download(name, row)
     print("wide elapsed ms", [row["elapsedMs"] for row in report["capacity"]["wide"]["runs"]])
     return portable, native
+
+
+def record_sections(reports, arch):
+    if set(reports) != {"segmented", "sections"}:
+        raise ValueError("expected both SDK variants")
+    replay = import_module("engines.orca-adapter.sdk_full")
+    replay.check_pair(reports["segmented"], reports["sections"])
+    shared, local = {}, {}
+    for variant in ("segmented", "sections"):
+        print("SDK variant", variant)
+        shared[variant], local[variant] = record_orca(reports[variant], arch, True, variant)
+    if local["segmented"]["drivers"] != local["sections"]["drivers"]:
+        raise ValueError("different native controls")
+    print("section work", json.dumps(shared["sections"]["sections"]))
+    return shared, local
 
 
 def record(engine, arch, replica):
@@ -186,6 +204,8 @@ def record(engine, arch, replica):
         print(json.dumps({"platform": arch, "referenceSha256": native, "buildOnly": True}))
     elif engine in ("orca-sdk", "orca-sdk-full"):
         portable, native = record_orca(json.load(sys.stdin), arch, engine == "orca-sdk-full")
+    elif engine == "orca-sdk-sections":
+        portable, native = record_sections(json.load(sys.stdin), arch)
     else:
         raise ValueError("unknown native experiment")
     result = receipt(arch, replica, os.environ["RUNNER_NAME"], portable, native)

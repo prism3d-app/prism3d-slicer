@@ -156,3 +156,30 @@ For each first download and exact retry separately, subtract
 time. Compare `elapsedMs`, Wasm `capacity` and whole-container `peakBytes`
 too. Do not infer a general speedup from a single pair or a lower work
 count. No qualification, deadline change or enablement.
+
+## Paired standalone SDK comparison
+
+Dispatch `orca-sdk-sections-native` for two fresh jobs per architecture.
+For a single native host, use the [SDK prerequisites](../README.md#reproduce)
+and run `sh engines/orca-adapter/verify.sh --sdk-sections amd64` (or
+`arm64`). No application checkout or release launcher is involved.
+
+Each host rebuilds and verifies the segmented, compact, extent and
+section locks before launching either browser. Only the segmented and
+section workers run. Each gets a separate offline Chromium container,
+the same packed caller and the [full SDK exercise](../README.md#full-standalone-sdk-comparison).
+The two native drivers run once each, outside both containers. The original
+AMD64 discrepancies must still appear as negative controls.
+
+Check all nine recipes, including plate, preset, override and runtime
+identity. Verify each variant's module, adapter and manifest digests
+before excluding just those three fields from the within-host comparison.
+Require identical normalized exports, estimates, warnings and refusals.
+The cross-host comparison retains both sets of build pins and the checked
+section work counts. A missing or changed control is a failure.
+
+Compare `nine` elapsed times, phase boundaries and `peakBytes` by
+variant within each job. The segmented worker always runs first. This
+measures the combined compact history, extent storage and section changes
+on these fixtures, not section reuse alone or a general speedup. A green
+result still records the normal-budget failures and remains blocked.

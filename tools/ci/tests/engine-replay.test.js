@@ -118,7 +118,8 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(
-    [...Object.keys(commands), "orca-sdk-native", "orca-sdk-full-native", "prusa-stock-native", "orca-reference-native"].sort(),
+    [...Object.keys(commands), "orca-sdk-native", "orca-sdk-full-native", "orca-sdk-sections-native",
+      "prusa-stock-native", "orca-reference-native"].sort(),
   );
   for (const [name, command] of Object.entries(commands)) {
     const report = name.endsWith("-capacity") ? full : short;
@@ -212,6 +213,7 @@ test("native replay schedules both architectures without translation, an app che
     for (const [engine, command] of [
       ["orca-sdk", "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "")],
       ["orca-sdk-full", `engines/orca-adapter/verify.sh --sdk-full ${arch}`],
+      ["orca-sdk-sections", `engines/orca-adapter/verify.sh --sdk-sections ${arch}`],
       ["orca-reference", `engines/orca-adapter/build.sh --${arch}-reference-build`],
       ["prusa-stock", `engines/prusaslicer/verify.sh --${arch}-stock-build`],
     ]) {
@@ -222,7 +224,8 @@ test("native replay schedules both architectures without translation, an app che
   }
   for (const args of [["orca-sdk", "other"], ["prusa-stock", "amd64", "path"], ["bambu-release", "arm64"],
     ["orca-reference", "arm64", "--reference"], ["orca-reference", "x86"],
-    ["orca-sdk-full", "other"], ["orca-sdk-full", "amd64", "APP"]]) {
+    ["orca-sdk-full", "other"], ["orca-sdk-full", "amd64", "APP"],
+    ["orca-sdk-sections", "other"], ["orca-sdk-sections", "amd64", "APP"]]) {
     expect(replay(args, {}, 0, "native-replay.sh").exitCode).toBe(2);
   }
 });

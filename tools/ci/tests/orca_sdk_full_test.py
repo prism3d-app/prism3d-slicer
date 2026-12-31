@@ -119,7 +119,7 @@ class FullReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 full.report(self.stage, "amd64")
 
-    def test_receipts_separate_cpu_specific_drivers_from_shared_sdk_results(self):
+    def sdk_report(self):
         run = {"elapsedMs": 1, "scratch": 42, "capacity": 512, "output": {"bytes": 100}, "memory": {}}
         nine = {
             "mesh": full.capacity.NINE, "layers": 700, "normalized": full.capacity.NINE_OUTPUT,
@@ -130,13 +130,17 @@ class FullReplay(unittest.TestCase):
             "settings": "1" * 64, "normalized": "2" * 64, "recipe": {}, "warnings": [],
             "estimates": {}, "raw": [], "resources": {},
         }
-        report = {
+        return {
             "variant": "segmented", "status": "blocked", "closed": 36, "peakBytes": 12,
             "clientSha256": "a" * 64, "buildSha256": "b" * 64, "browser": "fixture",
             "jobs": dict.fromkeys(native_engines.ORCA_JOBS, job), "artifacts": full.artifacts.reviewed("segmented"),
             "capacity": {"nine": nine, "wide": job | {"runs": [run]}, "deadline": {},
                          "standard": {"failures": {"nine": "timeout"}}, "refusals": {}},
         }
+
+    def test_receipts_separate_cpu_specific_drivers_from_shared_sdk_results(self):
+        report = self.sdk_report()
+        nine = report["capacity"]["nine"]
         shared, local = [], []
         for arch in ("amd64", "arm64"):
             report["platform"] = "linux/" + arch
@@ -146,7 +150,7 @@ class FullReplay(unittest.TestCase):
             self.assertNotIn("not-for-logs", output.getvalue())
             shared.append(sdk)
             local.append(native)
-            run["elapsedMs"] += 10
+            nine["runs"][0]["elapsedMs"] += 10
             with self.assertRaises(ValueError):
                 native_engines.orca(report, arch)
         self.assertEqual(shared[0], shared[1])
@@ -156,3 +160,58 @@ class FullReplay(unittest.TestCase):
         del report["capacity"]["native"]["reference"]
         with self.assertRaises(ValueError):
             native_engines.record_orca(report, "arm64", True)
+
+    def sections_pair(self):
+        # contentDigest of the two ordered pin objects from browser.mjs.
+        manifests = {
+            "segmented": "f40c4c708e425789cfb619eaf98b37df85cb2a9ad3271abb930c00fdcfaf04d9",
+            "sections": "aa8f86a41f3847501662623df03f37d336edd1f88e7e5b31e152592512a6f80f",
+        }
+        reports = {}
+        for variant, manifest in manifests.items():
+            files = full.artifacts.reviewed(variant)
+            report = self.sdk_report()
+            report.update(variant=variant, artifacts=files, platform="linux/amd64")
+            resources = report["capacity"]
+            resources["native"] = self.drivers("amd64")
+            build = {"artifactSha256": files["plate.wasm"], "adapterSha256": files["test.worker.js"],
+                     "manifestSha256": manifest, "runtime": "wasm32-serial"}
+            for row in (*report["jobs"].values(), resources["wide"], resources["nine"]):
+                row["recipe"] = {"plateSha256": "1" * 64, "selection": {"build": build.copy()}}
+            reports[variant] = report
+        reports["sections"]["capacity"]["sections"] = {
+            "nine": {"calls": 12591, "checks": 126, "hits": 12276, "generations": 315},
+            "wide": {"calls": 81, "checks": 18, "hits": 0, "generations": 81},
+        }
+        return reports
+
+    def test_sections_receipt_keeps_both_identities_and_work_not_elapsed_times(self):
+        reports = self.sections_pair()
+        with redirect_stdout(io.StringIO()) as output:
+            shared, local = native_engines.record_sections(reports, "amd64")
+            reports["sections"]["capacity"]["nine"]["runs"][0]["elapsedMs"] += 20
+            self.assertEqual(native_engines.record_sections(reports, "amd64"), (shared, local))
+        self.assertIn("section work", output.getvalue())
+        self.assertNotEqual(shared["sections"]["artifacts"], shared["segmented"]["artifacts"])
+        self.assertEqual(shared["sections"]["sections"]["nine"]["generations"], 315)
+        with self.assertRaises(ValueError):
+            native_engines.record_sections({"sections": reports["sections"]}, "amd64")
+
+    def test_sections_cannot_replace_recipe_fields_outputs_or_refusals(self):
+        reports = self.sections_pair()
+        for path, value in (
+            ("clientSha256", "c" * 64), ("jobs.pair.normalized", "d" * 64),
+            ("jobs.original.settings", "f" * 64), ("jobs.original.recipe.plateSha256", "0" * 64),
+            ("capacity.nine.recipe.selection.build.runtime", "other"),
+            ("capacity.wide.recipe.selection.build.manifestSha256", "e" * 64),
+            ("capacity.nine.estimates", {"seconds": 1}), ("capacity.wide.warnings", ["other"]),
+            ("capacity.standard.failures.nine", "limit"), ("capacity.sections.nine.generations", 1),
+        ):
+            changed = deepcopy(reports)
+            *keys, field = path.split(".")
+            target = changed["sections"]
+            for key in keys:
+                target = target[key]
+            target[field] = value
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                native_engines.record_sections(changed, "amd64")

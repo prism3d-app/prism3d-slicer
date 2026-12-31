@@ -1,13 +1,13 @@
 #!/bin/sh
 # Build only. Derive the worker from a freshly verified compact control.
 set -eu
-[ "$#" -eq 0 ] || exit 2
+case "$#:${1-}" in 0:|1:amd64|1:arm64) ;; *) exit 2 ;; esac
 dir=engines/orca-adapter
 control=target/orca-compact
 out=target/orca-extent
 pins=$(python3 -B -m engines.orca-adapter.artifacts compact)
 echo 'Rebuilding compact control:' >&2
-sh "$dir/build.sh" --compact >&2
+sh "$dir/build.sh" --compact "$@" >&2
 printf '%s\n' "$pins" | (cd "$control" && shasum -a 256 -c - >&2)
 
 mkdir -p "$out"
