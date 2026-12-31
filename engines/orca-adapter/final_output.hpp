@@ -9,7 +9,9 @@ namespace prism3d::orca {
 
 constexpr std::size_t max_bytes = 160 * 1024 * 1024;
 
-using OutputFile = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+// Use the plain signature: some libc headers annotate fclose with
+// attributes that GCC cannot preserve in a template argument.
+using OutputFile = std::unique_ptr<std::FILE, int (*)(std::FILE *)>;
 
 inline bool close_at_eof(OutputFile &file)
 {
