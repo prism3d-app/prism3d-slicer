@@ -5,7 +5,12 @@ globalThis.onmessage = async ({ data }: MessageEvent<{ control: string; meshes: 
   const { id, protocol, plate, recipe, settings, maxOutputBytes }: WorkerRequest = JSON.parse(data.control);
   const send = (message: WorkerReply) => postMessage({ control: JSON.stringify(message) });
   send({ id, protocol, op: "progress", percent: 10 });
-  if (id === "cancel-me") return; // Only termination can stop this job.
+  if (id === "cancel-me" || id === "stalled") return; // Only termination can stop these jobs.
+  if (id === "engine-timeout") {
+    // The same spelling as an SDK error, but a different source.
+    send({ id, protocol, op: "failed", code: "timeout", message: "Fixture engine deadline" });
+    return;
+  }
   if (id === "failure") {
     send({ id, protocol, op: "failed", code: "no-path", message: "No printable path" });
     return;

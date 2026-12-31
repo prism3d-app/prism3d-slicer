@@ -87,7 +87,9 @@ async function host(pins: Pins, example: Example) {
     async failed(err: unknown) {
       const reason = failure(err);
       const metrics = loaded && reason === "limit" ? await report : undefined;
-      return { loaded, failure: reason, evidence: metrics };
+      // Engine diagnostic codes are not SDK termination reasons.
+      const sdkReason = err instanceof SliceError ? err.reason : undefined;
+      return { loaded, failure: reason, sdkReason, evidence: metrics };
     },
     close() {
       evidence.port1.close();

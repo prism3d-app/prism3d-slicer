@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-// Exercise the exact packed caller without an engine build. A valid request
-// must reach the module pin check, but no fixture can load a worker here.
+// Exercise the packed caller without an engine build. The only permitted
+// worker is a synthetic refusal after the wrong-module check.
 export async function checkOrcaClient(browser) {
   const origin = "https://orca.invalid";
   const preset = id => ({ id, sha256: "a".repeat(64) });
@@ -27,10 +27,10 @@ export async function checkOrcaClient(browser) {
       return route.abort();
     });
     await page.goto(origin + "/");
-    const run = mode => page.evaluate(([pins, mode]) => window.attempt(pins, {
+    const run = (mode, selected = pins) => page.evaluate(([pins, mode]) => window.attempt(pins, {
       name: "fixture", index: 0, points: [0,0,0, 1,0,0, 0,1,0],
       transforms: [[1,0,0,0, 0,1,0,0, 0,0,1,0]], mode,
-    }), [pins, mode]);
+    }), [selected, mode]);
     for (const [mode, reason] of [["unsupported", "unsupported-setting"], ["stale", "stale-recipe"]]) {
       const row = await run(mode);
       assert.equal(row.failure, reason);
@@ -40,8 +40,33 @@ export async function checkOrcaClient(browser) {
     await assert.rejects(run("conformance"), /Changed adapter input/);
     assert.deepEqual(reads, ["/", "/consumer.js", "/catalog.json", "/catalog.json", "/catalog.json", "/plate.wasm"]
       .map(path => origin + path));
-    console.log("Packed Orca client: refused unsupported setting, stale recipe and wrong module offline");
+    await checkEngineTimeout(page, origin, pins.catalog, run);
+    console.log("Packed Orca client: verified refusals and distinguished engine diagnostics from SDK deadlines offline");
   } finally {
     await page.close();
   }
+}
+
+async function checkEngineTimeout(page, origin, catalog, run) {
+  const worker = `
+    onmessage = ({ data }) => {
+      if (!data.control) return; // Host initialization is not the slice.
+      const { id, protocol } = JSON.parse(data.control);
+      postMessage({ control: JSON.stringify({ id, protocol, op: "failed", code: "timeout", message: "Fixture" }) });
+    };`;
+  await page.route(`${origin}/test.worker.js`, route => route.fulfill({ body: worker, contentType: "text/javascript" }));
+  const module = "synthetic module bytes";
+  await page.route(`${origin}/plate.wasm`, route => route.fulfill({ body: module }));
+  const [row] = await Promise.all([
+    run("conformance", {
+      catalog, wasm: createHash("sha256").update(module).digest("hex"),
+      worker: createHash("sha256").update(worker).digest("hex"),
+    }),
+    page.waitForEvent("worker").then(channel => channel.waitForEvent("close")),
+  ]);
+  assert.equal(row.loaded, true);
+  assert.equal(page.workers().length, 0);
+  assert.equal(row.result, undefined);
+  assert.equal(row.sdkReason, "engine");
+  assert.equal(row.failure, "timeout");
 }

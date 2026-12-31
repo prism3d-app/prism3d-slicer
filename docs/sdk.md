@@ -109,13 +109,19 @@ and invocation ID. Both directions limit control data to 1 MiB.
 Run `bun run test:browser` after installing Chromium. The
 [standalone consumer](../packages/sdk/browser/consumer.ts) checks
 discovery, unsupported settings, cancellation, failure, recovery and
-an actual download. The [worker](../packages/sdk/browser/triangle.worker.ts)
+an actual download. It distinguishes an engine diagnostic named `timeout`
+(`reason: "engine"`) from the SDK terminating a stalled worker after
+progress (`reason: "timeout"`). The same client retries the validated
+plate in a fresh worker. The two-second test deadline is not an engine
+performance budget. The [worker](../packages/sdk/browser/triangle.worker.ts)
 reports a transformed triangle coordinate, not printable G-code.
 
 The same test also loads the [Orca caller](../engines/orca-adapter/consumer.ts)
 against the packed SDK. With a synthetic catalog it rejects an unsupported
 setting and an edited plate before requesting the module, then refuses
-the wrong module bytes. For actual upstream slicing, run the
+the wrong module bytes. A separate synthetic worker verifies that an
+engine `timeout` diagnostic cannot stand in for SDK termination.
+For actual upstream slicing, run the
 [headless Orca API replay](../engines/orca-adapter/README.md#reproduce).
 It exercises both Snapmaker printer targets in stock OrcaSlicer and
 checks complete downloads. It does not install or qualify an engine.

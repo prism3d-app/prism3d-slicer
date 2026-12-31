@@ -136,6 +136,9 @@ async function invoke(page, example, enter) {
     const copy = motion && downloaded ? await copyDownload(handle) : null;
     const inspection = downloaded ? await handle.evaluate(inspectOutput) : null;
     const row = await handle.jsonValue();
+    if (["timeout", "cancelled"].includes(row.failure)) {
+      assert.equal(row.sdkReason, row.failure, "expected SDK termination, not an engine diagnostic");
+    }
     if (inspection) Object.assign(row, inspection);
     if (motion && row.result) {
       const control = copy ?? Buffer.from(row.gcode);
