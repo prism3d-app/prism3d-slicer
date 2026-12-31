@@ -22,6 +22,8 @@ BASELINE = "dd44978347206b5d89a33f770645fc71a394dc321409422b2ac63402b827272d"
 # Both #177 ARM64 jobs reproduced these 298 lines, including #174, the
 # motion object hashes and the 15-symbol inventory before seam placement.
 MOTION_BASELINE = "df689011cf424b89eebf823c5c616b40cff1998c97a84165baf1241620b028a3"
+# #185: the complete 330-line report, including the 12 remaining symbols.
+SEAM_BASELINE = "c127b2599cb9a5c322ebc010d3fc8075b5c9e1463ab683838f5784ecdb3136ec"
 GENERATOR_OBJECT = Path("/tmp/GCode.o")
 IO_OBJECTS = (PROBE / "GCodeWriter.o", PROBE / "GCodeReader.o")
 MOTION = (
@@ -62,6 +64,13 @@ PLACER_METHODS = (
     "_ZN6Slic3r5Seams6Placer10get_paramsE",
     "_ZN6Slic3r5Seams6Placer4initE",
     "_ZNK6Slic3r5Seams6Placer10place_seamE",
+)
+FIND_REPLACE = ("GCode/FindReplace",)
+FIND_REPLACE_METHODS = (
+    # The delegating constructor may reference either ABI entry point.
+    # The locked inventory must contain exactly one, not both.
+    ("_ZN6Slic3r16GCodeFindReplaceC1E", "_ZN6Slic3r16GCodeFindReplaceC2E"),
+    "_ZN6Slic3r16GCodeFindReplace13process_layerE",
 )
 
 
@@ -185,23 +194,33 @@ def check_motion(before, after, definitions):
         raise ValueError("changed bounded output boundary")
 
 
-def check_seams(before, after, definitions):
+def check_exact(before, after, definitions, methods, label):
+    # Prefixes identify the required methods in a verified baseline. Match
+    # their full mangled signatures against both definitions and link deltas.
     expected = set()
-    for prefix in PLACER_METHODS:
+    for prefix in methods:
         matches = {name for name in before if name.startswith(prefix)}
         if len(matches) != 1:
-            raise ValueError("expected one signature per seam placement method")
+            raise ValueError(f"expected one signature per {label} method")
         expected.update(matches)
     if (before & definitions) != expected:
-        raise ValueError("seam resolution does not match upstream definitions")
+        raise ValueError(f"{label} resolution does not match upstream definitions")
     remaining = before - expected
     if after != remaining:
         # Failed probes do not export the report. Retain the unexpected
         # dependencies in the build log without exposing any profile values.
         with redirect_stdout(sys.stderr):
-            inventory("Unexpected after seams", after - remaining)
-            inventory("Unexpectedly removed by seams", remaining - after)
-        raise ValueError("expected only seam placement to resolve and no new dependencies")
+            inventory(f"Unexpected after {label}", after - remaining)
+            inventory(f"Unexpectedly removed by {label}", remaining - after)
+        raise ValueError(f"expected only {label} to resolve and no new dependencies")
+
+
+def check_seams(before, after, definitions):
+    check_exact(before, after, definitions, PLACER_METHODS, "seams")
+
+
+def check_find_replace(before, after, definitions):
+    check_exact(before, after, definitions, FIND_REPLACE_METHODS, "find/replace")
 
 
 def extend(root, objects, before, label, units, check):
@@ -230,9 +249,11 @@ def report():
         root, objects, before = baseline()
         verify_report(control, 174, BASELINE)
         objects, before = extend(root, objects, before, "motion", MOTION, check_motion)
-    verify_report(control, 177, MOTION_BASELINE)
+        verify_report(control, 177, MOTION_BASELINE)
+        objects, before = extend(root, objects, before, "seams", SEAMS, check_seams)
+    verify_report(control, 185, SEAM_BASELINE)
     print(control.getvalue(), end="")
-    extend(root, objects, before, "seams", SEAMS, check_seams)
+    extend(root, objects, before, "find/replace", FIND_REPLACE, check_find_replace)
 
 
 if __name__ == "__main__":
