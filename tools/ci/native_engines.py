@@ -88,11 +88,11 @@ def orca(report, arch):
     check_digest(row["settings"])
     check_digest(row["normalized"])
     refusal = report["refusal"]
-    check_smoke_downloads(refusal, row["raw"])
+    check_smoke_downloads(row["raw"], smoke_refused_size(refusal))
     return {**portable, "refusal": refusal}
 
 
-def check_smoke_downloads(refusal, outputs):
+def smoke_refused_size(refusal):
     if (
         refusal.keys() != {"failure", "refusedOutput"}
         or refusal["failure"] != "limit"
@@ -100,13 +100,17 @@ def check_smoke_downloads(refusal, outputs):
         or refusal["refusedOutput"] <= 0
     ):
         raise ValueError("invalid Orca smoke output refusal")
+    return refusal["refusedOutput"]
+
+
+def check_smoke_downloads(outputs, expected_bytes):
     if not isinstance(outputs, list) or len(outputs) != 2:
         raise ValueError("invalid Orca smoke output refusal evidence: expected two downloads")
     for output in outputs:
         if (
             output.keys() != {"bytes", "sha256"}
             or type(output["bytes"]) is not int
-            or output["bytes"] != refusal["refusedOutput"]
+            or output["bytes"] != expected_bytes
         ):
             raise ValueError("Orca smoke refusal did not match both completed outputs")
         check_digest(output["sha256"])
