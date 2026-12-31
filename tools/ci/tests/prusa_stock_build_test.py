@@ -14,7 +14,8 @@ def pins(*files):
 
 
 ARM = pins("candidate.sha256", "config/config-reference.sha256", "stock/stock-reference.sha256")
-AMD = "".join(f"{i:064x}{line[64:]}" for i, line in enumerate(ARM.splitlines(True)))
+AMD = pins("stock/amd64/candidate.sha256", "stock/amd64/config-reference.sha256",
+           "stock/amd64/stock-reference.sha256")
 WASM = pins("wasm/plan-compiler.sha256", "config/config.sha256", "wasm/plan-singleton.sha256",
             "stock/plan-stock.sha256")
 
@@ -78,6 +79,8 @@ if [ "$dir" = "$FAIL" ]; then exit 17; fi
         return result
 
     def test_only_complete_pairs_in_order(self):
+        self.assertEqual([line[64:] for line in AMD.splitlines()], [line[64:] for line in ARM.splitlines()])
+        self.assertTrue(all(a != b for a, b in zip(AMD.splitlines(), ARM.splitlines(), strict=True)))
         for cpu, native in (("amd64", AMD), ("arm64", ARM)):
             result = self.build(cpu)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -94,10 +97,23 @@ if [ "$dir" = "$FAIL" ]; then exit 17; fi
             self.assertNotEqual(self.build(cpu, **mismatch).returncode, 0)
             self.assertEqual(self.calls.read_text(), "")
 
+    def test_stock_replay_cannot_fall_back_to_foreign_docker(self):
+        for machine, daemon in (("aarch64", "linux/amd64"), ("x86_64", "linux/arm64")):
+            with self.subTest(machine=machine):
+                env = dict(os.environ, TMPDIR=str(self.temp), PATH=f"{self.temp}:{os.environ['PATH']}",
+                           HOST_OS_CPU=f"Linux {machine}", DAEMON=daemon)
+                run = subprocess.run(
+                    ["sh", PRUSA / "verify.sh", "--stock-plan"], cwd=ROOT, env=env,
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("matching native Linux", run.stderr)
+                self.assertFalse(self.calls.exists())
+
     def test_no_partial_report_on_failure_or_invalid_native_records(self):
         for step in ("native", "modules"):
             self.assertEqual(self.build("amd64", fail=step).returncode, 17)
-        for cpu, invalid in (("arm64", AMD), ("amd64", ""), ("amd64", AMD[66:]), ("amd64", AMD + AMD)):
+        for cpu, invalid in (("arm64", AMD), ("amd64", ARM), ("amd64", ""), ("amd64", AMD[66:]), ("amd64", AMD + AMD)):
             self.assertNotEqual(self.build(cpu, native=invalid).returncode, 0)
             self.assertNotIn("stock-wasm-identities", self.calls.read_text())
 
