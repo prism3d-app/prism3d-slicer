@@ -261,6 +261,12 @@ class PrusaSnapshot(unittest.TestCase):
                 snapshot.exercise(self.bundle, self.results)
         self.assertNotIn("stock template ", self.report.getvalue())
 
+    def test_fingerprint_requires_one_complete_non_nullable_string_record(self):
+        valid = words(3, 0, 0) + text("PRIVATE")
+        for bad in (valid[:-1], valid + b"x", words(3, 1, 0) + text(""), words(3, 0, 1)):
+            with self.assertRaises(ValueError):
+                snapshot.template_fingerprint("start_gcode", 3, bad)
+
     def test_round_trip_one_selection_at_a_time(self):
         transfer = io.BytesIO()
         snapshot.exercise(self.bundle, self.results, transfer)

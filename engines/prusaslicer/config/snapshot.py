@@ -118,26 +118,30 @@ def select(row, mode, snapshot):
     return settings, verify_settings(row, mode, settings)
 
 
-def template_inventory(model, mode, options):
+def template_fingerprint(key, tag, record):
     # Read only verified typed options. Keep bytes opaque: no decoding,
     # unescaping, trimming, or inclusion of the record's framing words.
+    reader = replay.Reader(record)
+    if reader.word() != tag or reader.flag():
+        raise ValueError(f"unexpected stock template type for {key}")
+    if tag & replay.VECTOR and reader.word() != 1:
+        raise ValueError(f"expected one filament slot for {key}")
+    if reader.flag():
+        raise ValueError(f"nil stock template {key}")
+    value = reader.text()
+    if reader.offset != len(record):
+        raise ValueError(f"trailing stock template data for {key}")
+    return len(value), digest(value)
+
+
+def template_inventory(model, mode, options):
     for key, tag in TEMPLATES.items():
         if key not in options:
             raise ValueError(f"missing stock template {key}")
-        reader = replay.Reader(options[key])
-        if reader.word() != tag or reader.flag():
-            raise ValueError(f"unexpected stock template type for {key}")
-        vector = tag & replay.VECTOR
-        if vector and reader.word() != 1:
-            raise ValueError(f"expected one filament slot for {key}")
-        if reader.flag():
-            raise ValueError(f"nil stock template {key}")
-        value = reader.text()
-        if reader.offset != len(reader.data):
-            raise ValueError(f"trailing stock template data for {key}")
-        slot = "0" if vector else "scalar"
+        size, checksum = template_fingerprint(key, tag, options[key])
+        slot = "0" if tag & replay.VECTOR else "scalar"
         yield (f"stock template {model} {mode} key={key} slot={slot} "
-               f"bytes={len(value)} sha256={digest(value)}")
+               f"bytes={size} sha256={checksum}")
 
 
 def write_pair(transfer, snapshot, settings):
