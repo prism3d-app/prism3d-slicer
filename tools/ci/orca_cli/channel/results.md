@@ -1,5 +1,9 @@
 # U1 channels: two rounding boundaries change the path
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 The [experimental worker](worker.sha256) matches the complete pinned
 OrcaSlicer 2.5.5 Linux ARM64 release exports twice in offline Chromium
 161.0.8219.4. Only the generator timestamp is normalized. This is evidence
@@ -16,7 +20,7 @@ and [#71 channel refusals](../wipe/results.md) still stand.
 ## Independent native interventions
 
 Start from #71's initialized, width-contracted ARM64 channel core. Apply
-only an [observation patch](trace.patch). With the same Clang, `-O2`,
+only an [observation patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/channel/trace.patch). With the same Clang, `-O2`,
 serial execution, STLs and settings, switch `-ffp-contract` from `off`
 to `on` independently for [two translation units](matrix.sh). Check
 each [ELF](native.sha256) before slicing. The table shows **remaining**
@@ -83,7 +87,7 @@ checks both intersections and both loop rotations.
 
 ## Worker and limits
 
-The [worker patch](geometry.patch) uses float `std::fma` in the spacing
+The [worker patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/channel/geometry.patch) uses float `std::fma` in the spacing
 calculation and double `std::fma` for the two coordinates of interior
 integer intersections. No global compiler switch, fixture lookup, path
 rewrite or change to the comparator. These operations are shared beyond

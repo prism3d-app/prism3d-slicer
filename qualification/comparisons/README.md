@@ -14,33 +14,10 @@ From the slicer root, with Python 3.11+:
 python3 -B -m unittest tools.ci.tests.qualification_test tools.ci.tests.qualification_architectures_test
 ```
 
-These reduced fixtures test the policy without a compiler, Docker or
-printer. For real evidence use Bun 1.4.4 and the prerequisites for the
-[release launcher](../../tools/ci/orca_cli/README.md#reproduce-locally)
-and [resource replay](../resources/README.md#run). Use a local ARM64
-Docker daemon with cgroup v2, seccomp and Landlock. The app checkout
-must contain the Git history for `e3ac339c`; the CLI runner reads the
-pinned commit, never the app working tree. Preload the browser image:
-
-```sh
-set -eu
-bun install --frozen-lockfile --ignore-scripts
-docker pull mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-mkdir -p target
-export U1_REPORT=$(mktemp "$PWD/target/u1-report.XXXXXX")
-rc=0
-python3 -B -m qualification.comparisons.u1 /path/to/prism3d > "$U1_REPORT" || rc=$?
-test "$rc" = 1
-python3 -B -m unittest -v qualification.comparisons.regression
-```
-
-The comparison exits **1** for a completed, blocked report, **2** for
-invalid or unavailable evidence, **0** for a matching matrix only. The
-separate regression test requires the specific refusals below, not just
-any nonzero exit. Keep the generated JSON and `target/orca-cli.*` local.
-BuildKit can reuse native stages; release and worker invocations are fresh.
-This is not a clean rebuild or a native repeatability test. The two
-historical deadline cases alone take at least two minutes.
+These reduced fixtures test policy without an engine. The
+[modified U1 comparison](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db8/qualification/comparisons)
+is historical only. Do not transfer its pins or results to the
+[upstream adapter](../../engines/orca-adapter/README.md).
 
 ## Add a distribution
 
@@ -126,7 +103,7 @@ uses reduced controls, not production evidence. This in-memory check does
 not authenticate a runner, transport reports or authorize packages. Only
 a combined `match` can support [the qualification handoff](../../docs/engine-architecture.md#qualification-handoff).
 
-## U1 evidence and limits
+## Historical U1 evidence and limits
 
 [u1.py](u1.py) reuses the [#78 experiment](../../tools/ci/orca_cli/channel/results.md)
 including the [#71 controls](../../tools/ci/orca_cli/wipe/results.md)

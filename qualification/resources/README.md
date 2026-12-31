@@ -6,8 +6,10 @@ can run another job. It does not qualify a build, set a product budget or
 exercise a printer. The [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14)
 stands.
 
-Two additional modes use a separately pinned 0.20 mm diagnostic, **not**
-the frozen Wasm. Run [the box probe](probe/observations.md) for one-byte
+**Historical diagnostics:** the extra modes below required modified kernels
+and have been [retired](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db8/qualification/resources).
+Their flags and build instructions refer to that revision only.
+See [the box probe](probe/observations.md) for one-byte
 edges in Chromium or the [scale matrix](probe/scale.md) for larger jobs,
 fixed ceilings and recovery in Chromium, Firefox and WebKit.
 The [wall-phase diagnostic](phases/README.md) (`--phases`) adds a third
@@ -33,13 +35,8 @@ than copying junctions. `--paths-build` only prints proposed digests;
 From the repository root, use Bun 1.4.4 for the fast fixture and evidence
 checks. For the actual replay use native ARM64 Docker with BuildKit and
 cgroup v2 (`memory.current`, `memory.peak`), `curl`, `tar` and `shasum`.
-Replay containers have a two-CPU quota and 4 GiB (5 GiB for `--full`,
-`--export`, `--history` and `--paths`) with no extra swap.
-The appended diagnostic builds use Buildx with `--resource` support.
-Their temporary recipe compiles `libslic3r` with two simultaneous jobs
-instead of eight to fit the 4 GiB build step. Require the exact original
-command once, then check the same stock worker hashes before applying
-any diagnostic patches. The standalone frozen build is unchanged.
+Replay containers have a two-CPU quota and 4 GiB with no extra swap.
+Only the frozen replay without options is available.
 
 ```sh
 bun test qualification/resources
@@ -60,8 +57,7 @@ are removed.
 Read stdout as JSON lines and check the **exit status**. The two runs
 take at least two minutes together when the failures reproduce. A worker
 error, early return or missing progress is not a timeout. The six-minute
-outer guard per container (18 minutes for `--full`, 48 for `--export`,
-`--history` and `--paths`) is for a hung test, not an engine observation.
+outer guard per container is for a hung test, not an engine observation.
 
 ## What runs
 

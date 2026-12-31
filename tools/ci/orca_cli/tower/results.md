@@ -1,5 +1,9 @@
 # U1 rib fillets: exact release exports, not full warning parity
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 The `--tower` builds match all four [ledge fixtures](../support/results.md)
 against the stock OrcaSlicer 2.5.5 ARM64 CLI: raw settings, entire G-code
 except the generation timestamp, and both release warning channels. The
@@ -35,7 +39,7 @@ rounding][round] explain this result:
    `0x1.6f90a6p-1`. Native `acosf` returned `0x1.8a3f5ep-1`. Evaluating
    `acos` in binary64 and narrowing once gives `0x1.8a3f5cp-1`, also
    observed in the old worker. Halving this changes the sine used to
-   locate the arc center. [That change alone](fillet.patch) moved six
+   locate the arc center. [That change alone](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/tower/fillet.patch) moved six
    input vertices by one grid unit each and matched the entire release
    on native. `-ffp-contract=on` for `WipeTower2.cpp` alone did not.
 2. For another fillet, center X `8428195`, radius `4725296`, the angle
@@ -47,7 +51,7 @@ rounding][round] explain this result:
    differences when isolated on native. More precision everywhere is
    not the answer.
 
-The [worker-only patch](direction.patch) uses [Arm's reduced-range
+The [worker-only patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/tower/direction.patch) uses [Arm's reduced-range
 polynomials](arm_trig.hpp) for the sine/cosine pair of the wrapped arc
 angle. The coefficients and evaluation order are from [Arm optimized
 routines][arm] under the MIT option. Native retains its own `std::sin`

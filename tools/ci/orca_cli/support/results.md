@@ -1,5 +1,9 @@
 # U1 cantilever: three matches and two distinct prime-tower failures
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 For [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20), compare
 the official OrcaSlicer 2.5.5 Linux ARM64 CLI, the serial native core and
 a fresh Chromium worker twice. All four cases agree on **every byte** of
@@ -26,7 +30,7 @@ Keep [#78's source, U1 leaves, toolchain and arithmetic](../channel/results.md).
 The [native executable](native.sha256) uses contraction for VariableWidth,
 Flow and clipper.engine, and calls `Print` directly. The separate
 [worker](worker.sha256) starts at `geometry` and calls `run_slice`.
-They share a [fixed configuration experiment](options.patch) and
+They share a [fixed configuration experiment](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/support/options.patch) and
 [#65's metadata resize](../candidate/metadata.patch) before FFF defaults.
 The independent [release capture](../capture.rs) uses CLI arguments instead,
 not their resolver, settings files or outputs:
@@ -49,8 +53,8 @@ contain the following exact text:
 
 > It seems object box.stl has a floating cantilever. Please re-orient the object or enable support generation.
 
-The [native callback](native.patch) checks type, severity and object ID.
-The [worker reporter](worker.patch) posts the actual event to the page,
+The [native callback](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/support/native.patch) checks type, severity and object ID.
+The [worker reporter](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/support/worker.patch) posts the actual event to the page,
 separately from serializing `SliceResult.warnings`. Both must say
 `need_support_on` for `["box.stl"]` exactly once, with that text, and the
 page must receive the event before the final result. All three supported

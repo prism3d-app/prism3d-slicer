@@ -1,5 +1,9 @@
 # Can the 700-layer export keep every move below 2 GiB?
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 **Yes: 1.793 GiB of Wasm linear capacity, with all 15,003,316 moves
 and the same native export.** The job still exceeded 60 s. This
 [#21](https://github.com/prism3d-app/prism3d-slicer/issues/21)
@@ -13,7 +17,7 @@ sh qualification/resources/run.sh --history   # control, then smaller records
 ```
 
 Use the [full prerequisites](../full/README.md#reproduce) and warm
-BuildKit caches. The [new stages](Dockerfile) verify the pinned
+BuildKit caches. The [new stages](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/history/Dockerfile) verify the pinned
 [compact worker](../export/compact.sha256) before rebuilding with `-j1`.
 Changing a common header recompiles its consumers, not just one source
 file. Each arm gets its own offline Chromium container (ARM64, two CPUs,
@@ -67,7 +71,7 @@ drawing performance conclusions.
 The [control](history-control.sha256) uses the [segmented layout](../export/README.md)
 and its 2,560 MiB ceiling. The [new worker](history.sha256) links at
 **2,047 MiB**. Check `emscripten_get_heap_max()` in both, not just the
-observed capacity after a successful slice. The [smaller layout](history.patch)
+observed capacity after a successful slice. The [smaller layout](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/history/history.patch)
 omits the preview color index, per-vertex copies of travel
 distance, pressure advance, acceleration and jerk, and the unused
 layer duration placeholder. `internal_only` takes the color byte's
@@ -84,7 +88,7 @@ intact. No quantization or early disposal of move data. Remove this
 patch if the headless path needs those fields or upstream supplies
 an equivalent representation.
 
-Both workers [record a CRC-32](timings.patch) immediately before
+Both workers [record a CRC-32](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/history/timings.patch) immediately before
 postprocessing over **every** vertex in order: first-pass G-code ID,
 move type, internal marker and the raw float bytes of both per-move
 durations. No padding or host clock readings. This is a regression

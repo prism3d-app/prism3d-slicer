@@ -1,5 +1,9 @@
 # U1: one width bit accounts for all 14 wipe feeds per box
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 Both box placements now match the **complete** pinned OrcaSlicer 2.5.5
 Linux ARM64 release exports, including all 1,619 commands, estimates and
 effective configuration. Only the generator timestamp is normalized.
@@ -10,11 +14,11 @@ or the [no-go](https://github.com/prism3d-app/prism3d-slicer/issues/14).
 ## Controlled native comparison
 
 Apply the same [single-slot initialization](../candidate/initialize.patch)
-and [trace](trace.patch) to two disposable copies of the native reference.
+and [trace](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/wipe/trace.patch) to two disposable copies of the native reference.
 Keep the same Clang, `-O2`, serial shims, STL, profiles and G-code writer.
 The first uses the native recipe's `-ffp-contract=off`; the second sets
 `-ffp-contract=on` **only for `VariableWidth.cpp`**. This recompiles one
-object before relinking. The [build](Dockerfile.append) checks each ELF
+object before relinking. The [build](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/wipe/Dockerfile.append) checks each ELF
 and the [regression](evidence.py) compares each complete box export:
 
 | Placement | Off: matches #65 worker, not CLI | On: matches CLI, not #65 worker |
@@ -56,7 +60,7 @@ neither its binary nor its inputs were instrumented.
 
 ## Explicit operation in the worker
 
-The [patch](fused.patch) uses float `std::fma` at the three equivalent
+The [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/wipe/fused.patch) uses float `std::fma` at the three equivalent
 spacing-to-width conversions, not a global fast-math flag, feed correction
 or change to the comparator. Applying it just at line 78 matched both
 boxes but left two south wipes and other internal fill feeds unchanged.

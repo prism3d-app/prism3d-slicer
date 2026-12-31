@@ -1,7 +1,0 @@
---- a/engine/bridge/cli_config.cpp
-+++ b/engine/bridge/cli_config.cpp
-@@ -777,2 +777,2 @@
--    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != 1)
--        fail(CLI_CONFIG_FILE_ERROR, "Expected stock U1 tower, four tools and one filament");
-+    if (!m_print_config.opt_bool("enable_prime_tower") || new_extruder_count != 4 || filament_count != 2)
-+        fail(CLI_CONFIG_FILE_ERROR, "Expected two PLA slots in the settings-only test");

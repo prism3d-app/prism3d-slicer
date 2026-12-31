@@ -1,5 +1,9 @@
 # Can Arachne do less work without skipping a wall pass?
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 **Reuse the diagram, not the walls.** The [phase replay](../phases/README.md)
 found that the single and full passes dominate a nine-knurl wall loop.
 An exploratory cache of finished paths and inner contours keyed by exact
@@ -17,7 +21,7 @@ sh qualification/resources/run.sh --reuse
 Use the [scale setup](../probe/scale.md#reproduce), plus Node (tested with
 24) for fixed STL generation and Python 3.11+ for the native pins.
 Build inputs and driver acquisition may need network. The [appended
-stages](Dockerfile) build the ARM64 reference and serial wasm32 diagnostic
+stages](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/reuse/Dockerfile) build the ARM64 reference and serial wasm32 diagnostic
 separately, with one build job for each new target. BuildKit can reuse
 native exports. Slicing runs offline. Only digests and counters leave
 the temporary replay directory. Check exit status, `ready`, 24 jobs
@@ -31,7 +35,7 @@ the phase deadline test or the [stock no-go](https://github.com/prism3d-app/pris
   The only other input to [diagram construction][diagram] is the repair
   flag, fixed at its upstream default `true` in both arms. A source index
   must identify the same edge, so even a rotated start point is different.
-- The [patch](reuse.patch) lets the next construction consume one
+- The [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/reuse/reuse.patch) lets the next construction consume one
   [saved diagram](diagram.hpp) only inside the serial perimeter loop,
   for one polygon of 3–256 segments, with identical ordered integer
   points and `REPAIR_NOT_NEEDED`. A miss discards the previous diagram.
@@ -54,7 +58,7 @@ and [arc ordering](../../../tools/ci/compare_orca_u1_crosshatch/results.md)
 experiments held fixed. Those two fill changes are necessary controls
 for known stock differences, **not** savings attributable to reuse.
 The [original native executable](../../../engines/orca/native/reference.cpp)
-supplies two boxes. A [fixture-only variant](native.patch) loads the
+supplies two boxes. A [fixture-only variant](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/reuse/native.patch) loads the
 three generated knurl STLs with the unchanged Linux core and settings.
 
 The [checks](check.mjs) require identical STL bytes, the original

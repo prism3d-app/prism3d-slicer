@@ -1,5 +1,9 @@
 # Deterministic first-region selection: still blocked
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 The candidate reproduces **both native box streams** and one three-region
 channel. Rotate that channel clockwise 90° and the candidate still differs
 from native. This [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20)
@@ -10,13 +14,13 @@ qualifies a build under [SLC-0003](../../../docs/adr/0003-native-reference.md).
 
 Start with the locked stock OrcaSlicer 2.5.5 `worker`, not the
 [instrumented build](../compare_orca_u1_trace/direction.md). Replace just
-[the initial queue index][choice] in a [derived stage](Dockerfile.append).
+[the initial queue index][choice] in a [derived stage](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_candidate/Dockerfile.append).
 The C++ standard does not specify how a distribution consumes generator
 values. Advancing the generator only for singletons would leave other
 queues implementation-dependent: with two choices the stock worker picks
 index **0** on the first draw, but Linux picks **1**.
 
-The [candidate](region.patch) uses [multiply-high with rejection](region_index.hpp)
+The [candidate](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_candidate/region.patch) uses [multiply-high with rejection](region_index.hpp)
 for every nonempty queue, matching the pinned Linux libstdc++ 13 behavior.
 For a 64-bit draw times the queue size, discard products whose low half is
 below `2^64 mod size`; use the high half of the accepted product. Size one
@@ -29,7 +33,7 @@ changes; remeasure rather than transferring these results.
 
 The [candidate lock](candidate.sha256) pins unchanged glue and a new
 10,571,635-byte module. The box oracle is still the [original ELF](../../../engines/orca/native/reference.sha256).
-A [separate native fixture](channel.patch) changes only geometry and fixture
+A [separate native fixture](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_candidate/channel.patch) changes only geometry and fixture
 selection in a copy of `reference.cpp`, not the native core or settings.
 It extrudes a 20 × 20 × 3 mm square with an 8 × 14 mm notch, 28 triangles.
 The build checks this second ELF separately. The browser receives the
@@ -88,7 +92,7 @@ From the repository root:
 PW_CORE=/absolute/path/to/playwright-core sh tools/ci/compare_orca_u1_candidate/run.sh
 ```
 
-The [runner](run.sh) checks the locks before serving local modules to
+The [runner](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/compare_orca_u1_candidate/run.sh) checks the locks before serving local modules to
 network-disabled Chromium. Each slice uses a fresh worker. BuildKit may
 reuse native exports; the browser runs anew. Inspect `browser.json`,
 `native/` and `channel/` in the reported `target/` directory. Keep them

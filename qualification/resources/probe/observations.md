@@ -1,5 +1,9 @@
 # U1 write-boundary diagnostic
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 [Issue #21](https://github.com/prism3d-app/prism3d-slicer/issues/21), partial.
 This tests the [Slic3r helper](../../../families/slic3r/bounded_output.hpp)
 inside a real export. It is **not** the [frozen replay](../README.md), a
@@ -13,10 +17,10 @@ bun test qualification/resources
 sh qualification/resources/run.sh --probe
 ```
 
-The script appends [a separate target](Dockerfile) to a temporary copy of
+The script appends [a separate target](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/probe/Dockerfile) to a temporary copy of
 the [recipe](../../../engines/orca/Dockerfile). It starts from the verified
 stock worker (OrcaSlicer 2.5.5, serial wasm32, U1, 0.20 mm), applies one
-digest-checked [patch](postprocess.patch) after `u1.patch` without offsets,
+digest-checked [patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/qualification/resources/probe/postprocess.patch) after `u1.patch` without offsets,
 links [probe.cpp](probe.cpp) and checks the [new pair](diagnostic.sha256).
 Remove the patch when the adapter can supply a bounded writer directly.
 See the [input and license inventory](../../../docs/orca-wasm-smoke.md).

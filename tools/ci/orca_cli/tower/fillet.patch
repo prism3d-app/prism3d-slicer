@@ -1,5 +1,0 @@
---- a/orca/src/libslic3r/GCode/WipeTower2.cpp
-+++ b/orca/src/libslic3r/GCode/WipeTower2.cpp
-@@ -159 +159 @@
--                float half_angle = std::acos(cosangle) / 2.f;
-+                float half_angle = float(std::acos(double(cosangle))) / 2.f;

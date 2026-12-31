@@ -1,5 +1,10 @@
 # Can the same contraction flags produce different feeds?
 
+> **Historical experiment.** The modified build commands are retired.
+> `7e49db8` was the last revision with both build stages. The standalone
+> probe below is not a build procedure. These results are not evidence
+> for current builds.
+
 **Yes, for the earlier box control.** With the same `-ffp-contract=on`,
 Clang emitted separate multiply and add instructions for baseline x86-64
 and a fused instruction for AArch64 in the [isolated expressions](contraction.cpp).
@@ -10,7 +15,7 @@ in [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20) remain.
 ## What was isolated
 
 The [native core](../../../../engines/orca/native/CMakeLists.txt) defaults to
-`-ffp-contract=off`. The [wipe](Dockerfile.append) and
+`-ffp-contract=off`. The [wipe](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/wipe/Dockerfile.append) and
 [plate](../../../../engines/orca-adapter/reference.Dockerfile) stages select
 `on` for three translation units. This permits contraction within an
 expression; it does not require a fused result or enable a CPU feature.

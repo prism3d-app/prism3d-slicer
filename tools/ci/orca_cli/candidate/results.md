@@ -1,5 +1,9 @@
 # U1: settings match, four release toolpaths still blocked
 
+> **Historical experiment.** The commands below are retired. `7e49db8` was
+> the last revision with this experiment. These results are not evidence
+> for current builds.
+
 For [#20](https://github.com/prism3d-app/prism3d-slicer/issues/20), the
 [initialized worker](worker.sha256) matches **790/790** resolved settings
 and the entire effective G-code configuration in all four independent
@@ -9,7 +13,7 @@ complete release exports. This is not qualification or a change to the
 
 ## What changed
 
-The [appended stages](Dockerfile.append) start the worker from the
+The [appended stages](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/candidate/Dockerfile.append) start the worker from the
 [region and arc ordering experiment](../../compare_orca_u1_crosshatch/results.md).
 Only the disposable build gets [these rules](project.hpp) in the
 [configuration helper](initialize.patch):
@@ -26,7 +30,7 @@ Only the disposable build gets [these rules](project.hpp) in the
    charge. No CLI nozzle or colour overrides are accepted here.
 
 See [#63's source locations and controls](../README.md). The
-[observation patch](observe.patch) saves the actual worker's resolved
+[observation patch](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/candidate/observe.patch) saves the actual worker's resolved
 settings before plate mapping, not a reconstruction from its G-code. The
 10,583,022-byte WASM ran twice per mesh in fresh offline Chromium
 161.0.8219.4 workers. Both runs matched each other after replacing only
@@ -90,7 +94,7 @@ and layer-3 triangle before attributing them to a toolchain or #64.
 
 The [native probe](project_test.cpp) exercises nonuniform and short
 nozzle lists and preservation of an existing palette. Only this
-[settings-only build](pair.patch) requires two slots; all slicing still
+[settings-only build](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/candidate/pair.patch) requires two slots; all slicing still
 requires one. Load the same pinned Generic PLA twice on both sides.
 The initial `#F2754E` and padded `#FFFFFF` give `[0,538,309,0]` per nozzle,
 with multipliers `[0.3,1,1,1]`, matching the independent CLI. This is
@@ -104,7 +108,7 @@ alone matches the release bytes. The [CLI calls it before FFF fill](https://gith
 That late control accounts for the discrepancy but cannot prove correct
 initialization.
 
-**Native settings-only correction: 790/790.** A [separate stage](Dockerfile.append)
+**Native settings-only correction: 790/790.** A [separate stage](https://github.com/prism3d-app/prism3d-slicer/blob/7e49db848a368215da8c3c1420199f265ba12d2c/tools/ci/orca_cli/candidate/Dockerfile.append)
 keeps that baseline and [calls the upstream resizer](metadata.patch) after
 mixed-slot validation and before the full FFF defaults, as the CLI does.
 The first export (`prepared-pair.json`) now matches all 47,879 release
