@@ -15,6 +15,11 @@ GENERATOR = "_ZN6Slic3r14GCodeGenerator9do_exportEv"
 WRITER = "_ZNK6Slic3r11GCodeWriter9postambleEv"
 READER = "_ZN6Slic3r11GCodeReader19parse_line_internalEv"
 OUTPUT = "_ZN6Slic3r14prism3d_outputEPKc"
+PLACER = {
+    "_ZN6Slic3r5Seams6Placer10get_paramsEv",
+    "_ZN6Slic3r5Seams6Placer4initEv",
+    "_ZNK6Slic3r5Seams6Placer10place_seamEv",
+}
 
 
 class ExportLink(unittest.TestCase):
@@ -107,37 +112,78 @@ class ExportLink(unittest.TestCase):
 
     def test_motion_rejects_baseline_drift_before_compilation(self):
         with patch.object(link, "baseline", return_value=(ROOT, [], set())), \
-                patch.object(link, "compile_motion") as compile_motion:
+                patch.object(link, "compile_units") as compile_units:
             with self.assertRaisesRegex(ValueError, "#174"):
                 link.report()
-            compile_motion.assert_not_called()
+            compile_units.assert_not_called()
 
-    def test_compiles_real_motion_units_with_the_existing_flags_only(self):
+    def test_seams_reject_motion_drift_before_compilation(self):
+        with patch.object(link, "BASELINE", hashlib.sha256(b"").hexdigest()), \
+                patch.object(link, "baseline", return_value=(ROOT, [], set())), \
+                patch.object(link, "extend", return_value=([], set())) as extend:
+            with self.assertRaisesRegex(ValueError, "#177"):
+                link.report()
+            extend.assert_called_once_with(ROOT, [], set(), "motion", link.MOTION, link.check_motion)
+
+    def test_compiles_distinct_motion_and_seam_units_with_the_existing_flags_only(self):
+        units = link.MOTION + link.SEAMS
         with patch.object(subprocess, "run") as run, patch.object(link, "object_hash"):
-            objects = link.compile_motion()
-        self.assertEqual(len(set(objects)), 15)
+            objects = link.compile_units(units)
+        self.assertEqual(len(set(objects)), 15 + 13)
         self.assertEqual(len(objects), run.call_count)
-        for invocation, unit, obj in zip(run.call_args_list, link.MOTION, objects):
+        for invocation, unit, obj in zip(run.call_args_list, units, objects):
             self.assertEqual(invocation.args[0], [
                 "em++", "@flags", "-c", Path("src/libslic3r") / f"{unit}.cpp", "-o", obj
             ])
             self.assertEqual(obj.parent, link.PROBE)
             self.assertTrue(invocation.kwargs["check"])
 
-    def test_fourth_strict_link_extends_the_whole_baseline_and_reports_deltas(self):
+    def test_strict_link_extends_the_whole_baseline_and_reports_deltas(self):
         before = {OUTPUT, "motion"}
         after = {OUTPUT, "new_dependency"}
         compiled = [link.PROBE / "motion.o"]
         objects = [Path("print/Print.o"), link.GENERATOR_OBJECT, *link.IO_OBJECTS]
-        with patch.object(link, "BASELINE", hashlib.sha256(b"").hexdigest()), \
-                patch.object(link, "baseline", return_value=(ROOT, objects, before)), \
-                patch.object(link, "compile_motion", return_value=compiled), \
+        with patch.object(link, "compile_units", return_value=compiled), \
                 patch.object(link, "probe", return_value=after) as probe, \
                 patch.object(subprocess, "check_output", return_value="motion\n"), \
                 patch.object(link, "check_motion") as check, \
-                patch.object(link, "inventory") as inventory, redirect_stdout(io.StringIO()):
-            link.report()
+                patch.object(link, "inventory") as inventory:
+            result = link.extend(ROOT, objects, before, "motion", link.MOTION, check)
+        self.assertEqual(result, (objects + compiled, after))
         probe.assert_called_once_with(ROOT, objects + compiled)
         check.assert_called_once_with(before, after, {"motion"})
         self.assertEqual([call.args[1] for call in inventory.call_args_list],
                          [{"motion"}, {"new_dependency"}, after])
+
+    def test_fifth_link_uses_the_verified_fourth_link_and_same_root(self):
+        base = [Path("Print.o"), Path("GCode.o")]
+        motion = base + [Path("SeamScarf.o")]
+        before = PLACER | {OUTPUT}
+        first = hashlib.sha256(b"").hexdigest()
+        second = hashlib.sha256(f"Verified #174 baseline sha256={first}\n".encode()).hexdigest()
+        with patch.object(link, "BASELINE", first), patch.object(link, "MOTION_BASELINE", second), \
+                patch.object(link, "baseline", return_value=(ROOT, base, {"motion"})), \
+                patch.object(link, "extend", return_value=(motion, before)) as extend, \
+                redirect_stdout(io.StringIO()):
+            link.report()
+        self.assertEqual(extend.call_count, 2)
+        extend.assert_called_with(ROOT, motion, before, "seams", link.SEAMS, link.check_seams)
+
+    def test_only_three_exact_seam_definitions_may_resolve_without_new_dependencies(self):
+        remaining = {OUTPUT, "clock", "storage"}
+        before = PLACER | remaining
+        link.check_seams(before, remaining, PLACER | {"helper"})
+        missing = "_ZN6Slic3r5Seams6Placer4initEv"
+        wrong_signature = "_ZN6Slic3r5Seams6Placer4initEi"
+        for args in (
+            (before - {missing}, remaining, PLACER),
+            (before | {wrong_signature}, remaining, PLACER),
+            (before, remaining, (PLACER - {missing}) | {wrong_signature}),
+            (before, remaining, PLACER | {OUTPUT}),
+            (before, remaining | {missing}, PLACER),
+            (before, (remaining - {"clock"}) | {"unexpected"}, PLACER),
+            (before, remaining - {OUTPUT}, PLACER),
+            (before, remaining | {"unexpected"}, PLACER),
+        ):
+            with patch.object(link, "inventory"), self.assertRaises(ValueError):
+                link.check_seams(*args)
