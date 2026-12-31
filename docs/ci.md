@@ -174,7 +174,7 @@ timings as native measurements.
 | `prusa-config-wasm` | Repeat the native snapshot checks and [compare all six applied WASM configurations](../engines/prusaslicer/README.md#configuration-wasm-replay) with native in offline Chromium |
 | `prusa-stock-plan-build` | Verify the native, configuration and singleton controls, then propose [profile-aware planner](../engines/prusaslicer/README.md#stock-planners-build-only) checksums without executing either candidate |
 | `prusa-stock-plan` | Run the separately [locked stock planner pair](../engines/prusaslicer/README.md#stock-planner-replay) after configuration checks; require ten exact 15-layer plans and two MINI-specific bed refusals |
-| `prusa-export-link` | Verify the [export link baseline and add upstream motion units](../engines/prusaslicer/README.md#export-dependencies-link-only) to the strict WASM link; text inventory only, no exporter execution |
+| `prusa-export-link` | Verify the [export link baselines](../engines/prusaslicer/README.md#export-dependencies-link-only) before measuring upstream seam placement dependencies; text inventory only, no exporter execution |
 | `snapmaker` | [Snapmaker Orca](../engines/snapmaker-orca/README.md) `--wasm` |
 | `snapmaker-walls-build` | [Snapmaker classic walls](../engines/snapmaker-orca/walls/README.md): only build the observer ELF and WASM, compare proposed digests across two fresh runs before review |
 | `snapmaker-walls` | Require both [reviewed digests](../engines/snapmaker-orca/walls/walls.sha256), run the release and mesh controls, compare pre-seam Chromium wall paths to native `Print` |
@@ -187,16 +187,18 @@ timings as native measurements.
 | `snapmaker-singleton-build` | Build the [uninstrumented singleton candidate](../engines/snapmaker-orca/singleton/README.md) against the previous locks; report only a proposed WASM identity, no replay |
 | `snapmaker-singleton` | Reproduce the [original four-surface control](../engines/snapmaker-orca/singleton/README.md#locked-replay) and require the uninstrumented candidate to match native `Print` exactly on all four |
 | `elegoo` | [ELEGOO Slicer](../engines/elegoo-slicer/README.md) `--paths` |
-| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify five locked controls and synthetic backup guards, then measure the ordered raw inputs; no AppImage or candidate execution |
+| `elegoo-print-build` | [Carbon source-only partial links](../engines/elegoo-slicer/print/README.md), verify the raw geometry handoff, five locked controls and synthetic backup guards; no AppImage or candidate execution |
 
-For `elegoo-print-build`, require all five object and inventory pairs and
-the existing dependency checks. Compare the proposed `Input:` and numbered
-`Raw` rows and their four summary digests from two fresh ARM64 runners at
-the same SHA. The 48-object geometry prefix and eight extra objects are
-measured only, not verified for reuse. Record the resource checkpoints
-separately; they are observations, not identity fields. A relocatable object
-cannot serve as an executable lock or a reference slice. `elegoo` remains
-the separate release comparison with its original pins.
+For `elegoo-print-build`, a separate verifier in the same offline ARM64
+container checks the 48 geometry objects before building the eight entity
+objects. Require the second check of all 56 ordered raw inputs before the
+direct extrusion link. Do not substitute the partially linked geometry
+object: garbage collection has already discarded definitions. Compare
+the 16 `Input:` and 56 `Raw` rows, their four locked digests and the five
+object/inventory pairs on two fresh runners at one SHA. Keep the guard
+and ABI checks. Record elapsed time, CPU, cumulative cgroup peak and
+current tmpfs use separately. This is neither an executable lock nor a
+reference slice. `elegoo` remains the separate release comparison.
 
 For `prusa-optimized-build` compare the `plan-optimized.wasm` SHA-256
 from two fresh runners at the same commit. This dispatch neither updates
@@ -251,12 +253,15 @@ proposed executable identities, not plan measurements or replay locks.
 checks and exactly two `-3` results at the MINI edge. A generic refusal,
 timeout or missing plan is not evidence of a bed-boundary check.
 
-`prusa-export-link` requires the complete #174 baseline, then compiles
-15 upstream path, motion and cooling units. Compare the 15 object hashes
-and three new inventory hashes on two fresh ARM64 runners at the same SHA.
-Passing requires actual symbol resolution and a smaller unresolved set in
-the fourth strict link. It is still an unsuccessful executable link, not
-an exporter lock, template policy or authorization to run anything.
+`prusa-export-link` verifies the complete #174 and #177 controls before
+adding 13 upstream seam and geometry units. The fifth strict link must
+resolve exactly the three `Seams::Placer` signatures and introduce none.
+Compare all 13 object hashes and the three inventories on two fresh ARM64
+runners at the same SHA. [Run A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52869698666/job/163671762442)
+and [run B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52869711643/job/163671802618)
+at `218e1166` matched all 330 lines and left 12 unresolved symbols.
+An expected link failure is not a working exporter or permission to
+evaluate templates.
 
 For a Bambu release command mismatch, compare `bambu-release` with `bambu`
 at the same revision. The native amd64 job runs the vendor CLI without
