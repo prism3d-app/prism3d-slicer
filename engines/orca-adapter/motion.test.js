@@ -41,8 +41,40 @@ test("reordering identical extrusion strokes changes traversal but not coverage"
   expect(result.maxDistanceMm).toBeGreaterThan(50);
   expect(result).toMatchObject({
     controlSegments: 2, nativeSegments: 2, maxCoverageLowerMm: 0, maxCoverageUpperMm: 0,
-    maxDepositLengthChangeMm: 0, maxDepositEChange: 0,
+    maxDepositLengthChangeMm: 0, maxDepositEChange: 0, coverageWitness: null,
   });
+});
+
+test("identify the interior gap's direction and both roles, separately from outer walls", () => {
+  const wall = ";TYPE:Outer wall\nG1 X0 Y2\nG1 X10 E1";
+  const full = file(`${wall}\n;TYPE:Internal Bridge\nG1 X0 Y0\nG1 X10 E1`);
+  const split = file(`${wall}\n;TYPE:Sparse infill\nG1 X0 Y0\nG1 X4 E.4\nG1 X6\nG1 X10 E.4`);
+  for (const [a, b, source] of [[full, split, "sdk"], [split, full, "native"]]) {
+    expect(compareMotion(a, b)).toMatchObject({
+      maxCoverageLowerMm: 1, maxCoverageLayer: 1,
+      coverageWitness: { source, role: "Internal Bridge", nearestRole: "Sparse infill" },
+      maxOuterWallUpperMm: 0, outerWallLayers: 1,
+    });
+  }
+});
+
+test("nearby infill cannot conceal a shifted perimeter or a wall present on one side", () => {
+  const strokes = (first, second) => file(`;TYPE:${first}\nG1 X0 Y0\nG1 X1 E1\n;TYPE:${second}\nG1 X0 Y1\nG1 X1 E1`);
+  const a = strokes("Outer wall", "Sparse infill");
+  const b = strokes("Sparse infill", "Outer wall");
+  expect(compareMotion(a, b)).toMatchObject({ maxCoverageUpperMm: 0, maxOuterWallUpperMm: 1, outerWallLayers: 1 });
+  expect(() => compareMotion(a, strokes("Sparse infill", "Inner wall"))).toThrow("one-sided extrusion");
+});
+
+test("classify Klipper command changes without logging parameters or private role labels", () => {
+  const first = file(";TYPE:PRIVATE\nG1 X0 Y0\nG1 X2 E1\nSET_VELOCITY_LIMIT ACCEL=1000\nSET_PRESSURE_ADVANCE ADVANCE=0.02");
+  const second = file("G1 X0 Y1\nG1 X2 E1\nSET_VELOCITY_LIMIT ACCEL=2000\nEXCLUDE_OBJECT_END NAME=PRIVATE");
+  const result = compareMotion(first, second);
+  expect(result).toMatchObject({
+    velocityLimitLayers: 1, pressureAdvanceLayers: 1, objectBoundaryLayers: 1, unclassifiedLayers: 0,
+    coverageWitness: { role: "other", nearestRole: "other" },
+  });
+  expect(JSON.stringify(result)).not.toContain("PRIVATE");
 });
 
 test("a missing middle is visible even with identical endpoint sets and travel over the gap", () => {

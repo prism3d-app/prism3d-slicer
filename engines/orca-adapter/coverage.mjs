@@ -49,47 +49,54 @@ function search(p, node, best) {
   if (Math.max(left, right) < best.mm ** 2) search(p, left <= right ? node.right : node.left, best);
 }
 
-function nearest(p, target) {
+function sample(p, { index, bounds, source }, role) {
   const best = { mm: Infinity };
-  search(p, target, best);
-  return best;
+  search(p, index, best);
+  if (best.mm > bounds.lower) {
+    bounds.lower = best.mm;
+    // A tie may have more than one nearest role. Keep just the first
+    // witness, never the command, coordinates or user-provided labels.
+    bounds.witness = { source, role, nearestRole: best.segment.role };
+  }
+  return best.segment;
 }
 
 // Sampled nearest distances give a lower bound. Distance to ONE fixed
 // target segment is convex along a source segment, so its larger endpoint
 // distance bounds the entire interval from above, even across a gap.
-function cover(a, b, target, bounds, depth) {
+function cover(a, b, query, role, depth) {
+  const { bounds } = query;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const best = nearest(mid, target);
-  bounds.lower = Math.max(bounds.lower, best.mm);
-  const upper = Math.max(distance(a, best.segment), distance(b, best.segment));
+  const nearest = sample(mid, query, role);
+  const upper = Math.max(distance(a, nearest), distance(b, nearest));
   if (upper <= bounds.lower + resolutionMm) {
     bounds.upper = Math.max(bounds.upper, upper, bounds.lower);
     return;
   }
   if (depth === 0) throw Error("unresolved extrusion distance");
-  cover(a, mid, target, bounds, depth - 1);
-  cover(mid, b, target, bounds, depth - 1);
+  cover(a, mid, query, role, depth - 1);
+  cover(mid, b, query, role, depth - 1);
 }
 
-function directed(source, target, bounds) {
-  let index;
-  for (const [i, { a, b }] of source.entries()) {
+function directed(segments, target, bounds, source) {
+  const query = { source, bounds, index: null };
+  for (const [i, { a, b, role }] of segments.entries()) {
     const same = target[i];
     // Exact matches cannot increase this direction's maximum. Keep the
     // matched segment in the target for queries from neighbouring strokes.
     if (same && a.x === same.a.x && a.y === same.a.y && b.x === same.b.x && b.y === same.b.y) continue;
-    index ??= tree(target, 0, target.length);
-    bounds.lower = Math.max(bounds.lower, nearest(a, index).mm, nearest(b, index).mm);
-    cover(a, b, index, bounds, 32);
+    query.index ??= tree(target, 0, target.length);
+    sample(a, query, role);
+    sample(b, query, role);
+    cover(a, b, query, role, 32);
   }
 }
 
 export function coverage(a, b) {
-  const bounds = { lower: 0, upper: 0 };
+  const bounds = { lower: 0, upper: 0, witness: null };
   if (!a.length && !b.length) return bounds;
   if (!a.length || !b.length) throw Error("one-sided extrusion coverage");
-  directed(a, b, bounds);
-  directed(b, a, bounds);
+  directed(a, b, bounds, "sdk");
+  directed(b, a, bounds, "native");
   return bounds;
 }
