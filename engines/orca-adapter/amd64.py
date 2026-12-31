@@ -1,4 +1,4 @@
-"""Stage the AMD64 compiler for the plate target, never the frozen proof."""
+"""Stage a native compiler for plate builds, never change the frozen proof."""
 
 import sys
 from pathlib import Path
@@ -11,7 +11,8 @@ ARM64 = "ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd"
 AMD64 = "d4d9b9a07e28f8795ebca83b4b3bf98febb65f956e1364ac32483eea3d99bd8f"
 
 
-def stage(path):
+def stage(path, platform="linux/amd64"):
+    image = {"linux/amd64": AMD64, "linux/arm64": ARM64}[platform]
     source = verified(path, BASE).decode()
     deps = f"FROM emscripten/emsdk@sha256:{ARM64} AS deps\n"
     if source.count(deps) != 1:
@@ -19,9 +20,9 @@ def stage(path):
     # The selected buildx worker can differ from the local Docker daemon.
     return source.replace(
         deps,
-        f"FROM emscripten/emsdk@sha256:{AMD64} AS deps\n"
+        f"FROM emscripten/emsdk@sha256:{image} AS deps\n"
         "ARG BUILDPLATFORM\n"
-        'RUN --network=none test "$BUILDPLATFORM" = linux/amd64\n',
+        f'RUN --network=none test "$BUILDPLATFORM" = {platform}\n',
     )
 
 

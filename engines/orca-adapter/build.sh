@@ -4,23 +4,16 @@ set -eu
 [ "$#" -le 1 ] || exit 2
 platform=linux/arm64
 runner=ARM64
-if [ "${1-}" = --amd64 ]; then
-    platform=linux/amd64
-    runner=X64
-fi
+case "${1-}" in
+    --amd64|--amd64-reference-build) platform=linux/amd64; runner=X64 ;;
+esac
 if [ "${GITHUB_ACTIONS-}" = true ] || [ -n "${RUNNER_ARCH+x}${RUNNER_OS+x}" ]; then
     [ "${RUNNER_OS-}/${RUNNER_ARCH-}" = "Linux/$runner" ] || {
         echo "Expected a native Linux/$runner runner" >&2
         exit 2
     }
 fi
-host=$(uname -sm)
-daemon=$(docker info --format '{{.OSType}}/{{.Architecture}}')
-case "$platform:$host:$daemon" in
-    "linux/amd64:Linux x86_64:linux/amd64"|"linux/amd64:Linux x86_64:linux/x86_64") ;;
-    "linux/arm64:Linux aarch64:linux/arm64"|"linux/arm64:Linux aarch64:linux/aarch64") ;;
-    *) echo "Expected native $platform, got $host and Docker $daemon" >&2; exit 2 ;;
-esac
+sh tools/ci/native-platform.sh "${platform#linux/}" >&2
 dir=engines/orca-adapter
 probe=tools/ci/compare_orca_u1_trace
 trial=tools/ci/compare_orca_u1_candidate
@@ -28,6 +21,18 @@ hatch=tools/ci/compare_orca_u1_crosshatch
 cli=tools/ci/orca_cli
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+case "${1-}" in
+    --amd64-reference-build|--arm64-reference-build)
+        # No replay stages or fixture inputs. Export only checksums.
+        python3 -B -m engines.orca-adapter.reference_build stage "$platform" "$stage"
+        docker buildx build --platform "$platform" --target plate-identity \
+            --build-context init="$cli/candidate" --build-context wipe="$cli/wipe" \
+            --build-context channel="$cli/channel" --build-context tower="$cli/tower" \
+            --build-context recipe="$stage" --build-context adapter="$dir" \
+            --output "type=local,dest=$stage/result" -f "$stage/Dockerfile" engines/orca >&2
+        python3 -B -m engines.orca-adapter.reference_build report "$platform" "$stage/result/identity.sha256"
+        exit ;;
+esac
 if [ "$platform" = linux/amd64 ]; then
     python3 -B -m engines.orca-adapter.amd64 > "$stage/Dockerfile"
 else
