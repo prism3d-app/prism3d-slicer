@@ -28,11 +28,16 @@ def reviewed(arch):
     return pins[build.DRIVER]
 
 
-def stage(root, arch):
+def stage_base(root, arch):
     executable = reviewed(arch)
     build.stage(f"linux/{arch}", root)
     dockerfile = root / "Dockerfile"
     verified(dockerfile, RECIPES[arch])
+    return dockerfile, executable
+
+
+def stage(root, arch):
+    dockerfile, executable = stage_base(root, arch)
     verified(root / "nine.stl", capacity.NINE)
     print(f"Appending locked {arch} pair/nine replay for {executable}", file=sys.stderr)
     with dockerfile.open("ab") as stream:
@@ -116,4 +121,4 @@ def report(root, arch, *, motion=None):
 
 if __name__ == "__main__":
     action, path, arch = sys.argv[1:]
-    {"stage": stage, "report": report}[action](Path(path), arch)
+    {"base": stage_base, "stage": stage, "report": report}[action](Path(path), arch)
