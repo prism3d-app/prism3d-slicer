@@ -222,6 +222,32 @@ compare ARM64 10,481 with AMD64 10,480 before interpreting the extrusion
 change. These samples neither bound the worst difference over the plate
 nor establish a print tolerance. Both full export checks still apply.
 
+At `2f273c9d` compare [ARM64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52891383334/job/163743959576)
+with [AMD64](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52891383219/job/163743956364).
+All six sampled feeds were 0.001 mm/min higher on AMD64. On `nine`
+layer 4, E was 0.00001 mm lower at 562 and 571, and Y was 0.001 mm
+higher at 589, 617 and 618 with identical X. On layer 29 compare the
+two ARM64 moves after 10,479 with the one AMD64 move to the same XY.
+The intermediate point lies 0.012225 mm from the straight segment;
+the E words sum to 0.03758 vs 0.03757 mm. The [paired analysis](https://github.com/prism3d-app/prism3d-slicer/issues/20#issuecomment-8243393863)
+does not establish a cause or equivalence.
+
+Both locked executables already include the [box trace](../../tools/ci/orca_cli/wipe/trace.patch).
+Capture only `pair` stderr in the temporary replay directory. After
+checking inputs, [classify](pair_trace.py) at most 256 KiB against the
+[independent predictions](../../tools/ci/orca_cli/wipe/contraction.md).
+`pair trace` reports exact tuple counts, not raw stderr:
+
+- `width`: scaled width, spacing, height and resulting width.
+- `wallFlow`: width, area and effective flow. `wall` also requires the
+  writer feed predicted for the indicated **candidate** cap (12 or
+  18 mm³/s). `wipe` compares speed alone.
+- `other` counts unmatched tuples; `unclassified` counts unrelated lines.
+
+`fused` and `separate` identify numerical predictions, not instructions.
+Rows have no tool, layer or command IDs. Do not assign a row to a final
+feed by value alone, or use this external-wall trace to explain infill.
+
 `settings` is a digest, not a settings file. The [capacity comparison](capacity.py)
 binds `nine` to the original single-slot job, which the [U1 matrix](../../qualification/comparisons/u1.py)
 checks against the [resolved settings pin](../../tools/ci/orca_cli/compare.py).

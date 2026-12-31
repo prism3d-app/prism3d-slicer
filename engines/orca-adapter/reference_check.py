@@ -8,7 +8,7 @@ from engines.orca.inputs import verified
 from qualification.comparisons import gate
 from tools.ci.orca_cli import compare
 
-from . import capacity, evidence, reference_build as build, stream_trace
+from . import capacity, evidence, pair_trace, reference_build as build, stream_trace
 
 RECIPES = {
     "amd64": "76d14dc8d1e12ef9373242a95d1593094a2d9886eafb3927bfc546b492181b1a",
@@ -68,6 +68,9 @@ def plate(root, name, meshes, settings, expected_bytes, expected_digest):
     observed["warnings"] = [WARNING.decode().strip()]
     check_fields(name, observed, meshes=list(meshes.values()), settings=settings)
     observed["settingsVerified"] = True
+    if name == "pair":
+        counts = pair_trace.summarize(bounded(base.with_suffix(".trace"), 256 * 1024))
+        print("pair trace", json.dumps(counts, sort_keys=True), file=sys.stderr)
     stream_trace.emit(gcode, name, sys.stderr)
     check_fields(name, observed, bytes=expected_bytes, normalized=expected_digest)
     return observed
