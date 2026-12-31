@@ -40,8 +40,13 @@ def stage(root, arch):
     dockerfile, executable = stage_base(root, arch)
     verified(root / "nine.stl", capacity.NINE)
     print(f"Appending locked {arch} pair/nine replay for {executable}", file=sys.stderr)
+    append_run(dockerfile, "reference-check.Dockerfile")
+
+
+def append_run(dockerfile, header):
     with dockerfile.open("ab") as stream:
-        stream.write((build.HERE / "reference-check.Dockerfile").read_bytes())
+        stream.write((build.HERE / header).read_bytes())
+        stream.write((build.HERE / "plate-run.Dockerfile").read_bytes())
 
 
 def bounded(path, limit):
@@ -103,19 +108,25 @@ def controls():
     }
 
 
-def report(root, arch, *, motion=None):
-    executable = reviewed(arch)
-    if bounded(root / "identity.sha256", 4096) != LOCKS[arch].read_bytes():
-        raise ValueError("wrong native build identities")
-    result = {"status": "blocked", "platform": f"linux/{arch}", "executable": executable}
+def compare_plates(root, variant, *, motion=None):
+    result = {}
     failures = []
     for name, expected in controls().items():
         try:
             result[name] = plate(root, name, *expected, motion=motion)
         except (OSError, ValueError) as error:
-            failures.append(f"{name} reference: {error}")
+            failures.append(f"{name} {variant}: {error}")
     if failures:
         raise ValueError("\n".join(failures))
+    return result
+
+
+def report(root, arch, *, motion=None):
+    executable = reviewed(arch)
+    if bounded(root / "identity.sha256", 4096) != LOCKS[arch].read_bytes():
+        raise ValueError("wrong native build identities")
+    result = {"status": "blocked", "platform": f"linux/{arch}", "executable": executable}
+    result.update(compare_plates(root, "reference", motion=motion))
     print(json.dumps(result, sort_keys=True))
 
 

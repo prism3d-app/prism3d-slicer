@@ -16,6 +16,7 @@ on:
           - orca-fma-build
           - orca-fma-replay
           - orca-portable-build
+          - orca-portable-replay
           - orca-reference-amd64
           - orca-reference-arm64
           - orca-motion-amd64
@@ -90,6 +91,7 @@ jobs:
         arch: >-
           ${{ fromJSON(inputs.experiment == 'prusa-stock-plan' && '["amd64","arm64"]' ||
             inputs.experiment == 'orca-portable-build' && '["amd64","arm64"]' ||
+            inputs.experiment == 'orca-portable-replay' && '["amd64","arm64"]' ||
             inputs.experiment == 'orca-reference-amd64' && '["amd64"]' ||
             inputs.experiment == 'orca-motion-amd64' && '["amd64"]' ||
             inputs.experiment == 'orca-fma-build' && '["amd64"]' ||
