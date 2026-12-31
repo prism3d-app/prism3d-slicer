@@ -12,9 +12,10 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'elegoo*_test.py'
 ```
 
 Use native ARM64 Linux Docker with BuildKit. The `elegoo-print-build`
-experiment runs the first command. Compare the proposed raw inputs on
-**two fresh runners at the same SHA** before review. Only the five partial
-links and their inventories have reviewed output pins. There is no candidate execution option,
+experiment runs the first command. Compare the handoff and all five
+partial links on **two fresh ARM64 runners at the same SHA**. The pins
+below are historical ARM64 diagnostics, not AMD64 or qualification
+evidence. There is no candidate execution option,
 artifact upload, fallback to the release CLI or change to the existing
 [`elegoo` comparison](../README.md).
 
@@ -214,7 +215,7 @@ does not prove a job executes it.
 Verify the geometry object and its 745-entry inventory from
 [ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52815509979/job/163487795384)
 and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52815529494/job/163487859711)
-at `f15cdf71` before requesting the `extrusion` target. Add only
+at `f15cdf71` before starting the extrusion verifier. Add only
 these eight unchanged translation units from the same archive:
 
 - `libslic3r.cpp` and `ObjectID.cpp` supply coordinate scaling and
@@ -254,21 +255,38 @@ prior relocations. Five new `SVG` names (`open`, `Close`, `draw`,
 plus the unchanged weak reference. It does not prove a final executable
 can omit SVG or that the remaining names are all missing implementations.
 
-## Measuring the geometry → extrusion boundary
+## Verified geometry → extrusion handoff
 
 Require the `extrusion.o` and inventory hashes from
 [ARM64 A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52823193805/job/163513891426)
 and [ARM64 B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52823210964/job/163513947894)
-at `ee1347f` before [measuring inputs](measure.py). The five links still
-use CMake's original object lists. **Do not substitute `geometry.o` for
+at `ee1347f` before reporting the raw inputs. **Do not substitute `geometry.o` for
 its inputs:** `--gc-sections` can discard definitions later units need.
 
-After inspection, read the expanded `geometry` and `extrusion` commands
-with `ninja -t compdb` without invoking another build. Require the same
-48 inputs in the same order (19 lifecycle, one guard, ten export and 18
-planar), followed by eight entity inputs, covering all 56 distinct object
-outputs. Match by build-relative path, not basename or database order.
-Compare these proposals separately:
+The [verifier](measure.py) pins four digests recomputed from the printed
+rows of both historical ARM64 runs [A](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52835587950/job/163556000829)
+and [B](https://github.com/prism3d-app/prism3d-slicer/actions/runs/52835604974/job/163556058688)
+at `3f4c6c594d231051da6f2eb9494ca64eb1134aee` (measurement only,
+merged in [#167](https://github.com/prism3d-app/prism3d-slicer/pull/167)).
+They measured 177,924,568 raw geometry bytes plus 7,137,648 entity
+bytes, 185,062,216 in total. They did not test reuse.
+
+1. After the first four links and checks, `build.py` starts a separate
+   verifier process in the same offline container. Only the run's tmpfs
+   holds the build tree. No producer-supplied manifest, cache or upload.
+2. Read the expanded `geometry` and `extrusion` commands with `ninja -t
+   compdb`. Require 48 inputs in the same order (19 lifecycle, one guard,
+   ten export and 18 planar), followed by eight entity inputs, covering
+   all 56 distinct outputs. Match by build-relative path, not basename
+   or database order. Verify the build inputs and 48 raw objects **before**
+   requesting just `entities` from CMake.
+3. Re-read the graph, build inputs and actual files after the eight
+   compiles. Require all four pins before calling `ld` directly with
+   the checked flags and ordered raw paths. Do not run the `extrusion`
+   target: it could rebuild inputs after verification. No shell evaluates
+   the command. After static inspection, recheck the pins for the report.
+
+Compare both verifier checkpoints, the ordered linker inputs and these rows:
 
 - `Input:` rows pair names with SHA-256 values for the verified archive,
   package and profile inventories, compiler driver and front end, assembler,
@@ -283,8 +301,11 @@ Compare these proposals separately:
   build inputs, rows 1–48 (`geometry`), 49–56 (`entities`) and 1–56
   (`extrusion`). The last three also report total raw byte lengths.
 
-There is no raw lock, new stage, cache or handoff. A matching final link
-alone cannot establish the bytes of discarded sections.
+A matching final link alone cannot establish the bytes of discarded
+sections. The synthetic tests reject changed, reordered and incomplete
+inputs and repeat with clean data. A failed real run stops; start over
+in a fresh container. This checks a sequential handoff, not isolation
+against another writer, persisted reuse or a cold-build speedup.
 
 ## Isolation and remaining work
 
@@ -305,8 +326,8 @@ change the release comparison or browser slicing deadlines.
 The geometry, extrusion and measurement checkpoints show elapsed time,
 CPU time (Python and reaped children), cumulative cgroup `memory.peak`
 in bytes if readable, and current `/tmp` usage in bytes. The first interval
-between checkpoints covers the eight compiles, partial link and inspection;
-the second covers reporting and measuring inputs. Neither a change in the cumulative
+between checkpoints covers the verifier, eight compiles, partial link and inspection;
+the second covers rechecking and reporting inputs. Neither a change in the cumulative
 peak nor a filesystem snapshot is a per-stage peak. Only the report
 leaves the container.
 

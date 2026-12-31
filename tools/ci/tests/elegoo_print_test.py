@@ -333,8 +333,28 @@ class CarbonLink(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "unreviewed geometry"),
                 ):
                     build.main()
-        self.assertNotIn("extrusion", str(run.call_args_list))
+        self.assertNotIn("measure.py", str(run.call_args_list))
         self.assertNotIn("Proposed", output.getvalue())
+
+    def test_failed_handoff_stops_before_extrusion_inspection_or_report(self):
+        with (
+            patch.object(build, "verify_geometry"),
+            patch.object(build, "checkpoint"),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(1, "verify"),
+            ) as run,
+            patch.object(build, "inspect_object") as inspect,
+            patch.object(build.measure, "report") as report,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            build.main()
+        run.assert_called_once_with(
+            [sys.executable, "-B", build.ROOT / "measure.py"], check=True
+        )
+        inspect.assert_not_called()
+        report.assert_not_called()
 
     def test_raw_measurement_requires_a_successful_extrusion_check(self):
         with (
@@ -360,7 +380,7 @@ class CarbonLink(unittest.TestCase):
             build.main()
         self.assertEqual(verify.call_count, 2)
         run.assert_called_with(
-            ["cmake", "--build", "build", "-j1", "--target", "extrusion"], check=True
+            [sys.executable, "-B", build.ROOT / "measure.py"], check=True
         )
         inspect.assert_called_with(
             build.EXTRUSION, build.GUARDED_ENTRIES, build.GUARDED_CALLS
