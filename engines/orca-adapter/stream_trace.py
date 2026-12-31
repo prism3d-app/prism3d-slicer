@@ -34,14 +34,19 @@ class Layer:
         }
 
 
+def bounded_lines(stream):
+    while line := stream.readline(65537):
+        if len(line) > 65536 or b"\0" in line or b"\r" in line:
+            raise ValueError("invalid native trace line")
+        yield line
+
+
 def emit(path, name, output):
     # Stream the 149 MB control; retain at most startup and 700 layer summaries.
     rows = []
     layer = Layer()
     with path.open("rb") as stream:
-        while line := stream.readline(65537):
-            if len(line) > 65536 or b"\0" in line or b"\r" in line:
-                raise ValueError("invalid native trace line")
+        for line in bounded_lines(stream):
             if line == b";LAYER_CHANGE\n":
                 if len(rows) == 700:
                     raise ValueError("too many native trace layers")
