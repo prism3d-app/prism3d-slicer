@@ -154,6 +154,19 @@ def write_pair(transfer, snapshot, settings):
         transfer.write(frame)
 
 
+def checked_selection(row, mode, settings):
+    packet = generate(row, mode, settings)
+    checksum = digest(packet)
+    if checksum != SNAPSHOTS[row[0]][mode]:
+        raise ValueError("stock snapshot digest mismatch")
+    selected, options = select(row, mode, packet)
+    if selected != settings:
+        raise ValueError("selected settings mismatch")
+    print(f"stock snapshot {row[0]} {mode} bytes={len(packet)} "
+          f"snapshotSha256={checksum}")
+    return packet, options
+
+
 def exercise(bundle, results, transfer=None):
     verify_sources(bundle)
     inventory = []
@@ -161,19 +174,11 @@ def exercise(bundle, results, transfer=None):
     for row in profiles.STOCK:
         for mode in FORMATS:
             settings = results[row][mode]
-            snapshot = generate(row, mode, settings)
-            checksum = digest(snapshot)
-            if checksum != SNAPSHOTS[row[0]][mode]:
-                raise ValueError("stock snapshot digest mismatch")
-            selected, options = select(row, mode, snapshot)
-            if selected != settings:
-                raise ValueError("selected settings mismatch")
+            packet, options = checked_selection(row, mode, settings)
             inventory.extend(template_inventory(row[0], mode, options))
             if transfer is not None:
                 # Six bounded envelopes; retain the exact verified bytes.
-                frames.append((snapshot, settings))
-            print(f"stock snapshot {row[0]} {mode} bytes={len(snapshot)} "
-                  f"snapshotSha256={checksum}")
+                frames.append((packet, settings))
     # A new payload or envelope lock cannot implicitly approve new fields.
     manifest = "\n".join(inventory) + "\n"
     if digest(manifest.encode("ascii")) != TEMPLATE_SHA256:
