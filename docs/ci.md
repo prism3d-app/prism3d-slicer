@@ -138,7 +138,8 @@ gh workflow run engine-replay.yml --ref main -f experiment=orca-capacity
 
 Check the run's commit SHA, not just the branch name. Except for the
 [paired diagnostics](#native-engine-comparisons) and `prusa-stock-plan`, each dispatch gets
-a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `*-release`)
+a fresh native `ubuntu-24.04-arm` runner (`ubuntu-24.04` for `*-release`
+and `orca-reference-amd64`)
 with cgroup v2 and a four-hour outer timeout. The [selector](../tools/ci/replay-engine.sh) invokes the
 same offline fixture runners as a local replay, without changing their
 individual timeouts or memory budgets. The release-only jobs run the
@@ -150,6 +151,7 @@ substitute a CLI result for a browser or source comparison.
 | `experiment` | Evidence |
 | --- | --- |
 | `orca-sdk` | [Short SDK checks](../engines/orca-adapter/README.md), no independent release comparison |
+| `orca-reference-amd64` | Run the [locked AMD64 pair/nine driver](../engines/orca-adapter/verify-reference.sh) offline. No browser, application checkout or release CLI. Check settings verification separately for each plate. |
 | `orca-capacity` | Same SDK build, extended exports, deadline and retry, native and release comparisons |
 | `orca-compact-build` | Build the [compact SDK candidate](../engines/orca-adapter/README.md#opt-in-compact-history-candidate) without executing it; print proposed digests |
 | `orca-compact-capacity` | Require the reviewed compact lock, then replay the full comparison and resource suite on that worker |
