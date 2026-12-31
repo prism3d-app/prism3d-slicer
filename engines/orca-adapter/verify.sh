@@ -17,7 +17,7 @@ usage() {
 case "${1-}" in
     --sdk-full|--sdk-sections)
         [ "$#" -eq 2 ] || usage
-        case "$2" in amd64) build=--amd64 ;; arm64) ;; *) usage ;; esac
+        case "$2" in amd64|arm64) build=--$2 ;; *) usage ;; esac
         if [ "$1" = --sdk-sections ]; then paired=true; fi
         full_arch=$2
         platform=linux/$full_arch
