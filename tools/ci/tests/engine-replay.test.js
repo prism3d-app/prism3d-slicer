@@ -107,7 +107,7 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(
-    [...Object.keys(commands), "orca-sdk-native", "prusa-stock-native"].sort(),
+    [...Object.keys(commands), "orca-sdk-native", "prusa-stock-native", "orca-reference-native"].sort(),
   );
   for (const [name, command] of Object.entries(commands)) {
     const report = name.endsWith("-capacity") ? full : short;
@@ -144,8 +144,9 @@ test("native replay schedules both architectures without translation, an app che
   expect(ci.jobs.native.with.engine).toBe("${{ matrix.engine }}");
   expect(ci.jobs.verify.needs).toContain("native");
   expect(workflow.jobs.native.uses).toBe("./.github/workflows/native-engines.yml");
-  expect(workflow.jobs.native.if).toBe("inputs.experiment == 'orca-sdk-native' || inputs.experiment == 'prusa-stock-native'");
-  expect(workflow.jobs.replay.if).toBe("inputs.experiment != 'orca-sdk-native' && inputs.experiment != 'prusa-stock-native'");
+  expect(workflow.jobs.native.if).toBe("endsWith(inputs.experiment, '-native')");
+  expect(workflow.jobs.replay.if).toBe("!endsWith(inputs.experiment, '-native')");
+  expect(workflow.jobs.native.with.engine).toBe("${{ inputs.experiment }}");
   const { build, compare } = paired.jobs;
   expect(paired.permissions).toEqual({ contents: "read" });
   expect(build.strategy.matrix.arch).toEqual(["amd64", "arm64"]);
@@ -167,6 +168,7 @@ test("native replay schedules both architectures without translation, an app che
     }
     for (const [engine, command] of [
       ["orca-sdk", "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "")],
+      ["orca-reference", `engines/orca-adapter/build.sh --${arch}-reference-build`],
       ["prusa-stock", `engines/prusaslicer/verify.sh --${arch}-stock-build`],
     ]) {
       const result = replay([engine, arch], {}, 23, "native-replay.sh");
@@ -174,7 +176,8 @@ test("native replay schedules both architectures without translation, an app che
       expect(result.exitCode).toBe(23);
     }
   }
-  for (const args of [["orca-sdk", "other"], ["prusa-stock", "amd64", "path"], ["bambu-release", "arm64"]]) {
+  for (const args of [["orca-sdk", "other"], ["prusa-stock", "amd64", "path"], ["bambu-release", "arm64"],
+    ["orca-reference", "arm64", "--reference"], ["orca-reference", "x86"]]) {
     expect(replay(args, {}, 0, "native-replay.sh").exitCode).toBe(2);
   }
 });

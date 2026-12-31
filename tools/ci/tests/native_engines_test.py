@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from qualification.comparisons.provenance import pins
-from tools.ci.native_engines import compare, orca, prusa, receipt
+from tools.ci.native_engines import compare, orca, prusa, receipt, reference
 
 
 def builds():
@@ -22,6 +22,25 @@ def builds():
 
 
 class NativeReplays(unittest.TestCase):
+    def test_reference_requires_one_build_only_digest_per_cpu(self):
+        from importlib import import_module
+
+        arm = import_module("engines.orca-adapter.capacity").NATIVE
+        amd = "b" * 64
+        proposal = f"{amd}  native-build/reference\n"
+        baseline = f"{arm}  native-build/reference\n"
+        portable, native = reference(proposal, "amd64")
+        self.assertEqual(native, amd)
+        self.assertEqual(reference(baseline, "arm64"), (portable, arm))
+        self.check_output("orca-reference", proposal, portable, native)
+        for text, arch in (
+            (proposal, "arm64"), (baseline, "amd64"), (proposal + baseline, "amd64"),
+            (proposal.replace("reference", "wrong"), "amd64"), (proposal[1:], "amd64"),
+            ("", "amd64"), ("launch\n" + proposal, "amd64"),
+        ):
+            with self.subTest(text=text, arch=arch), self.assertRaises(ValueError):
+                reference(text, arch)
+
     def test_distinct_native_builds_same_portable_input(self):
         reports = builds()
         self.assertIn("4 independent", compare(reports, True))

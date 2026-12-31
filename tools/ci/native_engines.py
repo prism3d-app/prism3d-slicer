@@ -3,10 +3,11 @@
 import json
 import os
 import sys
+from importlib import import_module
 from pathlib import Path
 
 from qualification.comparisons.gate import check_digest, sha
-from qualification.comparisons.provenance import identity, pins
+from qualification.comparisons.provenance import UPSTREAM, files, identity, pins
 
 ARCHES = ("amd64", "arm64")
 PRUSA_NATIVE = ("prusa-check", "build.sha256", "toolchain.tsv", "config-reference", "stock-reference")
@@ -26,6 +27,20 @@ def prusa(report):
         {name: measured[name] for name in PRUSA_WASM},
         {name: measured[name] for name in PRUSA_NATIVE},
     )
+
+
+def reference(report, arch):
+    """Only the pair/nine source inputs are shared. The ELF is CPU-specific."""
+    build = import_module("engines.orca-adapter.reference_build")
+    digest = report[:64]
+    check_digest(digest)
+    if report != f"{digest}  {build.DRIVER}\n":
+        raise ValueError("expected one native reference digest")
+    if (arch == "arm64") != (digest == build.capacity.NATIVE):
+        raise ValueError("wrong architecture for the ARM64 reference")
+    common = files(build.HERE / "reference.patch", build.HERE / "reference.Dockerfile",
+                   build.HERE / "targets.json", build.HERE / "catalog.py")
+    return {"source": UPSTREAM, "inputs": common}, digest
 
 
 def orca(report, arch):
@@ -115,6 +130,9 @@ def record(engine, arch, replica):
     if engine == "prusa-stock":
         portable, native = prusa(sys.stdin.read())
         print(json.dumps({"wasm": portable, "native": native}))
+    elif engine == "orca-reference":
+        portable, native = reference(sys.stdin.read(), arch)
+        print(json.dumps({"platform": arch, "referenceSha256": native, "buildOnly": True}))
     elif engine == "orca-sdk":
         report = json.load(sys.stdin)
         portable = orca(report, arch)
