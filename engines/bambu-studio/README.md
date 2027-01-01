@@ -71,9 +71,13 @@ is edited.
 
 Emscripten 6.0.10's legacy WASM exception mode emitted an invalid branch
 table in `ShapeUpgrade_ShapeDivide::Perform`; both Binaryen and Node
-rejected it. This replay builds and links the CAD dependencies with
-standardized WASM exceptions instead. Recheck this option when updating
-the toolchain; remove it when the default passes the same round trip.
+rejected it. Standardized WASM exceptions instead crashed Clang in
+`BRepCheck_ParallelAnalyzer::operator()` with both Emscripten 6.0.10 and
+7.0.5. The standalone replay uses Emscripten's JavaScript-backed C++
+exceptions and `setjmp`/`longjmp` instead. It does not change the
+exception mode of the existing Bambu WASM objects or show that these
+CAD libraries can link into that build. Recheck native WASM exception
+handling on the next toolchain update using the same round trip.
 
 The Node/WASM probe writes a generated box to STEP, reads it back through
 `STEPCAFControl_Reader`, and requires six faces and twelve triangles after

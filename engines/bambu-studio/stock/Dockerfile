@@ -112,9 +112,9 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
     mkdir /evidence && timeout 25 node thread.cjs > /evidence/thread.txt
 
 FROM inputs AS cad-fonts
-# Legacy Wasm EH in this SDK emits an invalid branch table for OpenCascade's
-# ShapeUpgrade_ShapeDivide::Perform, which combines C++ EH and setjmp.
-ARG CAD_WASM_FLAGS="-pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0"
+# OpenCascade combines C++ exceptions and setjmp. Use Emscripten's JS
+# exception and longjmp support only in this standalone CAD probe.
+ARG CAD_WASM_FLAGS="-pthread -fexceptions -sSUPPORT_LONGJMP=emscripten"
 # XCAF pulls in TKService. Retain the stock FreeType dependency so the
 # pinned OpenCascade sources need no no-FreeType patch.
 ADD --checksum=sha256:0e72cae32751598d126cfd4bceda909f646b7231ab8c52e28abb686c20a2bea1 \
