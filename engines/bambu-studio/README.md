@@ -51,12 +51,10 @@ without the two WASM-only wrappers. The wrappers return `ENOTSUP` and
 do not replace thread execution or locale setup. Remove them when the
 target provides those calls or upstream stops requiring them.
 
-An object digest is build evidence, not a lock for a complete engine. The
-remaining library link, bounded execution of the stock model backup path,
-and the first H3C sliced 3MF in the browser remain open under #23. Both
+An object digest is build evidence, not a lock for a complete engine. Both
 executables run under Node inside the network-disabled build, not Chromium.
 
-### OpenCascade and Bambu STEP replay
+### OpenCascade, Bambu STEP, and model backup replay
 
 ```sh
 sh tools/ci/replay-engine.sh bambu-stock-cad
@@ -92,8 +90,19 @@ Boost.Log pulls in Boost.Context through Asio, whose default i386 assembly
 fails on wasm32. This replay selects Boost's existing `ucontext` build
 option; the probe does not use its context-switching API. Remove the
 override if upstream's default builds the same dependency set for WASM.
-The replay does not create a Bambu `Model` or run backup, slicing, or
-sliced-3MF export.
+
+A third Node/WASM executable links Bambu's stock model and backup manager
+with the same exception mode and the upstream oneTBB candidate. It checks
+that the worker posts and delivers an explicit backup request. An empty
+`Model` then creates `3D/Objects`, `Metadata`, and `lock.txt` in its private
+backup directory. The probe drains the worker's queued cleanup after
+destroying the model and requires that directory to disappear before the
+deadline. `LocalesUtils.cpp` receives a compile-only `<sstream>` include
+because it uses `std::stringstream` without including its definition;
+remove the flag when the upstream source includes it.
+
+This does not back up a populated model, exercise Bambu's full writer, or
+slice an H3C plate in a browser. Those checks remain open under #23.
 
 ## Reproduce
 

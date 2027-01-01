@@ -68,6 +68,11 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
     grep -F ' T Slic3r::remove_backup(' /work/combined-symbols && \
     sha256sum archive-units.o >> /evidence/object.sha256
 
+FROM inputs AS tbb-wasm-source
+ADD --checksum=sha256:fc10ae1b4e53b79921b9c45994a4552d1bc5581c4827ccb19b6b6f88aac1998d \
+    https://codeload.github.com/uxlfoundation/oneTBB/zip/ffcea93a2c43897055bc98b8df296ced0a5faa45 /work/tbb-wasm.zip
+RUN --network=none unzip -q tbb-wasm.zip && mv oneTBB-ffcea93a2c43897055bc98b8df296ced0a5faa45 tbb-wasm
+
 FROM inputs AS thread-deps
 # The Bambu oneTBB pin is the same one that fails under Emscripten in the
 # Prusa probe. Keep a control, then use a released upstream WASM candidate.
@@ -77,10 +82,8 @@ RUN --network=none emcmake cmake -S oneTBB-2021.5.0 -B tbb-stock \
     ! cmake --build tbb-stock -j2 --target tbb > /work/tbb-stock.log 2>&1 && \
     grep -Fq "unsupported option '-mrtm' for target 'wasm32-unknown-emscripten'" /work/tbb-stock.log && \
     grep -Fq "unsupported option '-mwaitpkg' for target 'wasm32-unknown-emscripten'" /work/tbb-stock.log
-ADD --checksum=sha256:fc10ae1b4e53b79921b9c45994a4552d1bc5581c4827ccb19b6b6f88aac1998d \
-    https://codeload.github.com/uxlfoundation/oneTBB/zip/ffcea93a2c43897055bc98b8df296ced0a5faa45 /work/tbb-wasm.zip
-RUN --network=none unzip -q tbb-wasm.zip && mv oneTBB-ffcea93a2c43897055bc98b8df296ced0a5faa45 tbb-wasm && \
-    emcmake cmake -S tbb-wasm -B tbb-out -DCMAKE_BUILD_TYPE=Release \
+COPY --from=tbb-wasm-source /work/tbb-wasm /work/tbb-wasm
+RUN --network=none emcmake cmake -S tbb-wasm -B tbb-out -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" -DTBB_TEST=OFF -DTBB_STRICT=OFF \
         -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON -DBUILD_SHARED_LIBS=OFF && \
     cmake --build tbb-out -j4 --target tbb
@@ -163,33 +166,69 @@ RUN --network=none emcmake cmake -S boost-1.84.0 -B boost-step -DCMAKE_BUILD_TYP
         -DBUILD_TESTING=OFF -DBOOST_CONTEXT_IMPLEMENTATION=ucontext && \
     cmake --build boost-step -j4 --target boost_log boost_thread boost_filesystem
 
-FROM step-deps AS step-check
-COPY step.cpp cad-box.hpp .
+FROM step-deps AS cad-bambu-units
+COPY --from=tbb-wasm-source /work/tbb-wasm /work/tbb-wasm
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
 set -eu
 set -- -std=c++17 -O2 -DNDEBUG $CAD_WASM_FLAGS -ffunction-sections -fdata-sections \
-    -I/work/generated -I/upstream/src -I/upstream/src/libslic3r -I/upstream/src/eigen \
-    -I/upstream/src/semver -I/work/cereal-1.3.0/include -I/work/oneTBB-2021.5.0/include \
+    -DUSE_TBB -DTBB_USE_CAPTURED_EXCEPTION=0 -I/work/generated \
+    -I/upstream/src -I/upstream/src/libslic3r -I/upstream/deps/EXPAT/expat \
+    -I/work/cereal-1.3.0/include -I/work/tbb-wasm/include \
     -I/work/openssl-openssl-3.1.2/include
 for dir in /occt/src/* /work/boost-1.84.0/libs/*/include /work/boost-1.84.0/libs/*/*/include; do
     if test -d "$dir"; then set -- "$@" "-I$dir"; fi
 done
+for lib in eigen admesh ankerl fast_float libigl libnest2d/include miniz semver; do
+    set -- "$@" "-I/upstream/src/$lib"
+done
+printf '%s\n' "$@" > cad-bambu-flags.rsp
 for unit in Format/STEP Log LogSink utils; do
     em++ "$@" -c "/upstream/src/libslic3r/$unit.cpp" -o "${unit##*/}.o"
 done
-em++ "$@" step.cpp STEP.o Log.o LogSink.o utils.o \
+SH
+
+FROM cad-bambu-units AS step-check
+COPY step.cpp cad-box.hpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    em++ @cad-bambu-flags.rsp step.cpp STEP.o Log.o LogSink.o utils.o \
     -Wl,--start-group /work/cad-out/*/*/lib/libTK*.a /work/cad-prefix/lib/libfreetype.a \
     /work/boost-step/stage/lib/libboost_*.a -Wl,--end-group \
     -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
-    -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o step.cjs
-mkdir /evidence
-timeout 35 node step.cjs > /evidence/step.txt
+    -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o step.cjs && \
+    mkdir /evidence && timeout 35 node step.cjs > /evidence/step.txt
+
+FROM cad-bambu-units AS backup-units
+RUN --network=none emcmake cmake -S tbb-wasm -B tbb-cad -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS="$CAD_WASM_FLAGS" -DTBB_TEST=OFF -DTBB_STRICT=OFF \
+        -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON -DBUILD_SHARED_LIBS=OFF && \
+    cmake --build tbb-cad -j4 --target tbb
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+printf '%s\n' Config PrintConfig Geometry Polygon Time PerfTrace Format/bbs_3mf Model ObjectID miniz_extension |
+    xargs -P4 -I UNIT sh -c 'em++ @cad-bambu-flags.rsp -c "/upstream/src/libslic3r/$1.cpp" -o "${1##*/}.o"' sh UNIT
+# The upstream file uses std::stringstream but does not include <sstream>.
+em++ @cad-bambu-flags.rsp -include sstream -c /upstream/src/libslic3r/LocalesUtils.cpp -o LocalesUtils.o
+emcc -O2 $CAD_WASM_FLAGS -c /upstream/src/miniz/miniz.c -o miniz.o
 SH
+
+FROM backup-units AS backup-check
+COPY backup.cpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    em++ @cad-bambu-flags.rsp backup.cpp Model.o bbs_3mf.o ObjectID.o LocalesUtils.o miniz_extension.o miniz.o \
+        Log.o LogSink.o utils.o Config.o PrintConfig.o Geometry.o Polygon.o Time.o PerfTrace.o \
+        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a -Wl,--end-group \
+        -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
+        -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o backup.cjs && \
+    mkdir /evidence && timeout 30 node backup.cjs > /evidence/backup.txt
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
 COPY --from=step-check /evidence/step.txt /
+COPY --from=backup-check /evidence/backup.txt /
 
 FROM scratch AS artifacts
 COPY --from=archive-deps /evidence/ /
