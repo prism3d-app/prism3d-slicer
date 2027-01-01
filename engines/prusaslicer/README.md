@@ -157,16 +157,22 @@ probe in network-disabled Chromium without a Prism3D checkout.
   documented `PROXY_TO_PTHREAD` mode. Outside that isolation, the harness
   refuses before loading WASM. The probe uses no PrusaSlicer code or serial
   fallback and emits only artifact digests and the test result.
-- **PrusaSlicer still needs portability work.** Its POSIX thread-name calls
-  in `Thread.cpp` have no linked Emscripten definitions:
-  `pthread_setname_np` and `pthread_getname_np`. The probe reproduces those
-  linker errors separately, without changing either upstream source.
-  Check the actual Prusa build, including Boost.Thread and remaining
-  dependencies, before proposing a compatibility change or new dependency
-  pin. Do not restore old scheduler replacements.
+- **Prusa's actual startup is a separate control.** Link upstream `Thread.cpp`,
+  `utils.cpp` and the locale helper against the candidate oneTBB plus Prusa's
+  own Boost 1.83.0. Start and join the real Boost worker, run Prusa's original
+  two-worker pool startup and check its C numeric locale. Keep the original
+  logging initializer linked against Boost.Log. The harness links exactly
+  two advisory POSIX thread-name calls to `ENOTSUP` because Emscripten has
+  no equivalent definitions. Keep the no-wrapper linker refusal as a
+  negative control. Neither the scheduler nor the source files are modified.
+  Build Boost.Context with the stock `ucontext` option to avoid native
+  assembly in Boost.Log's dependency graph; the probe doesn't execute it.
+  Boost.Log retains local logging, with syslog and IPC backends disabled.
 
-This is an ephemeral dependency check only. No SDK change, browser slicer
-artifact, parity finding, runtime policy or release approval.
+This is an ephemeral startup and dependency check only, not the full Prusa
+link or an SDK slice. Do not restore old scheduler replacements or infer a
+production dependency pin, runtime policy, parity finding, or release
+approval from this test.
 
 ## Historical experiments only
 

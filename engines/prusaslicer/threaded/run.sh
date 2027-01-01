@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fixed, disposable backend dependency check. Does not build or run PrusaSlicer.
+# Fixed, disposable PrusaSlicer thread startup check. Does not slice.
 set -eu
 [ "$#" -eq 0 ] || exit 2
 unset DOCKER_CONTEXT BUILDX_BUILDER

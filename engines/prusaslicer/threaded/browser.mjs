@@ -7,15 +7,15 @@ import { chromium } from "playwright";
 const [root] = process.argv.slice(2);
 assert.equal(process.argv.length, 3, "expected the locally built probe directory");
 const origin = "https://prusa-threaded.invalid";
-const names = ["probe.mjs", "probe.wasm"];
+const names = ["probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm"];
 const assets = new Map(await Promise.all(names.map(async name => [name, await readFile(join(root, name))])));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
-async function runProbe() {
+async function runProbe(path) {
   if (!globalThis.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
     throw Error("The browser does not provide shared memory");
   }
-  const { default: create } = await import("/probe.mjs");
+  const { default: create } = await import(path);
   const messages = [];
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(Error("oneTBB never completed")), 15_000);
@@ -64,15 +64,21 @@ try {
   });
   const page = await context.newPage();
   await page.goto(`${origin}/nonisolated`);
-  await assert.rejects(page.evaluate(runProbe), /does not provide shared memory/);
-  await page.goto(`${origin}/`);
-  const outcome = await page.evaluate(runProbe);
+  await assert.rejects(page.evaluate(runProbe, "/prusa.mjs"), /does not provide shared memory/);
+  for (const [module, evidence] of [
+    ["probe.mjs", "oneTBB dispatched two distinct pthreads"],
+    ["prusa.mjs", "PrusaSlicer initialized Boost.Thread and oneTBB locales"],
+  ]) {
+    // Discard the previous test document and its pool before starting the next.
+    await page.goto(`${origin}/`);
+    const outcome = await page.evaluate(runProbe, `/${module}`);
+    assert.equal(outcome.code, 0, outcome.messages.join("\n"));
+    assert.ok(outcome.messages.includes(evidence), outcome.messages.join("\n"));
+  }
   assert.deepEqual(unexpected, []);
-  assert.equal(outcome.code, 0, outcome.messages.join("\n"));
-  assert.ok(outcome.messages.includes("oneTBB dispatched two distinct pthreads"));
   console.log(JSON.stringify({
-    scope: "prusa-threading-dependency-only", chromium: browser.version(),
-    separatePthreads: true, crossOriginIsolationRequired: true,
+    scope: "prusa-threaded-startup", chromium: browser.version(),
+    separatePthreads: true, prusaThreadInitialization: true, crossOriginIsolationRequired: true,
     artifacts: Object.fromEntries([...assets].map(([file, bytes]) => [file, hash(bytes)])),
   }));
 } finally {
