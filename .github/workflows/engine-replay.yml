@@ -17,6 +17,7 @@ on:
           - orca-generic-comparison
           - prusa-native-reference
           - prusa-threaded-probe
+          - prusa-headless-wasm
           - bambu-release
           - snapmaker-release
           - elegoo-release
