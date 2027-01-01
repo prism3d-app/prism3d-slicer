@@ -18,6 +18,7 @@ on:
           - prusa-native-reference
           - prusa-threaded-probe
           - prusa-headless-wasm
+          - prusa-packed-sdk
           - bambu-release
           - snapmaker-release
           - elegoo-release

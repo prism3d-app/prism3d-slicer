@@ -18,44 +18,17 @@ const files = {
 };
 const modules = new Map(await Promise.all(["/prusa-slicer.mjs", "/prusa-slicer.wasm"].map(async name =>
   [name, await readFile(join(root, name.slice(1)))])));
+modules.set("/cli.mjs", await readFile(new URL("./cli.mjs", import.meta.url)));
 
 async function invoke({ args, inputs, output }) {
-  if (!crossOriginIsolated || typeof SharedArrayBuffer === "undefined")
-    throw Error("Expected isolated Chromium with pthreads");
-  const { default: create } = await import("/prusa-slicer.mjs");
-  let module;
-  const logs = [];
-  const append = line => { if (logs.length < 64) logs.push(line.slice(0, 300)); };
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(Error(`Prusa CLI timeout: ${logs.join("\n")}`)), 45_000);
-    const fail = error => { clearTimeout(timeout); reject(error); };
-    const finish = code => {
-      clearTimeout(timeout);
-      try {
-        if (code !== 0) throw Error(`Prusa CLI exited ${code}:\n${logs.join("\n")}`);
-        const fs = module.FS;
-        const { mode, size } = fs.stat(output);
-        if (!fs.isFile(mode) || size < 1 || size > 512 * 1024)
-          throw Error(`Missing or oversized ${output}`);
-        const text = fs.readFile(output, { encoding: "utf8" });
-        if (text.includes("\0")) throw Error(`Unexpected NUL in ${output}`);
-        resolve(text);
-      } catch (error) { reject(error); }
-    };
-    create({ noInitialRun: true, print: append, printErr: append, onExit: finish, onAbort: fail }).then(instance => {
-      module = instance;
-      const fs = module.FS;
-      fs.mkdirTree("/data/vendor");
-      fs.mkdirTree("/bin");
-      // Boost.DLL reads this Linux path to locate the CLI resources.
-      // Provide the same layout in the private browser filesystem.
-      fs.writeFile("/bin/prusa-slicer", "");
-      fs.symlink("/bin/prusa-slicer", "/proc/self/exe");
-      for (const [path, data] of Object.entries(inputs))
-        fs.writeFile(path, Uint8Array.from(atob(data), char => char.charCodeAt(0)));
-      module.callMain(args);
-    }).catch(fail);
-  });
+  const { invoke: run } = await import("/cli.mjs");
+  const files = Object.fromEntries(Object.entries(inputs).map(([path, data]) => [
+    path, Uint8Array.from(atob(data), char => char.charCodeAt(0)),
+  ]));
+  const { bytes } = await run({ args, inputs: files, output, maxBytes: 512 * 1024 });
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (text.includes("\0")) throw Error(`Unexpected NUL in ${output}`);
+  return text;
 }
 
 const browser = await chromium.launch();

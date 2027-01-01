@@ -248,6 +248,34 @@ raw settings digests include PrusaSlicer's timestamped header; they are
 build receipts, not an effective-options comparison. This is one fixture,
 not settings or toolpath qualification, and not a packed SDK or UI test.
 
+### First packed SDK fixture
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+sh tools/ci/replay-engine.sh prusa-packed-sdk
+```
+
+The caller installs the local SDK tarball into a temporary consumer and
+requests G-code and BGCODE as two separate selections for the same
+MINI box. The stock browser CLI resolves the pinned profiles; the harness
+binds the generated settings (without the timestamp line) to the fixture
+build identity and allows no overrides. The disposable worker rechecks the
+SDK job and accepts only the original mesh and placement. Validation and a
+wrong-format recipe do not start a worker. Each format cancels on the
+first worker event, then retries with a fresh worker and checks that the
+returned bytes match the SDK receipt.
+
+Each format runs in a fresh browser page. Prusa is limited to two slicing
+threads. The browser loads only the fixture assets from loopback inside
+the network-disabled container so nested pthreads can fetch their scripts.
+
+This harness verifies ASCII output and recognizes the binary format by
+its magic. It does not yet independently decode the binary output, compare
+effective options and toolpaths against native, or test other profiles.
+The browser and WASM heap are bounded and output size is checked before
+transfer; the stock CLI still writes to MEMFS, so this does not bound
+scratch or export during writes. No app or engine package is installed.
+
 ## Historical experiments only
 
 The [previous recipes, flags, measurements and attribution at `7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/prusaslicer)
