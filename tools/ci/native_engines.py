@@ -81,8 +81,8 @@ def orca(report, arch):
         or type(report["peakBytes"]) is not int or report["peakBytes"] <= 0
     ):
         raise ValueError("invalid Orca smoke report")
-    portable = orca_portable(report, arch, "smoke-pass", {"second"})
-    row = report["jobs"]["second"]
+    portable = orca_portable(report, arch, "smoke-pass", {"generic"})
+    row = report["jobs"]["generic"]
     if row.keys() != {*ORCA_JOB_SEMANTICS, "raw", "resources"} or row["resources"].keys() != {"first", "retry"}:
         raise ValueError("incomplete Orca smoke job")
     check_digest(row["settings"])

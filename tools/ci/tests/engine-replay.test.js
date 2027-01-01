@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.yml").text());
-const releases = {
+const singleHost = {
+  "orca-generic-comparison": "qualification/comparisons/native-orca/compare.sh",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",
@@ -39,7 +40,7 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(
-    [...Object.keys(releases), ...Object.keys(native).map(engine => `${engine}-native`)].sort(),
+    [...Object.keys(singleHost), ...Object.keys(native).map(engine => `${engine}-native`)].sort(),
   );
   expect(workflow.jobs.native.uses).toBe("./.github/workflows/native-engines.yml");
   expect(workflow.jobs.native.if).toBe("endsWith(inputs.experiment, '-native')");
@@ -47,7 +48,7 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(workflow.jobs.replay.if).toBe("!endsWith(inputs.experiment, '-native')");
 });
 
-test("release-only comparisons run the pinned AMD64 CLI without translation or a source probe", () => {
+test("single-host comparisons use the fixed AMD64 runner and selector", () => {
   const { steps } = workflow.jobs.replay;
   expect(workflow.jobs.replay["runs-on"]).toBe("ubuntu-24.04");
   expect(steps.some(step => step.run?.includes("sh tools/ci/native-platform.sh amd64"))).toBe(true);
@@ -57,7 +58,7 @@ test("release-only comparisons run the pinned AMD64 CLI without translation or a
     expect(step.uses ?? "").not.toContain("qemu");
     expect(step.with?.repository).toBeUndefined();
   }
-  for (const [name, command] of Object.entries(releases)) {
+  for (const [name, command] of Object.entries(singleHost)) {
     for (const code of [0, 17]) {
       const result = replay("replay-engine.sh", [name], code);
       expect(result.exitCode).toBe(code);

@@ -49,9 +49,9 @@ architectures per [SLC-0003](../../docs/adr/0003-native-reference.md).
 Only then add `upstream.sha256` in review order: `catalog.json`, `plate.mjs`,
 `plate.wasm`, `test.worker.js`. The SDK check builds from source and fails
 before starting Chromium if the lock is absent, incomplete, retired or stale.
-The initial [lock](upstream.sha256) records the identical artifacts from
-[four independent clean builds](https://github.com/prism3d-app/prism3d-slicer/actions/runs/53028415328)
-at `854b57f4cdef5a56245c90a6f0f13d5d06c575f7`. Both runners on each CPU
+The [lock](upstream.sha256) records the identical artifacts from
+[four independent clean builds](https://github.com/prism3d-app/prism3d-slicer/actions/runs/53056745068)
+at `4bd6e176526e76ae9fce02265b96a903ba9d5dee`. Both runners on each CPU
 verified the source tree and the wasm32 exception. These were build-only
 jobs; their agreement is not evidence about the G-code or resource usage.
 
@@ -67,16 +67,16 @@ sh tools/ci/native-replay.sh orca-sdk-diagnostics amd64
 `orca-sdk` is the affected PR smoke on native AMD64 and ARM64.
 `orca-sdk-native` repeats it in fresh jobs on both CPUs. The standalone
 consumer uses the packed public SDK in offline Chromium, not an app
-checkout or a direct driver call. Reuse the existing stock Orca
-[Snapmaker A250 catalog entry](targets.json): 0.4 mm nozzle, 0.20 Standard,
-one Snapmaker PLA material and High Temp Plate. This needs no kernel,
-catalog or worker lock changes. Use one small plate under the normal limits.
+checkout or a direct driver call. Use the upstream
+[Generic Marlin configuration](targets.json): a 0.4 mm nozzle,
+0.20 mm Standard, one Generic PLA material and High Temp Plate.
+Use one small plate under the normal limits. The A250 remains in the
+manual diagnostic matrix, not the PR smoke.
 
 1. Slice and download complete G-code. Check progress reaches completion and
    the export contains the end of the print. Verify the actual download length
    and digest against the SDK receipt, and check the recipe, resolved settings
-   against the selected presets, estimates and the observed warning list
-   (empty for this case).
+   against the selected presets, estimates and the observed warning list.
 2. Submit the same job with an output budget one byte below the successful
    download. Require a typed `limit` refusal from the real exporter write
    boundary, not client preflight or a post-download check. Confirm the
@@ -102,8 +102,10 @@ either printer. The adapter still admits only 4,096 triangles, 16 objects,
 one solid per object and the listed preset combinations.
 
 `orca-sdk-build-native` stays separate for browser artifact reproducibility.
-`orca-reference-native` still only builds the source driver; it does not
-run a comparison. [#22](https://github.com/prism3d-app/prism3d-slicer/issues/22)
+`orca-reference-native` still only builds the historical source driver.
+The [standalone native capture](../../qualification/comparisons/native-orca/README.md)
+uses the official CLI for the generic fixture; neither command performs a
+comparison. [#22](https://github.com/prism3d-app/prism3d-slicer/issues/22)
 still needs exact-candidate [independent native and resource evidence](../../qualification/comparisons/README.md).
 The frozen U1 proof and its no-go are unchanged. No merge, publication or
 enablement follows from these checks.

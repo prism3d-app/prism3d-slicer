@@ -48,9 +48,10 @@ inline const Json &catalog()
     return data.at("targets");
 }
 
-inline std::string profile(const Json &pin)
+inline muon::PresetSource profile(const Json &pin)
 {
-    return read("/resources/profiles/" + pin.at("path").get<std::string>());
+    const auto path = "/resources/profiles/" + pin.at("path").get<std::string>();
+    return {path, read(path)};
 }
 
 inline bool reflected(const std::array<double, 12> &m)
@@ -87,20 +88,18 @@ struct Binding : muon::JobReporter {
         input = &plate;
         session = std::make_unique<muon::PlateSession>(*this);
         const auto &target = catalog().at(plate.selection);
-        std::vector<std::string> filaments;
+        std::vector<muon::PresetSource> filaments;
         for (const auto &pin : target.at("filaments")) {
             filaments.push_back(profile(pin));
             session->tools.push_back(int(filaments.size()));
         }
-        const auto path = target.at("machine").at("path").get<std::string>();
-        const auto vendor = path.substr(0, path.find('/'));
         const auto &bed_name = target.at("bed");
         if (bed_name != "Textured PEI Plate" && bed_name != "High Temp Plate")
             return false;
         const auto bed = bed_name == "Textured PEI Plate" ? Slic3r::btPTE : Slic3r::btPEI;
         session->prepared = muon::prepare_config(
             profile(target.at("machine")), profile(target.at("process")), filaments,
-            session->job_dir.path(), vendor, bed, plate.layer);
+            session->job_dir.path(), bed, plate.layer);
         *plate.resolved = read(session->job_dir.path() + "/resolved.json");
         const auto &prepared = session->prepared;
         return prepared.printer_name == target.at("machine").at("id") &&

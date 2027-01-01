@@ -128,7 +128,7 @@ class NativeReplays(unittest.TestCase):
         return {
             "platform": "linux/amd64", "status": "smoke-pass", "variant": "upstream",
             "artifacts": self.reviewed_artifacts(), "clientSha256": "5" * 64, "buildSha256": "8" * 64,
-            "browser": "fixture", "peakBytes": 123, "closed": 3, "jobs": {"second": row},
+            "browser": "fixture", "peakBytes": 123, "closed": 3, "jobs": {"generic": row},
             "refusal": {"failure": "limit", "refusedOutput": 42},
         }
 
@@ -167,18 +167,18 @@ class NativeReplays(unittest.TestCase):
         expected = orca(smoke, "amd64")
         second = deepcopy(smoke)
         second.update(platform="linux/arm64", peakBytes=999, buildSha256="9" * 64)
-        row = second["jobs"]["second"]
+        row = second["jobs"]["generic"]
         row["resources"]["retry"].update(downloadMs=1200, scratchBytes=321, capacity=4096)
         row["raw"][0]["sha256"] = "7" * 64
         self.assertEqual(orca(second, "arm64"), expected)
         self.assertEqual(expected["refusal"], smoke["refusal"])
-        self.assertEqual(set(expected["jobs"]), {"second"})
+        self.assertEqual(set(expected["jobs"]), {"generic"})
         for field, value in (
             ("warnings", []), ("estimates", {}), ("normalized", "a" * 64),
             ("settings", "b" * 64), ("recipe", {"selection": {"format": "3mf"}}),
         ):
             changed = deepcopy(second)
-            changed["jobs"]["second"][field] = value
+            changed["jobs"]["generic"][field] = value
             with self.subTest(field=field):
                 self.assertNotEqual(orca(changed, "arm64"), expected)
         second["refusal"]["refusedOutput"] = 43
@@ -187,15 +187,15 @@ class NativeReplays(unittest.TestCase):
         for changed in (second, {**smoke, "clientSha256": "c" * 64}, {**smoke, "browser": "different"}):
             self.assertNotEqual(orca(changed, changed["platform"].split("/")[1]), expected)
 
-    def test_orca_smoke_requires_the_second_job_and_exact_refusal_evidence(self):
+    def test_orca_smoke_requires_the_generic_job_and_exact_refusal_evidence(self):
         smoke = self.smoke_report()
-        row = smoke["jobs"]["second"]
+        row = smoke["jobs"]["generic"]
         for update in (
             {"platform": "linux/arm64"}, {"variant": "extent"}, {"status": "blocked"}, {"closed": 2},
             {"artifacts": {}}, {"capacity": {}}, {"releaseDifferences": []}, {"jobs": {}},
-            {"jobs": {"second": row, "original": row}}, {"jobs": {"original": row}},
-            {"jobs": {"second": {**row, "resources": {"first": row["resources"]["first"]}}}},
-            {"jobs": {"second": {**row, "raw": row["raw"][:1]}}},
+            {"jobs": {"generic": row, "second": row}}, {"jobs": {"second": row}},
+            {"jobs": {"generic": {**row, "resources": {"first": row["resources"]["first"]}}}},
+            {"jobs": {"generic": {**row, "raw": row["raw"][:1]}}},
             {"refusal": {"failure": "internal", "refusedOutput": 42}},
             {"refusal": {"failure": "limit"}},
             *({"refusal": {"failure": "limit", "refusedOutput": n}} for n in (0, -1, 42.0, "42", 43)),
@@ -204,7 +204,7 @@ class NativeReplays(unittest.TestCase):
                 orca({**smoke, **update}, "amd64")
         for index, n in ((0, 43), (1, 43), (0, 42.0), (1, 42.0)):
             changed = deepcopy(smoke)
-            changed["jobs"]["second"]["raw"][index]["bytes"] = n
+            changed["jobs"]["generic"]["raw"][index]["bytes"] = n
             with self.subTest(index=index, n=n), self.assertRaises(ValueError):
                 orca(changed, "amd64")
         # bool equals 1 in Python but is not byte-count evidence.

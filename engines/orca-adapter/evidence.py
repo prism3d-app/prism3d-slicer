@@ -151,7 +151,8 @@ def smoke_refusal(row, output_size):
 def smoke(capture, catalog):
     require(capture["closed"] == 3, "incomplete smoke worker lifecycle")
     first, retry = capture["first"], capture["retry"]
-    target = catalog["targets"][2]
+    target = catalog["targets"][3]
+    require(target["printer"] == "Generic Marlin Printer", "wrong generic smoke target")
     pins = capture["pins"]
     normalized = smoke_download(first, target, pins, capacity.STANDARD)
     size = first["result"]["output"]["bytes"]
@@ -161,15 +162,17 @@ def smoke(capture, catalog):
     require(retry["result"]["recipe"] == first["result"]["recipe"], "changed recipe on retry")
     require(retry["evidence"]["settings"] == first["evidence"]["settings"], "changed settings on retry")
     require(retry["estimates"] == first["estimates"], "changed estimates on retry")
+    warnings = [event for event in first["events"] if event["op"] == "warning"]
+    require(warnings == [event for event in retry["events"] if event["op"] == "warning"],
+            "changed warnings on retry")
     job = {
         "recipe": first["result"]["recipe"], "normalized": normalized,
         "settings": gate.sha(first["evidence"]["settings"].encode()), "estimates": first["estimates"],
-        "warnings": diagnostics.check_delivery(first, []),
+        "warnings": warnings,
         "raw": [run["result"]["output"] for run in (first, retry)],
         "resources": {"first": resources(first), "retry": resources(retry)},
     }
-    diagnostics.check_delivery(retry, [])
-    return {"status": "smoke-pass", "jobs": {"second": job}, "refusal": refusal}
+    return {"status": "smoke-pass", "jobs": {"generic": job}, "refusal": refusal}
 
 
 def summarize(capture, catalog):

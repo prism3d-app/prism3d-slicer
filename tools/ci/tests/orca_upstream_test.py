@@ -157,6 +157,7 @@ class KernelBoundary(unittest.TestCase):
             ["engines/orca-adapter/build.sh", "--compact"],
             ["engines/orca-adapter/build.sh", "--sections", "amd64"],
             ["engines/orca-adapter/verify.sh", "--sdk-full", "arm64"],
+            ["engines/orca-adapter/verify.sh", "--amd64", "--compare-native", str(self.root / "missing.tar")],
             ["tools/ci/orca_cli/run.sh", "APP", "--channel"],
             ["qualification/resources/run.sh", "--paths-build"],
             ["qualification/resources/run.sh", "--export"],

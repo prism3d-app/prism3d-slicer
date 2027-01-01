@@ -1,20 +1,29 @@
 [
   {
-    "machine": "Snapmaker U1 (0.4 nozzle)",
-    "process": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
-    "filaments": ["Generic PLA @U1 0.4 nozzle"],
+    "machine": "Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json",
+    "process": "Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json",
+    "filaments": ["Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json"],
     "bed": "Textured PEI Plate"
   },
   {
-    "machine": "Snapmaker U1 (0.4 nozzle)",
-    "process": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
-    "filaments": ["Generic PLA @U1 0.4 nozzle", "Generic PLA High Speed @U1 0.4 nozzle"],
+    "machine": "Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json",
+    "process": "Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json",
+    "filaments": [
+      "Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json",
+      "Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json"
+    ],
     "bed": "Textured PEI Plate"
   },
   {
-    "machine": "Snapmaker A250 (0.4 nozzle)",
-    "process": "0.20 Standard @Snapmaker (0.4 nozzle)",
-    "filaments": ["Snapmaker PLA"],
+    "machine": "Snapmaker/machine/Snapmaker A250 (0.4 nozzle).json",
+    "process": "Snapmaker/process/0.20 Standard @Snapmaker (0.4 nozzle).json",
+    "filaments": ["Snapmaker/filament/Snapmaker PLA.json"],
+    "bed": "High Temp Plate"
+  },
+  {
+    "machine": "Custom/machine/MyMarlin 0.4 nozzle.json",
+    "process": "Custom/process/0.20mm Standard @MyMarlin.json",
+    "filaments": ["OrcaFilamentLibrary/filament/Generic PLA @System.json"],
     "bed": "High Temp Plate"
   }
 ]

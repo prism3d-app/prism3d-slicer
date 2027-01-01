@@ -125,7 +125,7 @@ The frozen ARM64 proof and its selection rules stay unchanged.
 Each affected PR `orca-sdk` job uses the pinned
 upstream Orca worker in offline Chromium through a standalone consumer of
 the packed public SDK. The [adapter smoke](../engines/orca-adapter/README.md#sdk-smoke-and-diagnostics)
-uses one small plate with the existing single-material A250 catalog entry:
+uses one small plate with Orca's stock single-material Generic Marlin catalog entry:
 success, a real output refusal at one byte short, and a fresh-worker success
 at the exact output budget. Check the complete artifact, resolved settings,
 warnings, bounds and cleanup. Compare the successful runs' normalized
@@ -189,7 +189,11 @@ sh tools/ci/native-replay.sh orca-sdk-diagnostics amd64
 ```
 
 Check the run's commit SHA, not just the branch name. Besides the
-[native checks](#native-engine-checks), Engine replay accepts only these
+[native checks](#native-engine-checks), Engine replay also accepts
+`orca-generic-comparison`: one AMD64 runner compares the real packed-SDK
+smoke with the [matching official native CLI](../qualification/comparisons/native-orca/README.md).
+This scoped test is manual and does not qualify any printer.
+The other single-host options are these
 [vendor release controls](../tools/ci/replay-engine.sh):
 
 | `experiment` | CLI |
