@@ -74,5 +74,68 @@ RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstrea
         -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 \
         -sPTHREAD_POOL_SIZE=3 -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o /probe/prusa.mjs
 
+FROM bridge AS output-inputs
+ADD --checksum=sha256:4815118c085ff1d5a21f62218a3b2ac62555e9b8d7bacd5093892398e7a92c4b \
+    https://gitlab.com/libeigen/eigen/-/archive/3.3.7/eigen-3.3.7.zip /work/eigen.zip
+ADD --checksum=sha256:d6d99e693366bc03897677650e8b2dfa76b5d6c54e2c9e70c03f0af821b0a52f \
+    https://codeload.github.com/libjpeg-turbo/libjpeg-turbo/zip/refs/tags/3.0.1 /work/jpeg.zip
+ADD --checksum=sha256:72af66d44fcc14c22013b46b814d5d2514673dda3d115e64b690c1ad636e7b17 \
+    https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip /work/zlib.zip
+ADD --checksum=sha256:2e2db2366bdf36cb450f0b3229467cbc6ea81a8c690723e4227b0b46f92584fe \
+    https://codeload.github.com/atomicobject/heatshrink/zip/refs/tags/v0.4.1 /work/heatshrink.zip
+ADD --checksum=sha256:68f82acf1855227d0db8b2af847638dfba0973dab6f568ce879bbb418b732266 \
+    https://codeload.github.com/prusa3d/libbgcode/zip/167c8e19a26e74de42bbb3622480ee04a9420394 /work/bgcode.zip
+ADD --checksum=sha256:71642cb54658e98c8f07a0f0d08bf9766f1c3771496936f6014169d3726d9657 \
+    https://codeload.github.com/USCiLab/cereal/zip/refs/tags/v1.3.0 /work/cereal.zip
+ADD --checksum=sha256:e859938fbaee4b351bd8a8b3d3c7a75b40c36885ce00b73faa1ce0b98aa0ad34 \
+    https://codeload.github.com/fltk/nanosvg/zip/abcd277ea45e9098bed752cf9c6875b533c0892f /work/nanosvg.zip
+RUN --network=none unzip -q eigen.zip && unzip -q jpeg.zip && unzip -q zlib.zip && \
+    unzip -q heatshrink.zip && unzip -q bgcode.zip && unzip -q cereal.zip && unzip -q nanosvg.zip && \
+    mkdir headers && cp -r nanosvg-*/src headers/nanosvg && \
+    emcmake cmake -S zlib-1.3.1 -B z-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DZLIB_BUILD_EXAMPLES=OFF -DCMAKE_C_FLAGS=-pthread && \
+    cmake --build z-out -j4 --target zlibstatic && \
+    emcmake cmake -S libjpeg-turbo-3.0.1 -B jpeg-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_SHARED=OFF -DWITH_SIMD=OFF
+RUN --network=none set -eu; mkdir -p /boost-headers/boost; \
+    for tree in /work/boost-1.83.0/libs/*/include /work/boost-1.83.0/libs/*/*/include; do \
+        if test -d "$tree/boost"; then cp -as "$tree/boost/." /boost-headers/boost/; fi; \
+    done; \
+    mkdir -p /wasm-deps/include /wasm-deps/lib && \
+    cp zlib-1.3.1/zlib.h z-out/zconf.h /wasm-deps/include/ && cp z-out/libz.a /wasm-deps/lib/ && \
+    cp prusa/deps/+heatshrink/CMakeLists.txt prusa/deps/+heatshrink/Config.cmake.in heatshrink-0.4.1/ && \
+    emcmake cmake -S heatshrink-0.4.1 -B heat-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS=-pthread -DCMAKE_INSTALL_PREFIX=/wasm-deps && \
+    cmake --build heat-out -j4 --target install && \
+    emcmake cmake -S libbgcode-* -B bg-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_FIND_ROOT_PATH=/wasm-deps -DCMAKE_PREFIX_PATH=/wasm-deps -DZLIB_ROOT=/wasm-deps \
+        -DBoost_NO_BOOST_CMAKE=ON -DBoost_INCLUDE_DIR=/boost-headers \
+        -DLibBGCode_BUILD_TESTS=OFF -DLibBGCode_BUILD_CMD_TOOL=OFF -DLibBGCode_BUILD_WASM=OFF && \
+    cmake --build bg-out -j4 --target install
+
+FROM output-inputs AS output
+COPY prusa-output.cpp .
+RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstream,readonly \
+    set -- -std=c++17 -O2 -DNDEBUG -pthread -fwasm-exceptions -DUSE_TBB -I/boost-headers \
+        -DTBB_USE_CAPTURED_EXCEPTION=0 -Itbb/include -Igenerated -Ieigen-3.3.7 -Icereal-1.3.0/include -Iheaders \
+        -I/wasm-deps/include -I/wasm-deps/include/LibBGCode \
+        -Ilibjpeg-turbo-3.0.1 -Ijpeg-out -I/upstream/src -I/upstream/src/libseqarrange/include; \
+    for dep in admesh ankerl libigl localesutils semver tcbspan qoi miniz; do \
+        set -- "$@" "-I/upstream/bundled_deps/$dep"; \
+    done; \
+    em++ "$@" -c /upstream/src/libslic3r/GCode.cpp -o /work/GCode.o && \
+    em++ "$@" -c /upstream/src/libslic3r/GCode/Thumbnails.cpp -o /work/Thumbnails.o && \
+    em++ "$@" -c /upstream/src/libslic3r/GCode/GCodeProcessor.cpp -o /work/GCodeProcessor.o && \
+    emnm -C --defined-only /work/GCode.o > /work/export-symbols && \
+    grep -F ' T Slic3r::GCodeGenerator::do_export(' /work/export-symbols && \
+    em++ "$@" -c prusa-output.cpp -o /work/prusa-output.o
+RUN --network=none set -- libbgcode-*/tests/data/mini_cube_ps2.8.1.gcode; test "$#" -eq 1 && \
+    em++ -O2 -pthread -fwasm-exceptions /work/prusa-output.o /work/GCodeProcessor.o \
+        /wasm-deps/lib/libbgcode_*.a /wasm-deps/lib/libheatshrink_dynalloc.a /wasm-deps/lib/libz.a \
+        -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 \
+        -sPTHREAD_POOL_SIZE=3 -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 \
+        --embed-file "$1@/fixture.gcode" -o /probe/output.mjs
+
 FROM scratch AS artifacts
-COPY --from=bridge /probe/ /
+COPY --from=output /probe/ /

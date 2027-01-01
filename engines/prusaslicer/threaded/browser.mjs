@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const [root] = process.argv.slice(2);
 assert.equal(process.argv.length, 3, "expected the locally built probe directory");
 const origin = "https://prusa-threaded.invalid";
-const names = ["probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm"];
+const names = ["probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm", "output.mjs", "output.wasm"];
 const assets = new Map(await Promise.all(names.map(async name => [name, await readFile(join(root, name))])));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -18,7 +18,7 @@ async function runProbe(path) {
   const { default: create } = await import(path);
   const messages = [];
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(Error("oneTBB never completed")), 15_000);
+    const timeout = setTimeout(() => reject(Error(`${path} never completed`)), 15_000);
     create({
       print: line => messages.push(line),
       printErr: line => messages.push(line),
@@ -68,6 +68,7 @@ try {
   for (const [module, evidence] of [
     ["probe.mjs", "oneTBB dispatched two distinct pthreads"],
     ["prusa.mjs", "PrusaSlicer initialized Boost.Thread and oneTBB locales"],
+    ["output.mjs", "PrusaSlicer BGCODE round-trip passed bounded write and CRC controls"],
   ]) {
     // Discard the previous test document and its pool before starting the next.
     await page.goto(`${origin}/`);
@@ -77,8 +78,9 @@ try {
   }
   assert.deepEqual(unexpected, []);
   console.log(JSON.stringify({
-    scope: "prusa-threaded-startup", chromium: browser.version(),
+    scope: "prusa-threaded-startup-and-output", chromium: browser.version(),
     separatePthreads: true, prusaThreadInitialization: true, crossOriginIsolationRequired: true,
+    boundedBgcodeRoundTrip: true,
     artifacts: Object.fromEntries([...assets].map(([file, bytes]) => [file, hash(bytes)])),
   }));
 } finally {
