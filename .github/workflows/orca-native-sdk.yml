@@ -1,0 +1,53 @@
+name: Native Orca SDK
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-native-sdk.yml'
+      - 'engines/orca-native/**'
+      - 'families/slic3r/worker.ts'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'qualification/comparisons/native-orca/reference.py'
+      - 'qualification/comparisons/native-orca/snapshot.sources'
+      - 'qualification/resources/fixtures.mjs'
+      - 'tools/ci/native-platform.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    name: Install and slice (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check clean install and native execution
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          sh tools/ci/native-platform.sh "$EXPECTED_ARCH"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          stage=$(sh qualification/comparisons/native-orca/run.sh --stage)
+          curl -q -fLsS --retry 2 --proto '=https' --connect-timeout 15 --max-time 180 \
+            --max-filesize "$(jq -er .appImage.bytes "$stage/inputs.json")" \
+            "$(jq -er .appImage.url "$stage/inputs.json")" -o "$work/orca.AppImage"
+          curl -q -fLsS --retry 2 --proto '=https' --connect-timeout 15 --max-time 180 \
+            --max-filesize 1073741824 "$(jq -er .source.url "$stage/inputs.json")" -o "$work/source.tar.gz"
+          sh engines/orca-native/verify.sh "$work/orca.AppImage" "$work/source.tar.gz"
