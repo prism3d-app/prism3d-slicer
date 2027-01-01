@@ -1,0 +1,2 @@
+# Unified-diff context has a leading space even when upstream uses tabs.
+headless-wasm.patch whitespace=-space-before-tab

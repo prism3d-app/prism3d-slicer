@@ -1,0 +1,119 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -441,6 +441,11 @@ slic3r_remap_configs(TBB::tbbmalloc RelWithDebInfo Release)
+ # The Intel TBB library will use the std::exception_ptr feature of C++11.
+ # add_definitions(-DTBB_USE_CAPTURED_EXCEPTION=0)
+
++if (EMSCRIPTEN AND NOT SLIC3R_GUI)
++    set(THREADS_PREFER_PTHREAD_FLAG ON)
++    find_package(Threads REQUIRED)
++    find_package(ZLIB REQUIRED)
++else()
+ find_package(CURL REQUIRED)
+
+ add_library(libcurl INTERFACE)
+@@ -455,6 +460,7 @@ else()
+     target_link_libraries(libcurl INTERFACE crypt32)
+ endif()
+
++endif()
+ ## OPTIONAL packages
+
+ # Find expat. We have our overriden FindEXPAT which exports libexpat target
+@@ -473,6 +479,7 @@ endif ()
+
+ find_package(PNG REQUIRED)
+
++if (SLIC3R_GUI OR NOT EMSCRIPTEN)
+ set(OpenGL_GL_PREFERENCE "LEGACY")
+ find_package(OpenGL REQUIRED)
+
+@@ -483,6 +490,7 @@ if (SLIC3R_STATIC AND NOT SLIC3R_STATIC_EXCLUDE_GLEW)
+ endif()
+
+ find_package(GLEW REQUIRED)
++endif()
+
+ # Find the Cereal serialization library
+ find_package(cereal REQUIRED)
+diff --git a/build-utils/CMakeLists.txt b/build-utils/CMakeLists.txt
+--- a/build-utils/CMakeLists.txt
++++ b/build-utils/CMakeLists.txt
+@@ -7,7 +7,14 @@ if (IS_CROSS_COMPILE)
+ endif ()
+
+ if (SLIC3R_ENC_CHECK)
+-    add_executable(encoding-check encoding-check.cpp)
++    if (EMSCRIPTEN)
++        # The source validator must run on the build host, not in the browser.
++        add_executable(encoding-check IMPORTED GLOBAL)
++        set_target_properties(encoding-check PROPERTIES
++            IMPORTED_LOCATION "${PRUSA_WASM_ENCODING_CHECK}")
++    else()
++        add_executable(encoding-check encoding-check.cpp)
++    endif()
+
+     # A global no-op target which depends on all encodings checks,
+     # and on which in turn all checked targets depend.
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -152,6 +152,12 @@ if (APPLE)
+ elseif (MSVC)
+     # Manifest is provided through PrusaSlicer.rc, don't generate your own.
+     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /MANIFEST:NO")
++elseif (EMSCRIPTEN)
++    target_link_libraries(PrusaSlicer PRIVATE Threads::Threads)
++    target_sources(PrusaSlicer PRIVATE "${PRUSA_WASM_PLATFORM_SOURCE}")
++    target_link_options(PrusaSlicer PRIVATE -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np)
++    target_compile_definitions(libslic3r_cgal PRIVATE CGAL_ALWAYS_ROUND_TO_NEAREST)
++    set_target_properties(PrusaSlicer PROPERTIES SUFFIX ".mjs")
+ else ()
+     # Boost on Raspberry-Pi does not link to pthreads explicitely.
+     target_link_libraries(PrusaSlicer PRIVATE ${CMAKE_DL_LIBS} -lstdc++ Threads::Threads)
+diff --git a/src/libslic3r/Platform.cpp b/src/libslic3r/Platform.cpp
+--- a/src/libslic3r/Platform.cpp
++++ b/src/libslic3r/Platform.cpp
+@@ -90,6 +90,10 @@ void detect_platform()
+     BOOST_LOG_TRIVIAL(info) << "Platform: OpenBSD";
+ 	s_platform 		  = Platform::BSDUnix;
+ 	s_platform_flavor = PlatformFlavor::OpenBSD;
++#elif defined(__EMSCRIPTEN__)
++    BOOST_LOG_TRIVIAL(info) << "Platform: WebAssembly";
++    s_platform = Platform::WebAssembly;
++    s_platform_flavor = PlatformFlavor::Generic;
+ #else
+ 	// This should not happen.
+     BOOST_LOG_TRIVIAL(info) << "Platform: Unknown";
+@@ -120,6 +124,7 @@ std::string platform_to_string(Platform platform)
+         case Platform::OSX          : return "OSX";
+         case Platform::Linux        : return "Linux";
+         case Platform::BSDUnix      : return "BSDUnix";
++        case Platform::WebAssembly  : return "WebAssembly";
+     }
+     assert(false);
+     return "";
+diff --git a/src/libslic3r/Platform.hpp b/src/libslic3r/Platform.hpp
+--- a/src/libslic3r/Platform.hpp
++++ b/src/libslic3r/Platform.hpp
+@@ -17,6 +17,7 @@ enum class Platform
+ 	OSX,
+ 	Linux,
+ 	BSDUnix,
++	WebAssembly,
+ };
+
+ enum class PlatformFlavor
+diff --git a/src/libslic3r/Utils/DirectoriesUtils.cpp b/src/libslic3r/Utils/DirectoriesUtils.cpp
+--- a/src/libslic3r/Utils/DirectoriesUtils.cpp
++++ b/src/libslic3r/Utils/DirectoriesUtils.cpp
+@@ -46,7 +46,7 @@ static std::string GetDataDir()
+     return  boost::nowide::narrow(buffer);
+ }
+
+-#elif defined(__linux__)
++#elif defined(__linux__) || defined(__EMSCRIPTEN__)
+
+ #include <stdlib.h>
+ #include <pwd.h>

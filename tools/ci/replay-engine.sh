@@ -6,6 +6,7 @@ case "$1" in
     orca-generic-comparison) exec sh qualification/comparisons/native-orca/compare.sh ;;
     prusa-native-reference) exec python3 -B -m engines.prusaslicer.reference.run ;;
     prusa-threaded-probe) exec sh engines/prusaslicer/threaded/run.sh ;;
+    prusa-headless-wasm) exec sh engines/prusaslicer/threaded/engine/run.sh ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;

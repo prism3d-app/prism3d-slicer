@@ -88,17 +88,15 @@ objects, not linking a full runtime. The [threading dependency probe](#browser-t
 runs upstream thread initialization, but does not link `libslic3r`. Both
 relocatable objects still reference `PrintObject::make_perimeters` and
 `GCodeGenerator::do_export` without defining them. The separate output
-probe compiles the exporter. The [CGAL rounding control](#cgal-rounding-blocker)
-shows why a link alone would not make this candidate safe to evaluate as
-stock PrusaSlicer. A supported geometry dependency, the remaining
-translation units and a complete link still need evidence.
+probe compiles the exporter. These are distinct from the
+[linked headless WASM replay](#linked-headless-wasm-replay), which tests a
+threaded candidate with the upstream CGAL interval mode.
 
-The [separate native CLI replay](#independent-native-cli-replay) does not
-execute these object files or provide a browser result. The original RNG
-discrepancy remains unresolved. Safe template
-handling, output and scratch limits without modifying the exporter,
-configuration and plan comparisons, warning and estimate parity, time and
-memory budgets, cancellation and recovery all remain blocking.
+The [separate native CLI replay](#independent-native-cli-replay) remains the
+independent reference. A full browser BGCODE slice, structured comparison
+of resolved settings and toolpaths, and SDK validation, limits, cancellation
+and recovery are still open. Historical results from the modified port do
+not establish how this candidate behaves.
 See [SLC-0003](../../docs/adr/0003-native-reference.md). No publication,
 printer use or enablement. Retain the upstream [AGPL license](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/LICENSE)
 and notices; dependency and profile rights and corresponding source still
@@ -215,6 +213,40 @@ probe. This is evidence for those calls only. It does not change the
 independent native reference or qualify the flag for an SDK build.
 Keep the default WASM failure as a control; revisit the target-only option
 when it is no longer needed by the upstream CGAL configuration.
+
+## Linked headless WASM replay
+
+```sh
+sh tools/ci/replay-engine.sh prusa-headless-wasm
+```
+
+This runs the upstream PrusaSlicer CLI in offline Chromium against the
+same bundled box and MINI Input Shaper / 0.20 mm / PLA preset selection as
+the native reference. The CLI resolves its own settings, then slices one
+plate to ASCII G-code in a private browser filesystem. The harness accepts
+no caller-supplied plates, profiles, or scripts and emits only identities,
+layer count, and estimates. The hosted replay runs on AMD64.
+
+The browser candidate uses the pinned PrusaSlicer 2.9.8 source, the tested
+oneTBB candidate, and released Boost 1.87.0: the pinned Boost 1.83.0 QVM
+headers do not compile under Emscripten 6.0.10. CGAL and its pinned GMP and
+MPFR stay in the build; the upstream interval mode is enabled only on the
+WASM CGAL target. The [compatibility patch](threaded/engine/headless-wasm.patch)
+keeps desktop dependencies out of the headless link, runs Prusa's encoding
+checker on the build host, and adds WASM platform detection and POSIX
+config-directory support. It does not change slicing algorithms.
+
+The C and C++ objects use the same WASM exception and `longjmp` ABI.
+The link keeps OpenVDB's actual static compression dependencies and uses
+the CLI's native WASM runtime flags instead of Z3's standalone JS exception
+flags. Revisit these build-only adjustments when the upstream packages
+describe those links directly. The native reference is unchanged.
+
+The first AMD64 browser replay produced 15 layers and the same ordered
+G-code command digest and time estimates as the native reference. The
+raw settings digests include PrusaSlicer's timestamped header; they are
+build receipts, not an effective-options comparison. This is one fixture,
+not settings or toolpath qualification, and not a packed SDK or UI test.
 
 ## Historical experiments only
 

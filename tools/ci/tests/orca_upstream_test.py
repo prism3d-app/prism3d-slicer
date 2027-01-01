@@ -48,13 +48,21 @@ class KernelBoundary(unittest.TestCase):
 
     def test_reviewed_patch_inventory_and_targets(self):
         base = Path("engines/orca")
-        expected = {base / name for name in inputs.PATCHES} | set(build.PATCHES)
+        prusa_port = Path("engines/prusaslicer/threaded/engine/headless-wasm.patch")
+        expected = {base / name for name in inputs.PATCHES} | set(build.PATCHES) | {prusa_port}
         actual = {path for folder in ("engines", "tools/ci", "qualification")
                   for path in Path(folder).rglob("*.patch")}
         self.assertEqual(actual, expected)
         for path in actual:
             targets = re.findall(r"^(?:--- a/|\+\+\+ b/)(.+)$", path.read_text(), re.M)
             self.assertTrue(targets, path)
+            if path == prusa_port:
+                self.assertEqual(set(targets), {
+                    "CMakeLists.txt", "build-utils/CMakeLists.txt", "src/CMakeLists.txt",
+                    "src/libslic3r/Platform.cpp", "src/libslic3r/Platform.hpp",
+                    "src/libslic3r/Utils/DirectoriesUtils.cpp",
+                })
+                continue
             for target in targets:
                 self.assertNotIn("..", Path(target).parts)
                 if path in build.PATCHES:

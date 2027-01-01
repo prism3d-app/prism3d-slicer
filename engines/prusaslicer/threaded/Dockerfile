@@ -178,10 +178,12 @@ RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstrea
         -DBoost_INCLUDE_DIR=/boost-headers && cmake --build geometry-build -j2 && \
     ./geometry-build/prusa-geometry > /probe/prusa-geometry-native.txt
 
-FROM geometry-inputs AS geometry-wasm
+FROM geometry-inputs AS wasm-geometry-deps
 RUN --network=none sh build-multiprecision.sh wasm
 RUN --network=none cmake -S tbb -B out -DCMAKE_INSTALL_PREFIX=/geometry-deps/wasm \
         -DTBBMALLOC_PROXY_BUILD=OFF && cmake --build out -j3 --target install
+
+FROM wasm-geometry-deps AS geometry-wasm
 COPY cgal-interval.hpp .
 COPY geometry/CMakeLists.txt geometry/probe.cpp /work/geometry/
 RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstream,readonly \
@@ -190,6 +192,117 @@ RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstrea
         -DCMAKE_FIND_ROOT_PATH=/geometry-deps/wasm -DCMAKE_PREFIX_PATH=/geometry-deps/wasm \
         -DBoost_NO_BOOST_CMAKE=ON -DBoost_INCLUDE_DIR=/boost-headers && cmake --build geometry-build -j2 && \
     cp geometry-build/prusa-geometry.mjs geometry-build/prusa-geometry.wasm /probe/
+
+FROM wasm-geometry-deps AS engine-z3
+ADD --checksum=sha256:5072309889a8fe73381303949114391ae2c976b7df64886f4cbdae349dd39cae \
+    https://codeload.github.com/Z3Prover/z3/zip/refs/tags/z3-4.15.1 /work/z3.zip
+RUN --network=none unzip -q z3.zip && emcmake cmake -S z3-z3-4.15.1 -B z3-out \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DZ3_INCLUDE_GIT_HASH=OFF -DZ3_INCLUDE_GIT_DESCRIBE=OFF -DZ3_USE_LIB_GMP=OFF \
+        -DZ3_BUILD_LIBZ3_SHARED=OFF -DZ3_ENABLE_EXAMPLE_TARGETS=OFF \
+        -DZ3_BUILD_EXECUTABLE=OFF -DZ3_BUILD_TEST_EXECUTABLES=OFF && \
+    cmake --build z3-out -j4 --target install
+
+FROM wasm-geometry-deps AS engine-runtime
+# 1.83's QVM headers are refused by this Clang (missing template arguments).
+# Evaluate the first fixed upstream release consistently, not a local edit.
+ADD --checksum=sha256:7da75f171837577a52bbf217e17f8ea576c7c246e4594d617bfde7fafd408be5 \
+    https://github.com/boostorg/boost/releases/download/boost-1.87.0/boost-1.87.0-cmake.tar.xz /work/boost-engine.tar.xz
+RUN --network=none mkdir -p boost-engine /engine-boost-headers/boost && \
+    tar -xJf boost-engine.tar.xz --strip-components=1 -C boost-engine && \
+    for tree in /work/boost-engine/libs/*/include /work/boost-engine/libs/*/*/include; do \
+        if test -d "$tree/boost"; then cp -as "$tree/boost/." /engine-boost-headers/boost/; fi; \
+    done
+RUN --network=none emcmake cmake -S boost-engine -B boost-full \
+        -DCMAKE_INSTALL_PREFIX=/wasm-deps -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBOOST_CONTEXT_IMPLEMENTATION=ucontext \
+        -DBOOST_LOG_WITHOUT_SYSLOG=ON -DBOOST_LOG_WITHOUT_IPC=ON \
+        "-DBOOST_INCLUDE_LIBRARIES=system;filesystem;thread;log;locale;regex;chrono;atomic;date_time;iostreams;nowide" && \
+    cmake --build boost-full -j4 --target install
+RUN --network=none emcmake cmake -S libbgcode-* -B engine-bg-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_FIND_ROOT_PATH=/wasm-deps -DCMAKE_PREFIX_PATH=/wasm-deps -DZLIB_ROOT=/wasm-deps \
+        -DBoost_NO_BOOST_CMAKE=ON -DBoost_INCLUDE_DIR=/engine-boost-headers \
+        -DLibBGCode_BUILD_TESTS=OFF -DLibBGCode_BUILD_CMD_TOOL=OFF -DLibBGCode_BUILD_WASM=OFF && \
+    cmake --build engine-bg-out -j4 --target install
+ADD --checksum=sha256:53986fd04210b3d94124b7967c857f9766353e576a69595a9393999e0712c035 \
+    https://codeload.github.com/Blosc/c-blosc/zip/8724c06e3da90f10986a253814af18ca081d8de0 /work/blosc.zip
+ADD --checksum=sha256:098c67620a3884b7c09775e5819e88ff09e6c69b09c07695a4301f77f9382664 \
+    https://codeload.github.com/prusa3d/openvdb/zip/339ee88230da33e3fefb133d8c1a9e16bef09144 /work/openvdb.zip
+RUN --network=none unzip -q blosc.zip && emcmake cmake -S c-blosc-* -B blosc-out \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_FIND_ROOT_PATH=/wasm-deps -DCMAKE_PREFIX_PATH=/wasm-deps \
+        -DCMAKE_C_FLAGS=-pthread -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DBUILD_STATIC=ON -DBUILD_SHARED=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF \
+        -DPREFER_EXTERNAL_ZLIB=ON && cmake --build blosc-out -j3 --target install
+RUN --network=none unzip -q openvdb.zip && emcmake cmake -S openvdb-* -B volume-out \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_FIND_ROOT_PATH="/wasm-deps;/geometry-deps/wasm" \
+        -DCMAKE_PREFIX_PATH="/wasm-deps;/geometry-deps/wasm" -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions -I/engine-boost-headers" \
+        -DOPENVDB_CORE_STATIC=ON -DOPENVDB_CORE_SHARED=OFF -DOPENVDB_BUILD_BINARIES=OFF \
+        -DOPENVDB_ENABLE_RPATH=OFF -DUSE_BLOSC=ON -DUSE_PKGCONFIG=OFF \
+        -DDISABLE_DEPENDENCY_VERSION_CHECKS=ON && cmake --build volume-out -j4 --target install
+
+FROM engine-runtime AS engine-support
+ADD --checksum=sha256:8851e199d763dc785277d6d414ed3e70ff683915158b51b8d8781df0e3af950a \
+    https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_4_3 /work/expat.zip
+ADD --checksum=sha256:7bd9b5ffae01e69c2ead52f9a9b688af6c65f9a1da05da0a170fa20d81404c06 \
+    https://codeload.github.com/qhull/qhull/zip/refs/tags/v8.1-alpha3 /work/qhull.zip
+ADD --checksum=sha256:c6dd7a5701fff8ad5ebb45a3dc8e757e61d52658de3918e38bab233e7fd3b4ae \
+    https://codeload.github.com/stevengj/nlopt/tar.gz/refs/tags/v2.5.0 /work/nlopt.tgz
+ADD --checksum=sha256:34660b5e9a407195d55e8da705ed26cc6d175ce5a6b1fb957e701fb4d5b04022 \
+    https://codeload.github.com/nlohmann/json/zip/refs/tags/v3.12.0 /work/json.zip
+COPY engine/build-deps.sh .
+RUN --network=none sh build-deps.sh
+ADD --checksum=sha256:3d22d46c566b1761a0e15ea397589b3a5f36ac09b7c785382e6470156c04247f \
+    https://codeload.github.com/glennrp/libpng/zip/refs/tags/v1.6.35 /work/png.zip
+RUN --network=none unzip -q png.zip && emcmake cmake -S libpng-1.6.35 -B png-out \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/wasm-deps \
+        -DCMAKE_FIND_ROOT_PATH=/wasm-deps -DCMAKE_PREFIX_PATH=/wasm-deps \
+        -DCMAKE_C_FLAGS="-pthread -fwasm-exceptions" \
+        -DZLIB_ROOT=/wasm-deps -DM_LIBRARY=m -DPNG_SHARED=OFF -DPNG_STATIC=ON \
+        -DPNG_TESTS=OFF -DPNG_EXECUTABLES=OFF && cmake --build png-out -j3 --target install
+
+FROM engine-support AS engine-deps
+COPY --from=engine-z3 /wasm-deps/lib/cmake/z3/ /wasm-deps/lib/cmake/z3/
+COPY --from=engine-z3 /wasm-deps/lib/libz3.a /wasm-deps/lib/
+COPY --from=engine-z3 /wasm-deps/include/z3*.h /wasm-deps/include/
+
+FROM bridge-inputs AS engine-source
+COPY engine/headless-wasm.patch .
+RUN --network=none git -C prusa apply --check /work/headless-wasm.patch && \
+    git -C prusa apply /work/headless-wasm.patch
+
+FROM engine-deps AS engine-configure
+COPY prusa-platform.cpp .
+COPY engine/Z3Config.cmake /work/z3-compat/
+COPY engine/FindOpenVDB.cmake /work/openvdb-compat/
+RUN --network=none --mount=from=engine-source,source=/work/prusa,target=/upstream,readonly \
+    --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
+    c++ -O2 -std=c++17 /upstream/build-utils/encoding-check.cpp -o /work/encoding-check && \
+    emcmake cmake -S /upstream -B /work/engine-build -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_FIND_ROOT_PATH="/wasm-deps;/geometry-deps/wasm" \
+        -DCMAKE_PREFIX_PATH="/wasm-deps;/geometry-deps/wasm" \
+        -DCMAKE_C_FLAGS="-pthread -fwasm-exceptions" \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions -I/engine-boost-headers" \
+        -DCMAKE_EXE_LINKER_FLAGS="-pthread -fwasm-exceptions -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=536870912 -sEXPORTED_RUNTIME_METHODS=FS,callMain" \
+        -DPRUSA_WASM_PLATFORM_SOURCE=/work/prusa-platform.cpp -DPRUSA_WASM_ENCODING_CHECK=/work/encoding-check \
+        -DCGAL_DIR=/cgal -DZ3_DIR=/work/z3-compat \
+        -DOPENVDB_FIND_MODULE_PATH=/work/openvdb-compat -DUSE_PKGCONFIG=OFF -DUSE_ZLIB=ON \
+        -DSLIC3R_GUI=OFF -DSLIC3R_STATIC=ON -DSLIC3R_BUILD_TESTS=OFF -DSLIC3R_PCH=OFF \
+        -DSLIC3R_ENABLE_FORMAT_STEP=OFF -DSLIC3R_DESKTOP_INTEGRATION=OFF
+
+FROM engine-configure AS engine-build
+RUN --network=none --mount=from=engine-source,source=/work/prusa,target=/upstream,readonly \
+    --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
+    cmake --build /work/engine-build -j4 --target PrusaSlicer
+
+FROM scratch AS engine-artifacts
+COPY --from=engine-build /work/engine-build/src/prusa-slicer.mjs /work/engine-build/src/prusa-slicer.wasm /
+COPY --from=engine-source /work/prusa/resources/profiles/PrusaResearch.ini /
 
 FROM scratch AS artifacts
 COPY --from=rounding /probe/ /

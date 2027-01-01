@@ -7,6 +7,7 @@ const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.
 const singleHost = {
   "orca-generic-comparison": "qualification/comparisons/native-orca/compare.sh",
   "prusa-threaded-probe": "engines/prusaslicer/threaded/run.sh",
+  "prusa-headless-wasm": "engines/prusaslicer/threaded/engine/run.sh",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",
