@@ -173,6 +173,25 @@ class GenericComparison(unittest.TestCase):
         self.assertEqual(browser["depositEMm"], "6.0")
         self.assertEqual(native["warnings"]["cliBannerCount"], 1)
 
+    def test_installed_adapter_cannot_borrow_the_diagnostic_workers_output(self):
+        first = self.capture["first"]
+        installed = self.capture["installed"] = deepcopy(first)
+        del installed["evidence"]
+        pins = {**self.capture["pins"], "worker": "6" * 64}
+        build = installed["result"]["recipe"]["selection"]["build"]
+        build.update(adapterSha256=pins["worker"], manifestSha256=compare.sha(compare.packed_json(pins)))
+        installed["gcode"] = first["gcode"].replace("00:00:30", "00:00:31")
+        installed["result"]["output"]["sha256"] = compare.sha(installed["gcode"].encode())
+        rc, report = self.run_compare()
+        self.assertEqual((rc, report["status"]), (0, "match"), report)
+        self.assertEqual(report["browser"]["installedAdapterSha256"], pins["worker"])
+        self.assertEqual(report["browser"]["gcodeSha256"], installed["result"]["output"]["sha256"])
+        installed["gcode"] = installed["gcode"].replace("X42.8", "X42.9", 1)
+        installed["result"]["output"]["sha256"] = compare.sha(installed["gcode"].encode())
+        rc, report = self.run_compare()
+        self.assertEqual((rc, report["stage"], report["reason"]),
+                         (1, "browser capture", "installed browser toolpath changed"), report)
+
     def test_bound_native_identity_and_browser_selection(self):
         for key, value in (
             ("platform", "linux/arm64"), ("commit", "0" * 40), ("executableSha256", "0" * 64),
@@ -235,6 +254,27 @@ class GenericComparison(unittest.TestCase):
                 self.assertTrue(diff["firstExportLine"])
                 self.assertEqual(bool(diff["firstCommand"]), command)
                 self.assertEqual(bool(diff["firstLinearMove"]), motion)
+
+    def test_travel_waypoint_is_not_reported_as_a_deposition_change(self):
+        self.set_browser_code(self.code.replace("G1 X33.2 Y27.2\n", "G1 X31 Y27.2\nG1 X33.2 Y27.2\n", 1))
+        rc, report = self.run_compare()
+        self.assertEqual((rc, report["status"]), (1, "different"), report)
+        diff = report["differences"]
+        self.assertEqual(diff["firstLinearMove"]["browser"]["relativeEMm"], "0")
+        self.assertEqual(diff["firstMoveContext"]["browser"]["nextDeposits"][0]["fromMm"],
+                         ["33.2", "27.2", "0.2"])
+        self.assertEqual(diff["orderedDeposition"]["changedLayerCount"], 0)
+
+    def test_same_total_extrusion_does_not_hide_changed_deposition(self):
+        code = self.code.replace("G1 X42.8 E0.1\nG1 Y34.8 E0.1",
+                                 "G1 X42.8 E0.11\nG1 Y34.8 E0.09", 1)
+        self.set_browser_code(code)
+        rc, report = self.run_compare()
+        self.assertEqual((rc, report["status"]), (1, "different"), report)
+        obs = report["differences"]["orderedDeposition"]
+        self.assertEqual(obs["changedLayers"], [1])
+        self.assertEqual(obs["first"]["browserMinusNativeEMm"], "0.00")
+        self.assertEqual(obs["first"]["move"]["browser"]["relativeEMm"], "0.11")
 
     def test_look_at_deposition_not_just_the_declared_placement_or_layer_tags(self):
         # Both exports match, but both are mislocated.

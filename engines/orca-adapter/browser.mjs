@@ -10,6 +10,8 @@ const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : proce
 assert.equal(platform, process.argv[2], "wrong Playwright platform");
 const suite = process.argv[3];
 assert.ok(suite === "smoke" || suite === "diagnostics", "unknown Orca test suite");
+const installedBox = process.argv[4] === "--installed-box";
+assert.ok(process.argv.length === 4 || (process.argv.length === 5 && installedBox && suite === "smoke"));
 
 const origin = "https://orca.invalid";
 const root = "target/orca-adapter";
@@ -233,28 +235,30 @@ async function smokeCases(job) {
   return { first, refused, retry };
 }
 
-async function checkPreparedPlate(page) {
-  const { input, meshes } = preparedPlateFixture();
-  const slice = inputs => page.evaluate(async ([input, meshes]) => {
+function installedSlice(page, input, meshes) {
+  return page.evaluate(async ([input, meshes]) => {
     const { slicePlate } = await import("/handoff.js");
     const { file, ...result } = await slicePlate(new URL("/orca-assets/", location.href), input,
       new Map(meshes.map(([handle, bytes]) => [handle, new Uint8Array(bytes)])));
     return { ...result, gcode: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
-  }, [input, inputs.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
+  }, [input, meshes.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
+}
 
+async function checkPreparedPlate(page) {
+  const { input, meshes } = preparedPlateFixture();
   // A missing mesh fails SDK validation without starting a worker or returning a file.
-  await assert.rejects(slice(meshes.slice(0, 1)), /invalid-geometry: short/);
+  await assert.rejects(installedSlice(page, input, meshes.slice(0, 1)), /invalid-geometry: short/);
   // A changed worker is not executed. Restoring the exact asset recovers without
   // falling back to the original replay's other asset directory.
   const worker = "/orca-assets/browser.worker.js";
   const reviewed = assets.get(worker);
   assets.set(worker, Buffer.from("throw Error('unexpected worker execution');"));
   try {
-    await assert.rejects(slice(meshes), /Changed Orca asset: browser\.worker\.js/);
+    await assert.rejects(installedSlice(page, input, meshes), /Changed Orca asset: browser\.worker\.js/);
   } finally {
     assets.set(worker, reviewed);
   }
-  const row = await slice(meshes);
+  const row = await installedSlice(page, input, meshes);
   assert.equal(row.events.filter(e => e.op === "progress").at(-1)?.percent, 100);
   assert.equal(hash(row.gcode), row.result.output.sha256);
   assert.equal(Buffer.byteLength(row.gcode), row.result.output.bytes);
@@ -267,6 +271,22 @@ async function checkPreparedPlate(page) {
   assert.match(row.gcode, /^; total layers count = \d+$/m);
   console.error("installed Orca adapter, prepared two-mesh plate",
     row.result.output.bytes, row.result.recipe.selection.build.adapterSha256);
+}
+
+async function captureInstalledBox(page) {
+  const input = {
+    index: 3,
+    plate: {
+      id: "generic", units: "mm", materials: [0], layerHeights: [],
+      objects: [{ id: "box.stl", parts: [{
+        id: "part0", kind: "solid", material: 0, transform: move(0), mesh: "input", paint: [],
+      }] }],
+    },
+    overrides: { distributionId: "orca", machine: {}, process: {}, filaments: [{}], local: {} },
+  };
+  const row = await installedSlice(page, input, [["input", new Uint8Array(boxFixture().buffer)]]);
+  assert.equal(row.result.recipe.selection.build.adapterSha256, hash(assets.get("/orca-assets/browser.worker.js")));
+  return row;
 }
 
 const browser = await chromium.launch();
@@ -314,7 +334,8 @@ try {
   }
   const cases = await (suite === "smoke" ? smokeCases(job) : diagnosticCases(job));
   if (suite === "smoke") {
-    await checkPreparedPlate(page);
+    if (installedBox) cases.installed = await captureInstalledBox(page);
+    else await checkPreparedPlate(page);
     await workerClosed();
   }
   const peak = await memory("peak");

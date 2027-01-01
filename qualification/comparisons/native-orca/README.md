@@ -34,8 +34,17 @@ sh engines/orca-adapter/verify.sh --amd64 --compare-native /absolute/path/to/cap
 ```
 
 The browser still verifies the exact worker lock and its refusal and retry.
-The comparison prints bounded evidence, not raw toolpaths. A mismatch stays
-visible; this is not a reason to repin an output or patch the kernel.
+This replay slices the same box once with the installed browser adapter from
+the local tarball. The installed download must match the diagnostic worker
+after timestamp normalization; the diagnostic worker supplies the full settings
+receipt not exposed by the public SDK. The comparison records the installed
+worker's digest separately.
+The comparison prints bounded evidence, not raw toolpaths. The first changed
+move includes its resolved start, end, relative extrusion and feed. Its
+neighbors show where deposition resumes. A separate per-layer comparison of
+ordered deposition detects changes hidden by matching total extrusion or an
+extra travel waypoint. These observations explain where to look; they do not
+declare a difference harmless or change the comparison's exact-match policy.
 
 The runner verifies both archive digests before extraction, and verifies the
 direct CLI ELF against the prior release control's digest and the native

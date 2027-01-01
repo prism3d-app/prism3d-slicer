@@ -14,7 +14,7 @@ import tarfile
 from dataclasses import replace
 from decimal import Decimal
 from importlib import import_module
-from itertools import zip_longest
+from itertools import islice, zip_longest
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -182,6 +182,39 @@ def browser_selection(recipe, profile_pins, catalog_pin):
             "catalogVersion": clipped(profiles["catalogVersion"])}
 
 
+def warning_events(row):
+    return [event for event in row["events"] if event["op"] == "warning"]
+
+
+def checked_output(row):
+    gcode = row["gcode"].encode()
+    require(row["result"]["output"] == {"sha256": sha(gcode), "bytes": len(gcode)},
+            "wrong browser artifact identity")
+    return gcode
+
+
+def installed_control(first, installed, pins):
+    # Full resolved settings are diagnostic-only. Use them only when the
+    # installed adapter produces the same actual export and recipe inputs.
+    recipe = first["result"]["recipe"]
+    build = recipe["selection"]["build"]
+    other_recipe = installed["result"]["recipe"]
+    other_build = other_recipe["selection"]["build"]
+    adapter = digest(other_build["adapterSha256"])
+    require(adapter != build["adapterSha256"], "expected installed browser adapter")
+    manifest = sha(packed_json({**pins, "worker": adapter}))
+    require(other_build == {**build, "adapterSha256": adapter, "manifestSha256": manifest},
+            "installed browser build changed")
+    require(other_recipe == {
+        **recipe, "selection": {**recipe["selection"], "build": other_build},
+    }, "installed browser recipe inputs changed")
+    gcode = checked_output(installed)
+    require(normalized(gcode.decode()) == normalized(first["gcode"]), "installed browser toolpath changed")
+    require(installed["estimates"] == first["estimates"] and warning_events(installed) == warning_events(first),
+            "installed browser estimates or warnings changed")
+    return gcode, adapter
+
+
 def browser_capture(raw, profile_pins):
     capture = json_object(raw)
     require(capture["suite"] == "smoke" and capture["platform"] in ("linux/amd64", "linux/arm64"),
@@ -191,15 +224,17 @@ def browser_capture(raw, profile_pins):
     pins = {key: digest(capture["pins"][key]) for key in ("wasm", "catalog", "worker")}
     recipe = row["result"]["recipe"]
     profiles = browser_selection(recipe, profile_pins, pins["catalog"])
-    gcode, resolved = row["gcode"].encode(), row["evidence"]["settings"].encode()
-    require(row["result"]["output"] == {"sha256": sha(gcode), "bytes": len(gcode)},
-            "wrong browser artifact identity")
-    warnings = [event for event in row["events"] if event["op"] == "warning"]
+    gcode, resolved = checked_output(row), row["evidence"]["settings"].encode()
+    installed = {}
+    if "installed" in capture:
+        gcode, adapter = installed_control(row, capture["installed"], pins)
+        installed = {"installedAdapterSha256": adapter}
+    warnings = warning_events(row)
     estimates = row["estimates"]
     return gcode, resolved, {
         "platform": capture["platform"], "chromium": clipped(capture["chromium"]),
         "pins": pins, "clientSha256": digest(capture["clientSha256"]), "captureSha256": sha(raw),
-        "profiles": profiles,
+        "profiles": profiles, **installed,
         "recipe": {key: digest(recipe[key]) for key in ("plateSha256", "settingsSha256", "overridesSha256")},
         "sdkEstimates": {key: numeric(str(estimates[key])) for key in ("grams", "seconds")},
         "warnings": {"count": len(warnings), "codes": [clipped(w["code"]) for w in warnings[:SAMPLE]],
@@ -376,10 +411,16 @@ def line_difference(left, right):
 
 
 def move_location(entry):
-    if entry is None:
-        return None
-    command, _ = entry
-    return {"layer": command.layer, "executableLine": command.line, "command": clipped(command.text)}
+    command, (_, start, end, extrusion, feed) = entry
+
+    def point(pos):
+        return [str(value) if value is not None else None for value in pos]
+
+    return {
+        "layer": command.layer, "role": clipped(command.role),
+        "executableLine": command.line, "command": clipped(command.text),
+        "fromMm": point(start), "toMm": point(end), "relativeEMm": str(extrusion), "feedMmMin": str(feed),
+    }
 
 
 def command_difference(native, browser):
@@ -393,11 +434,51 @@ def command_difference(native, browser):
     return result
 
 
+def move_key(entry):
+    command, state = entry
+    return command.layer, command.role, state
+
+
+def at_move(moves, index):
+    return move_location(moves[index]) if index < len(moves) else None
+
+
 def move_difference(native, browser):
-    for i, (a, b) in enumerate(zip_longest(native, browser)):
-        if a is None or b is None or (a[0].layer, a[1]) != (b[0].layer, b[1]):
-            return {"index": i, "native": move_location(a), "browser": move_location(b)}
+    for index, (a, b) in enumerate(zip_longest(native, browser)):
+        if a is None or b is None or move_key(a) != move_key(b):
+            return {"index": index, "native": at_move(native, index), "browser": at_move(browser, index)}
     return None
+
+
+def departure(moves, index):
+    # An extra travel waypoint shifts command indices. Report the following
+    # deposits separately so a travel-only edit doesn't look like deposition.
+    next_deposits = (move_location(entry) for entry in moves[index:] if is_deposition(entry))
+    return {
+        "preceding": at_move(moves, index - 1) if index else None,
+        "following": at_move(moves, index + 1),
+        "nextDeposits": list(islice(next_deposits, 2)),
+    }
+
+
+def by_deposition_layer(moves):
+    layers = {}
+    for entry in filter(is_deposition, moves):
+        layers.setdefault(entry[0].layer, []).append(entry)
+    return layers
+
+
+def deposition_observations(native, browser):
+    left, right = by_deposition_layer(native), by_deposition_layer(browser)
+    changed = {}
+    for layer in sorted(left.keys() | right.keys()):
+        a, b = left.get(layer, []), right.get(layer, [])
+        if diff := move_difference(a, b):
+            delta_e = sum((move[1][3] for move in b), Decimal(0)) - sum((move[1][3] for move in a), Decimal(0))
+            changed[layer] = {"layer": layer, "move": diff, "nativeCount": len(a),
+                              "browserCount": len(b), "browserMinusNativeEMm": str(delta_e)}
+    return {"changedLayers": list(changed)[:SAMPLE], "changedLayerCount": len(changed),
+            "first": next(iter(changed.values()), None)}
 
 
 def compare(native, browser):
@@ -415,9 +496,13 @@ def compare(native, browser):
         (move_diff, "ordered linear move observations differ"),
         (export_diff, "G-code differs after timestamp normalization"),
     ) if condition)
+    native_moves, browser_moves = native["moves"], browser["moves"]
+    context = {"native": departure(native_moves, move_diff["index"]),
+               "browser": departure(browser_moves, move_diff["index"])} if move_diff else None
     return reasons, {
         "resolvedSettings": resolved, "emittedSettings": emitted, "firstExportLine": export_diff,
         "firstCommand": command, "firstLinearMove": move_diff,
+        "firstMoveContext": context, "orderedDeposition": deposition_observations(native_moves, browser_moves),
     }
 
 
