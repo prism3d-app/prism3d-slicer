@@ -188,6 +188,7 @@ def command(app: Path, box: Path, data: Path, out: Path) -> list[str]:
         str(app / ELF), "--datadir", str(data), "--outputdir", str(out),
         "--load-settings", f"{machine};{process}", "--load-filaments", filament,
         "--curr-bed-type", BED, "--arrange", "0", "--orient", "0",
+        "--logfile", str(out / "engine.log"),
         "--export-settings", str(out / "settings.json"), "--slice", "1", "--", str(box),
     ]
 
@@ -284,6 +285,16 @@ def check_scratch_limits():
         raise ValueError("Expected restricted scratch and file size limits")
 
 
+def capture_log(scratch, out):
+    # The official CLI attaches a file sink after startup. Preserve both
+    # channels within the same cap; never turn silence on stdout into a pass.
+    console = read_output(scratch / "cli.log", 1 << 20, empty=True)
+    engine = out / "engine.log"
+    if not engine.exists():
+        return console
+    return console + b"\n" + read_output(engine, (1 << 20) - 1, empty=True)
+
+
 def capture():
     arch = host_arch()
     asset = ASSETS[arch]
@@ -301,11 +312,12 @@ def capture():
         home, data, out = (scratch / name for name in ("home", "data", "out"))
         for path in (home, data, out):
             path.mkdir()
-        env = {"HOME": str(home), "TMPDIR": tmp, "LC_ALL": "C", "PATH": "/usr/bin:/bin"}
+        env = {"HOME": str(home), "TMPDIR": tmp, "APPDIR": str(APP), "LC_ALL": "C", "PATH": "/usr/bin:/bin"}
         args = command(APP, BOX, data, out)
-        for name, cmd in (("loader.txt", [asset.loader, "--list", str(APP / ELF)]), ("cli.log", args)):
+        for name, cmd, cwd in (("loader.txt", [asset.loader, "--list", str(APP / ELF)], APP),
+                               ("cli.log", args, out)):
             with (scratch / name).open("wb") as log:
-                proc = subprocess.run(cmd, cwd=APP, env=env, stdin=subprocess.DEVNULL,
+                proc = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                       stdout=log, stderr=subprocess.STDOUT)
             if proc.returncode:
                 # No evidence tar on refusal; show only a bounded tail of the diagnostic.
@@ -314,7 +326,7 @@ def capture():
         files = {"settings.json": read_output(out / "settings.json", 512 << 10),
                  "result.json": read_output(out / "result.json", 64 << 10),
                  "plate_1.gcode": read_output(out / "plate_1.gcode", 2 << 20),
-                 "cli.log": read_output(scratch / "cli.log", 2 << 20, empty=True),
+                 "cli.log": capture_log(scratch, out),
                  "loader.txt": read_output(scratch / "loader.txt", 64 << 10)}
         effective, diagnostics = observe(*(files[name] for name in
                                            ("settings.json", "result.json", "plate_1.gcode", "cli.log")))

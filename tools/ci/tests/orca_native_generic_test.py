@@ -39,6 +39,7 @@ class OrcaNativeGeneric(unittest.TestCase):
             "/app/resources/profiles/Custom/process/0.20mm Standard @MyMarlin.json",
             "--load-filaments", "/app/resources/profiles/OrcaFilamentLibrary/filament/Generic PLA @System.json",
             "--curr-bed-type", "High Temp Plate", "--arrange", "0", "--orient", "0",
+            "--logfile", "/tmp/out/engine.log",
             "--export-settings", "/tmp/out/settings.json", "--slice", "1", "--", "/in/box.stl",
         ])
 
