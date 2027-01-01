@@ -10,6 +10,7 @@ const singleHost = {
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",
 };
+const python = { "prusa-native-reference": "-B -m engines.prusaslicer.reference.run" };
 const native = {
   "orca-sdk": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : ""),
   "orca-sdk-diagnostics": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "") + " --diagnostics",
@@ -27,6 +28,10 @@ function replay(script, args, exit = 0) {
 echo "$*" >&2
 exit "$RESULT"
 `, { mode: 0o755 });
+    writeFileSync(join(cwd, "python3"), `#!/bin/sh
+echo "$*" >&2
+exit "$RESULT"
+`, { mode: 0o755 });
     return Bun.spawnSync(["/bin/sh", resolve("tools/ci", script), ...args], {
       cwd,
       env: { PATH: cwd, RESULT: String(exit) },
@@ -40,7 +45,7 @@ test("each manual option dispatches exactly its fixed experiment", () => {
   expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.on.workflow_dispatch.inputs.experiment.options.sort()).toEqual(
-    [...Object.keys(singleHost), ...Object.keys(native).map(engine => `${engine}-native`)].sort(),
+    [...Object.keys(singleHost), ...Object.keys(python), ...Object.keys(native).map(engine => `${engine}-native`)].sort(),
   );
   expect(workflow.jobs.native.uses).toBe("./.github/workflows/native-engines.yml");
   expect(workflow.jobs.native.if).toBe("endsWith(inputs.experiment, '-native')");
@@ -58,7 +63,7 @@ test("single-host comparisons use the fixed AMD64 runner and selector", () => {
     expect(step.uses ?? "").not.toContain("qemu");
     expect(step.with?.repository).toBeUndefined();
   }
-  for (const [name, command] of Object.entries(singleHost)) {
+  for (const [name, command] of Object.entries({ ...singleHost, ...python })) {
     for (const code of [0, 17]) {
       const result = replay("replay-engine.sh", [name], code);
       expect(result.exitCode).toBe(code);
