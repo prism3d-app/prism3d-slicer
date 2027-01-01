@@ -1,13 +1,19 @@
 #!/bin/sh
-# Replay only a reviewed upstream build. Never select a diagnostic variant.
+# Replay only a reviewed upstream build, optionally against the native capture.
 set -eu
+native=
 case "$#:${1-}:${2-}" in
     0::) arch=arm64; suite=smoke ;;
     1:--amd64:) arch=amd64; suite=smoke ;;
     1:--diagnostics:) arch=arm64; suite=diagnostics ;;
     2:--amd64:--diagnostics) arch=amd64; suite=diagnostics ;;
-    *) echo 'Usage: sh engines/orca-adapter/verify.sh [--amd64] [--diagnostics]' >&2; exit 2 ;;
+    3:--amd64:--compare-native) arch=amd64; suite=smoke; native=${3:?Missing native capture} ;;
+    *) echo 'Usage: verify.sh [--amd64] [--diagnostics] | --amd64 --compare-native CAPTURE' >&2; exit 2 ;;
 esac
+if [ -n "$native" ] && [ ! -f "$native" ]; then
+    echo 'Missing native capture archive.' >&2
+    exit 2
+fi
 src=engines/orca-adapter
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
@@ -32,3 +38,6 @@ docker run --platform "linux/$arch" --rm --pull never --network none --read-only
     -w /project mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
     timeout 240 node "$src/browser.mjs" "linux/$arch" "$suite" > "$temp/capture.json"
 python3 -B -m engines.orca-adapter.evidence "$temp/capture.json" "linux/$arch" "$suite"
+if [ -n "$native" ]; then
+    python3 -B qualification/comparisons/native-orca/compare.py "$native" "$temp/capture.json"
+fi

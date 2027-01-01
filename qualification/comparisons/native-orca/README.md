@@ -1,8 +1,10 @@
 # Official Orca CLI reference for the #22 generic box
 
-This captures one fixed input for later comparison. It does not compare to the
-browser, update any acceptance lock, qualify a printer, or provide a production
-executor.
+This captures one fixed input with an independent native engine. The manual
+`orca-generic-comparison` Engine replay acquires the two pinned archives,
+captures the native result, and compares it to a fresh packed-SDK smoke run
+on one AMD64 runner. It does not rerun on every PR, update any acceptance
+lock, qualify a printer, or provide a production executor.
 
 From the slicer repository root on Linux AMD64 or ARM64, with Node and Python
 3.11+, stage and verify the 684-byte box and see the exact required upstream inputs
@@ -23,6 +25,17 @@ runtime dependencies. The runner itself does not fetch vendor archives.
 ```sh
 sh qualification/comparisons/native-orca/run.sh /absolute/path/to/official.AppImage /absolute/path/to/source.tar.gz
 ```
+
+On AMD64 with the frozen Bun dependencies and the pinned Playwright image
+already available, compare that capture with the real browser worker:
+
+```sh
+sh engines/orca-adapter/verify.sh --amd64 --compare-native /absolute/path/to/capture.tar
+```
+
+The browser still verifies the exact worker lock and its refusal and retry.
+The comparison prints bounded evidence, not raw toolpaths. A mismatch stays
+visible; this is not a reason to repin an output or patch the kernel.
 
 The runner verifies both archive digests before extraction, and verifies the
 direct CLI ELF against the prior release control's digest and the native

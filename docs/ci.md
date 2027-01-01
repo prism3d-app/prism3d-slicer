@@ -189,7 +189,11 @@ sh tools/ci/native-replay.sh orca-sdk-diagnostics amd64
 ```
 
 Check the run's commit SHA, not just the branch name. Besides the
-[native checks](#native-engine-checks), Engine replay accepts only these
+[native checks](#native-engine-checks), Engine replay also accepts
+`orca-generic-comparison`: one AMD64 runner compares the real packed-SDK
+smoke with the [matching official native CLI](../qualification/comparisons/native-orca/README.md).
+This scoped test is manual and does not qualify any printer.
+The other single-host options are these
 [vendor release controls](../tools/ci/replay-engine.sh):
 
 | `experiment` | CLI |
