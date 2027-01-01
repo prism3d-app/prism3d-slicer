@@ -48,7 +48,25 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
     emnm -C --defined-only /work/bbs_3mf.o > /work/symbols && \
     mkdir /evidence && \
     grep -F ' T Slic3r::store_bbs_3mf(' /work/symbols > /evidence/symbol.txt && \
-    sha256sum bbs_3mf.o > /evidence/object.sha256
+    sha256sum bbs_3mf.o > /evidence/object.sha256 && \
+    em++ "$@" -c /upstream/src/libslic3r/Model.cpp -o /work/Model.o && \
+    em++ "$@" -c /upstream/src/libslic3r/Format/STEP.cpp -o /work/STEP.o
+
+FROM compile AS archive-deps
+COPY archive.cpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    emcc -O2 -pthread -fwasm-exceptions -c /upstream/src/miniz/miniz.c -o miniz.o && \
+    em++ -std=c++17 -O2 -pthread -fwasm-exceptions -I/upstream/src/miniz \
+        -c /upstream/src/libslic3r/miniz_extension.cpp -o miniz_extension.o && \
+    em++ -std=c++17 -O2 -pthread -fwasm-exceptions -I/upstream/src/miniz \
+        -I/upstream/src/libslic3r archive.cpp miniz_extension.o miniz.o \
+        -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o archive.cjs && \
+    node archive.cjs > /evidence/archive.txt && \
+    /emsdk/upstream/bin/wasm-ld -r bbs_3mf.o Model.o STEP.o miniz_extension.o miniz.o -o archive-units.o && \
+    emnm -C --defined-only archive-units.o > /work/combined-symbols && \
+    grep -F ' T Slic3r::Model::get_backup_path(' /work/combined-symbols && \
+    grep -F ' T Slic3r::remove_backup(' /work/combined-symbols && \
+    sha256sum archive-units.o >> /evidence/object.sha256
 
 FROM scratch AS artifacts
-COPY --from=compile /evidence/ /
+COPY --from=archive-deps /evidence/ /
