@@ -125,7 +125,7 @@ The frozen ARM64 proof and its selection rules stay unchanged.
 Each affected PR `orca-sdk` job uses the pinned
 upstream Orca worker in offline Chromium through a standalone consumer of
 the packed public SDK. The [adapter smoke](../engines/orca-adapter/README.md#sdk-smoke-and-diagnostics)
-uses one small plate with the existing single-material A250 catalog entry:
+uses one small plate with Orca's stock single-material Generic Marlin catalog entry:
 success, a real output refusal at one byte short, and a fresh-worker success
 at the exact output budget. Check the complete artifact, resolved settings,
 warnings, bounds and cleanup. Compare the successful runs' normalized

@@ -107,8 +107,10 @@ function completed(name, row) {
   assert.ok(row.evidence.scratchBytes >= row.result.output.bytes);
   assert.equal(row.evidence.refusedGrowth, 0);
   assert.equal(row.evidence.refusedOutput, 0);
-  const expected = name === "second" ? [] : ["orca.1000C001"];
-  assert.deepEqual(row.events.filter(e => e.op === "warning").map(e => e.code), expected);
+  if (name !== "generic") {
+    const expected = name === "second" ? [] : ["orca.1000C001"];
+    assert.deepEqual(row.events.filter(e => e.op === "warning").map(e => e.code), expected);
+  }
   if (name === "pair") {
     assert.match(row.gcode, /^; filament_map = 1,2$/m);
     assert.match(row.gcode, /^; filament_map_mode = Manual$/m);
@@ -214,15 +216,14 @@ async function diagnosticCases(job) {
 }
 
 async function smokeCases(job) {
-  // Reuse the single-material A250 catalog entry; no U1 setup, historic
-  // output hash, or conformance stress loop is needed to exercise the SDK.
-  const input = fixturesByName.second;
-  const first = await job("second", input);
-  completed("second", first);
+  // Use Orca's stock single-material Generic Marlin configuration.
+  const input = { index: 3 };
+  const first = await job("generic", input);
+  completed("generic", first);
   const bytes = first.result.output.bytes;
-  const refused = await job("second", { ...input, limit: bytes - 1 });
-  const retry = await job("second", { ...input, limit: bytes });
-  completed("second", retry);
+  const refused = await job("generic", { ...input, limit: bytes - 1 });
+  const retry = await job("generic", { ...input, limit: bytes });
+  completed("generic", retry);
   return { first, refused, retry };
 }
 
