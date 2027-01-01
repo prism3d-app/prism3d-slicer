@@ -194,10 +194,27 @@ rounding mode is unsupported, and Chromium returns `[1, 1]`, which
 excludes the sum.
 
 A passing replay means it reproduced the known failure, not that the
-geometry path is valid. Do not omit CGAL, disable GMP, change its rounding
-mode, or use this probe as a slicer. Resume the stock browser build when
-there is an upstream-supported configuration for this target that passes
-the positive control.
+default geometry path is valid. The separate candidate below tests the
+upstream alternative without changing the negative control.
+
+### PrusaSlicer triangulation candidate
+
+CGAL provides [an upstream interval mode for WASM](https://github.com/CGAL/cgal/pull/5510)
+that conservatively encloses results using round-to-nearest. The geometry
+probe sets `CGAL_ALWAYS_ROUND_TO_NEAREST` only on its WASM target. Native
+keeps directed rounding. Both builds require the pinned CGAL, GMP and MPFR,
+link the same candidate oneTBB allocator, and compile PrusaSlicer's
+unmodified `Triangulation.cpp`. GMP's WASM build uses the target-triplet
+helpers from the pinned MPFR archive, with no arithmetic changes.
+
+Both targets must first enclose the halfway sum. They then triangulate a
+polygon with a hole and a near-collinear triangle whose exact determinant
+is 1. The harness checks triangle counts, orientations and areas and
+requires the canonicalized triangles in Chromium to match the native
+probe. This is evidence for those calls only. It does not change the
+independent native reference or qualify the flag for an SDK build.
+Keep the default WASM failure as a control; revisit the target-only option
+when it is no longer needed by the upstream CGAL configuration.
 
 ## Historical experiments only
 

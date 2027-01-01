@@ -143,7 +143,7 @@ ADD --checksum=sha256:29acaeee5a76a95029fac23131bb1c3a4a75df9a0e7e43b465a1f32d06
 RUN --network=none unzip -q cgal.zip
 
 FROM rounding-inputs AS rounding
-COPY cgal-rounding.cpp .
+COPY cgal-rounding.cpp cgal-interval.hpp .
 RUN --network=none --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
     set -- -O2 -DNDEBUG -std=c++17 -frounding-math -I/boost-headers; \
     for tree in /cgal/*/include; do set -- "$@" "-I$tree"; done; \
@@ -152,5 +152,46 @@ RUN --network=none --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/
         -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 \
         -sPTHREAD_POOL_SIZE=1 -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o /probe/cgal-rounding.mjs
 
+FROM rounding-inputs AS geometry-inputs
+ADD --checksum=sha256:eae9326beb4158c386e39a356818031bd28f3124cf915f8c5b1dc4c7a36b4d7c \
+    https://ftp.gnu.org/gnu/gmp/gmp-6.2.1.tar.bz2 /work/gmp.tar.bz2
+ADD --checksum=sha256:b9df93635b20e4089c29623b19420c4ac848a1b29df1cfd59f26cab0d2666aa0 \
+    https://www.mpfr.org/mpfr-4.2.1/mpfr-4.2.1.tar.bz2 /work/mpfr.tar.bz2
+COPY geometry/build-multiprecision.sh .
+
+FROM geometry-inputs AS geometry-native
+ADD --checksum=sha256:e236ea3a1ccf5f6c270b1c4bb60726f371fa49459a8eaaebc90b216b328daf2b \
+    https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz /work/m4.tar.xz
+RUN --network=none tar -xJf m4.tar.xz && cd m4-1.4.20 && \
+    ./configure --prefix=/usr/local && make -j3 install
+RUN --network=none sh build-multiprecision.sh native
+RUN --network=none cmake -S tbb -B tbb-native -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/geometry-deps/native -DBUILD_SHARED_LIBS=OFF \
+        -DTBB_TEST=OFF -DTBB_STRICT=OFF -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON \
+        -DTBBMALLOC_PROXY_BUILD=OFF && cmake --build tbb-native -j3 --target install
+COPY cgal-interval.hpp .
+COPY geometry/CMakeLists.txt geometry/probe.cpp /work/geometry/
+RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstream,readonly \
+    --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
+    cmake -S geometry -B geometry-build -DCMAKE_BUILD_TYPE=Release -DCGAL_DIR=/cgal \
+        -DCMAKE_PREFIX_PATH=/geometry-deps/native -DBoost_NO_BOOST_CMAKE=ON \
+        -DBoost_INCLUDE_DIR=/boost-headers && cmake --build geometry-build -j2 && \
+    ./geometry-build/prusa-geometry > /probe/prusa-geometry-native.txt
+
+FROM geometry-inputs AS geometry-wasm
+RUN --network=none sh build-multiprecision.sh wasm
+RUN --network=none cmake -S tbb -B out -DCMAKE_INSTALL_PREFIX=/geometry-deps/wasm \
+        -DTBBMALLOC_PROXY_BUILD=OFF && cmake --build out -j3 --target install
+COPY cgal-interval.hpp .
+COPY geometry/CMakeLists.txt geometry/probe.cpp /work/geometry/
+RUN --network=none --mount=from=bridge-inputs,source=/work/prusa,target=/upstream,readonly \
+    --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
+    emcmake cmake -S geometry -B geometry-build -DCMAKE_BUILD_TYPE=Release -DCGAL_DIR=/cgal \
+        -DCMAKE_FIND_ROOT_PATH=/geometry-deps/wasm -DCMAKE_PREFIX_PATH=/geometry-deps/wasm \
+        -DBoost_NO_BOOST_CMAKE=ON -DBoost_INCLUDE_DIR=/boost-headers && cmake --build geometry-build -j2 && \
+    cp geometry-build/prusa-geometry.mjs geometry-build/prusa-geometry.wasm /probe/
+
 FROM scratch AS artifacts
 COPY --from=rounding /probe/ /
+COPY --from=geometry-wasm /probe/prusa-geometry.* /
+COPY --from=geometry-native /probe/prusa-geometry-native.txt /

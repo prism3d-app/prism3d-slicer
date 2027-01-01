@@ -9,9 +9,10 @@ assert.equal(process.argv.length, 3, "expected the locally built probe directory
 const origin = "https://prusa-threaded.invalid";
 const names = [
   "probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm", "output.mjs", "output.wasm",
-  "cgal-rounding.mjs", "cgal-rounding.wasm",
+  "cgal-rounding.mjs", "cgal-rounding.wasm", "prusa-geometry.mjs", "prusa-geometry.wasm",
 ];
 const assets = new Map(await Promise.all(names.map(async name => [name, await readFile(join(root, name))])));
+const nativeGeometry = await readFile(join(root, "prusa-geometry-native.txt"), "utf8");
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
 async function runProbe(path) {
@@ -86,12 +87,21 @@ try {
   const rounding = await page.evaluate(runProbe, "/cgal-rounding.mjs");
   assert.deepEqual(rounding, { code: 7, messages: ["pinned CGAL: [1, 1]"] });
 
+  await page.goto(`${origin}/`);
+  const geometry = await page.evaluate(runProbe, "/prusa-geometry.mjs");
+  assert.equal(geometry.code, 0, `geometry probe: ${geometry.messages.join("\n")}`);
+  assert.deepEqual(geometry.messages, nativeGeometry.trimEnd().split("\n"));
+
   assert.deepEqual(unexpected, []);
   console.log(JSON.stringify({
     scope: "prusa-threaded-probe", chromium: browser.version(),
     separatePthreads: true, prusaThreadInitialization: true, crossOriginIsolationRequired: true,
     boundedBgcodeRoundTrip: true,
     cgalDirectedRounding: { native: "encloses-exact-sum", wasm: "known-failure", bounds: [1, 1] },
+    prusaTriangulation: {
+      wasmRounding: "CGAL_ALWAYS_ROUND_TO_NEAREST",
+      matchesNative: true, observations: geometry.messages, nativeDigest: hash(nativeGeometry),
+    },
     artifacts: Object.fromEntries([...assets].map(([file, bytes]) => [file, hash(bytes)])),
   }));
 } finally {
