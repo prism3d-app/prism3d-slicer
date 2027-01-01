@@ -65,10 +65,17 @@ sh tools/ci/replay-engine.sh bambu-stock-cad
 This separate, slower build compiles Bambu's pinned OpenCascade 7.6.0 and
 FreeType 2.12.1 sources to WASM. It selects the STEP/XCAF and meshing
 toolkits and their transitive dependencies, without OpenGL or a desktop
-executable. FreeType is required by that closure even for the small CAD
-fixture; no OpenCascade source edits are applied.
+executable. The XCAF dependency on `TKService` is built with FreeType
+instead of applying Bambu's OpenCascade patch. Neither dependency source
+is edited.
 
-The dependency probe writes a generated box to STEP, reads it back through
+Emscripten 6.0.10's legacy WASM exception mode emitted an invalid branch
+table in `ShapeUpgrade_ShapeDivide::Perform`; both Binaryen and Node
+rejected it. This replay builds and links the CAD dependencies with
+standardized WASM exceptions instead. Recheck this option when updating
+the toolchain; remove it when the default passes the same round trip.
+
+The Node/WASM probe writes a generated box to STEP, reads it back through
 `STEPCAFControl_Reader`, and requires six faces and twelve triangles after
 meshing. The private test file is removed. This checks a library Bambu's
 stock model code needs to link, not Bambu's STEP importer, backup manager,
