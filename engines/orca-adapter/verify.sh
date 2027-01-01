@@ -32,6 +32,8 @@ if [ "$suite" = smoke ]; then
     sh "$src/pack-browser.sh" "$temp/orca.tgz" >&2
     sh tools/ci/build-orca-handoff.sh "$temp/orca.tgz" "$temp/web" >&2
 fi
+set -- "linux/$arch" "$suite"
+if [ -n "$native" ]; then set -- "$@" --installed-box; fi
 docker run --platform "linux/$arch" --rm --pull never --network none --read-only --user pwuser --tmpfs /tmp:rw,size=512m \
     --memory=4g --memory-swap=4g --cpus=2 --pids-limit=256 --cap-drop ALL \
     --security-opt no-new-privileges -e HOME=/tmp \
@@ -40,7 +42,7 @@ docker run --platform "linux/$arch" --rm --pull never --network none --read-only
     -v "$PWD/$src/browser.mjs:/project/$src/browser.mjs:ro" \
     -v "$PWD/qualification/resources:/project/qualification/resources:ro" \
     -w /project mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
-    timeout 240 node "$src/browser.mjs" "linux/$arch" "$suite" > "$temp/capture.json"
+    timeout 240 node "$src/browser.mjs" "$@" > "$temp/capture.json"
 python3 -B -m engines.orca-adapter.evidence "$temp/capture.json" "linux/$arch" "$suite"
 if [ -n "$native" ]; then
     python3 -B qualification/comparisons/native-orca/compare.py "$native" "$temp/capture.json"

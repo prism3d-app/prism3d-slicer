@@ -26,6 +26,8 @@ FROM runtime
 COPY --from=extract /app /app
 # The host stages files in a private directory with umask 077. The
 # container reads these fixed public inputs without inheriting that mode.
+# Create the parent explicitly: COPY --chmod fixes the file, not its directory.
+RUN --network=none install -d -m 0755 /in
 COPY --chmod=0444 reference.py /reference.py
 COPY --chmod=0444 box.stl /in/box.stl
 # Keep cwd away from writable scratch (including for ELF loader search paths).
