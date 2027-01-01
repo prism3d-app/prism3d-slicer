@@ -1,6 +1,6 @@
 # Prism3D Slicer
 
-Headless slicing tools for browser applications. This repository is the
+Headless slicing tools for browser and server callers. This repository is the
 home for the public SDK and the engine build recipes. It does not contain
 a plate editor, a playground, a printer connection or a hosted service.
 
@@ -60,6 +60,11 @@ sh tools/ci/verify-orca.sh
 The first command needs no engine or Docker. The second fetches pinned build
 inputs, runs the real smoke test without networking and checks the browser
 artifacts. It does not run a browser or publish anything.
+
+The [standalone Linux executor](engines/orca-native/README.md) is a
+separate, explicit native option. It installs the SDK and adapter from
+local tarballs and runs pinned stock Orca in an isolated container. It does
+not require a browser, the Prism3D app, or a server job service.
 
 The [native vs browser qualification](qualification/comparisons/README.md)
 controls test the decision rules separately from the frozen proof. No
