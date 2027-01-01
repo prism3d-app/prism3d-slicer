@@ -30,18 +30,31 @@ This check compiles the pinned Bambu Studio v02.09.02.65
 6.0.10. It merges their objects and the upstream miniz objects with the
 relocatable linker, checking for the stock writer and model backup
 definitions. The source tree is read-only; the version header is
-generated separately. OpenCascade and oneTBB contribute headers only.
+generated separately. OpenCascade and oneTBB contribute headers only to
+that relocatable object.
 No historical backup, position, or settings replacements are applied.
 
 A separate small WASM executable uses Bambu Studio's stock miniz wrapper
 to write, reopen, and read one ZIP member in private MEMFS. It runs without
 networking, checks the member bytes, removes the ZIP, and confirms that
 reopening the removed file fails. It does not call the 3MF writer or the
-backup manager. The replay emits only the ZIP check and object identities.
+backup manager.
+
+A second WASM executable runs Bambu Studio's unmodified `Thread.cpp`
+startup, joins a worker created through the stock Boost.Thread helper,
+and checks that Boost.Filesystem can create and remove a private directory
+from that worker. The pinned oneTBB v2021.5.0 build refuses the same
+x86-specific flags as the Prusa control; the isolated runtime uses the
+unmodified v2023.3.0 candidate and Bambu's pinned Boost 1.84.0.
+The build requires the linker to refuse the missing POSIX naming calls
+without the two WASM-only wrappers. The wrappers return `ENOTSUP` and
+do not replace thread execution or locale setup. Remove them when the
+target provides those calls or upstream stops requiring them.
 
 An object digest is build evidence, not a lock for a complete engine. The
 remaining library link, bounded execution of the stock model backup path,
-and the first H3C sliced 3MF in the browser remain open under #23.
+and the first H3C sliced 3MF in the browser remain open under #23. Both
+executables run under Node inside the network-disabled build, not Chromium.
 
 ## Reproduce
 
