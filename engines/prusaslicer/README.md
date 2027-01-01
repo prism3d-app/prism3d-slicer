@@ -83,9 +83,10 @@ python3 -B -m unittest tools.ci.tests.prusa_stock_build_test
 ## Open blockers
 
 The unmodified serial `Print.cpp` compile fails in Boost.Thread via
-`Thread.hpp` without threading support. `-pthread` allows compilation;
-it does not supply a working WASM TBB/Boost runtime or authorize shared
-memory, workers, or changes to the host. The pinned native dependency
+`Thread.hpp` without threading support. `-pthread` allows compiling the
+objects, not linking a full runtime. The [threading dependency probe](#browser-threading-dependency-probe)
+gives a candidate for the upstream oneTBB portion only. It does not link
+PrusaSlicer's Boost.Thread or authorize a change to an app host. The pinned native dependency
 stack previously needed CGAL and Z3 patches for a full CMake build.
 This check does not configure or link `libslic3r`. For example, both
 relocatable objects still reference `PrintObject::make_perimeters` and
@@ -134,6 +135,38 @@ converter. Report native executable, input and output digests, observed
 layers and estimates. No toolpath leaves the test container. This is
 independent native evidence to compare against a future browser build,
 not the browser candidate, an executor package, or printer approval.
+
+## Browser threading dependency probe
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+sh engines/prusaslicer/threaded/run.sh
+```
+
+Run on native Linux Docker/BuildKit with the pinned Emscripten images. The
+manual `prusa-threaded-probe` engine replay runs the same command on AMD64.
+The build verifies each upstream source archive and runs the locally built
+probe in network-disabled Chromium without a Prism3D checkout.
+
+- **PrusaSlicer's upstream pin does not build for wasm32.** Unmodified
+  oneTBB v2021.5.0 passes x86-specific `-mrtm` and `-mwaitpkg` during the WASM
+  build; this reproduces those exact compiler refusals.
+- **A newer unmodified upstream oneTBB does run.** v2023.3.0 builds with
+  Emscripten 6.0.10 and native WASM exceptions. On a cross-origin-isolated
+  fixture, two distinct pthreads rendezvous in oneTBB using upstream's
+  documented `PROXY_TO_PTHREAD` mode. Outside that isolation, the harness
+  refuses before loading WASM. The probe uses no PrusaSlicer code or serial
+  fallback and emits only artifact digests and the test result.
+- **PrusaSlicer still needs portability work.** Its POSIX thread-name calls
+  in `Thread.cpp` have no linked Emscripten definitions:
+  `pthread_setname_np` and `pthread_getname_np`. The probe reproduces those
+  linker errors separately, without changing either upstream source.
+  Check the actual Prusa build, including Boost.Thread and remaining
+  dependencies, before proposing a compatibility change or new dependency
+  pin. Do not restore old scheduler replacements.
+
+This is an ephemeral dependency check only. No SDK change, browser slicer
+artifact, parity finding, runtime policy or release approval.
 
 ## Historical experiments only
 
