@@ -144,7 +144,7 @@ RUN --network=none --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,read
     cmake --build /work/cad-out -j6
 
 FROM cad-deps AS cad-check
-COPY cad.cpp .
+COPY cad.cpp cad-box.hpp .
 RUN --network=none --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     set -- -std=c++17 -O2 $CAD_WASM_FLAGS; \
     for headers in /occt/src/*; do if test -d "$headers"; then set -- "$@" "-I$headers"; fi; done; \
@@ -153,8 +153,43 @@ RUN --network=none --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,read
         -sENVIRONMENT=node -sINITIAL_MEMORY=134217728 -sEXIT_RUNTIME=1 -o cad.cjs && \
     mkdir /evidence && timeout 30 node cad.cjs > /evidence/cad.txt
 
+FROM cad-deps AS step-deps
+# Boost.Log's CMake dependency on Asio pulls in Context. The default Context
+# build assembles i386 code for wasm32; select its upstream C++ backend.
+# The STEP executable does not use context switching.
+RUN --network=none emcmake cmake -S boost-1.84.0 -B boost-step -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="$CAD_WASM_FLAGS" \
+        -DBUILD_SHARED_LIBS=OFF "-DBOOST_INCLUDE_LIBRARIES=log;thread;filesystem" \
+        -DBUILD_TESTING=OFF -DBOOST_CONTEXT_IMPLEMENTATION=ucontext && \
+    cmake --build boost-step -j4 --target boost_log boost_thread boost_filesystem
+
+FROM step-deps AS step-check
+COPY step.cpp cad-box.hpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+set -- -std=c++17 -O2 -DNDEBUG $CAD_WASM_FLAGS -ffunction-sections -fdata-sections \
+    -I/work/generated -I/upstream/src -I/upstream/src/libslic3r -I/upstream/src/eigen \
+    -I/upstream/src/semver -I/work/cereal-1.3.0/include -I/work/oneTBB-2021.5.0/include \
+    -I/work/openssl-openssl-3.1.2/include
+for dir in /occt/src/* /work/boost-1.84.0/libs/*/include /work/boost-1.84.0/libs/*/*/include; do
+    if test -d "$dir"; then set -- "$@" "-I$dir"; fi
+done
+for unit in Format/STEP Log LogSink utils; do
+    em++ "$@" -c "/upstream/src/libslic3r/$unit.cpp" -o "${unit##*/}.o"
+done
+em++ "$@" step.cpp STEP.o Log.o LogSink.o utils.o \
+    -Wl,--start-group /work/cad-out/*/*/lib/libTK*.a /work/cad-prefix/lib/libfreetype.a \
+    /work/boost-step/stage/lib/libboost_*.a -Wl,--end-group \
+    -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
+    -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o step.cjs
+mkdir /evidence
+timeout 35 node step.cjs > /evidence/step.txt
+SH
+
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
+COPY --from=step-check /evidence/step.txt /
 
 FROM scratch AS artifacts
 COPY --from=archive-deps /evidence/ /

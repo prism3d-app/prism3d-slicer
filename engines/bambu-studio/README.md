@@ -56,7 +56,7 @@ remaining library link, bounded execution of the stock model backup path,
 and the first H3C sliced 3MF in the browser remain open under #23. Both
 executables run under Node inside the network-disabled build, not Chromium.
 
-### OpenCascade STEP dependency
+### OpenCascade and Bambu STEP replay
 
 ```sh
 sh tools/ci/replay-engine.sh bambu-stock-cad
@@ -79,11 +79,21 @@ exception mode of the existing Bambu WASM objects or show that these
 CAD libraries can link into that build. Recheck native WASM exception
 handling on the next toolchain update using the same round trip.
 
-The Node/WASM probe writes a generated box to STEP, reads it back through
-`STEPCAFControl_Reader`, and requires six faces and twelve triangles after
-meshing. The private test file is removed. This checks a library Bambu's
-stock model code needs to link, not Bambu's STEP importer, backup manager,
-or a sliced H3C result.
+Two Node/WASM executables use the same generated STEP box. The dependency
+probe calls `STEPCAFControl_Reader` directly and requires six faces and
+twelve triangles. The Bambu probe loads the file on Bambu's stock Boost
+worker and requires twelve triangles through `Step::get_triangle_num`.
+It also checks that the reader refuses a malformed file. Both probes
+remove their private test files.
+
+The Bambu probe links the stock STEP, logging, and path utilities against
+OpenCascade and Boost 1.84.0 using the same exception mode. Building
+Boost.Log pulls in Boost.Context through Asio, whose default i386 assembly
+fails on wasm32. This replay selects Boost's existing `ucontext` build
+option; the probe does not use its context-switching API. Remove the
+override if upstream's default builds the same dependency set for WASM.
+The replay does not create a Bambu `Model` or run backup, slicing, or
+sliced-3MF export.
 
 ## Reproduce
 

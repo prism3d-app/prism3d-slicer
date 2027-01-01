@@ -1,9 +1,9 @@
+#include "cad-box.hpp"
+
 #include <BRep_Tool.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
-#include <BRepPrimAPI_MakeBox.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPCAFControl_Reader.hxx>
-#include <STEPControl_Writer.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
@@ -16,14 +16,6 @@
 
 namespace {
 constexpr char fixture[] = "/tmp/bambu-dependency-box.step";
-
-bool write_box()
-{
-    const TopoDS_Shape box = BRepPrimAPI_MakeBox(2.0, 3.0, 5.0).Shape();
-    STEPControl_Writer writer;
-    return writer.Transfer(box, STEPControl_AsIs) == IFSelect_RetDone &&
-        writer.Write(fixture) == IFSelect_RetDone;
-}
 
 TopoDS_Shape read_box()
 {
@@ -59,7 +51,7 @@ bool mesh_box(const TopoDS_Shape &box)
 
 int main()
 {
-    if (!write_box())
+    if (!write_step_box(fixture))
         return 1;
     const auto box = read_box();
     if (std::remove(fixture) != 0 || box.IsNull() || !mesh_box(box))
