@@ -327,6 +327,15 @@ def is_deposition(entry):
     return cmd.layer and extrusion > 0 and start[:2] != end[:2]
 
 
+def at_box_placement(bounds):
+    # Only a gross sanity check, not a predicted perimeter inset. The exact
+    # motion is compared separately.
+    return bool(bounds) and all(
+        lo <= start < Decimal(lo + hi) / 2 < end <= hi
+        for (lo, hi), (start, end) in zip(BOX_XY, bounds, strict=True)
+    )
+
+
 def motion_metrics(moves, layer_z):
     walls, deposited_layers = [], set()
     total_e, deposits, wrong_z = Decimal(0), 0, 0
@@ -340,16 +349,10 @@ def motion_metrics(moves, layer_z):
         if cmd.role == "Outer wall":
             walls.extend((start[:2], end[:2]))
     bounds = [(min(axis), max(axis)) for axis in zip(*walls)]
-    # The outer wall must lie inside the as-placed mesh and span its center
-    # in both axes. This is only a gross sanity check independent of the
-    # reference, not a predicted perimeter inset. The exact motion is
-    # compared separately.
-    placed = bool(bounds) and all(lo <= start < Decimal(lo + hi) / 2 < end <= hi
-                                  for (lo, hi), (start, end) in zip(BOX_XY, bounds, strict=True))
     problems = []
     if layer_z != LAYER_Z or wrong_z or len(deposited_layers) != len(layer_z):
         problems.append("unexpected layer heights or missing/misplaced layer deposition")
-    if not placed:
+    if not at_box_placement(bounds):
         problems.append("outer-wall deposition outside expected box placement")
     return {
         "outerWallXYmm": [[str(value) for value in limits] for limits in bounds],
