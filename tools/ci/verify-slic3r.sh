@@ -7,7 +7,7 @@ tests=families/slic3r/tests
 mkdir -p "$out"
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-for port in default integer broken; do
+for port in default integer broken rebuilt; do
     docker buildx build --platform "linux/$arch" --network=none --build-arg "PORT=$port" \
         --output "type=local,dest=$temp/$port" -f "$tests/Dockerfile" families/slic3r
     cp "$temp/$port/fixture.wasm" "$out/$port.wasm"

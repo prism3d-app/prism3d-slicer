@@ -11,8 +11,12 @@ RUN --network=none g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic tests/conf
 
 FROM native AS compile
 ARG PORT
-RUN --network=none case "$PORT" in default) flag=;; integer) flag=-DINTEGER_GRID;; broken) flag=-DBAD_GRID;; *) exit 2;; esac && \
-    em++ -std=c++17 -O2 -Wall -Wextra -Werror -fwasm-exceptions $flag tests/module.cpp \
+# Recompile the default binding with different flags, not a sibling's binary.
+RUN --network=none case "$PORT" in \
+        default) set -- -O2;; rebuilt) set -- -O1;; \
+        integer) set -- -O2 -DINTEGER_GRID;; broken) set -- -O2 -DBAD_GRID;; *) exit 2;; \
+    esac && \
+    em++ -std=c++17 "$@" -Wall -Wextra -Werror -fwasm-exceptions tests/module.cpp \
     --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=0 -sABORTING_MALLOC=0 \
     -sMALLOC=emmalloc -sEXPORTED_FUNCTIONS=_mesh,_placement,_measure_bounds,_output -o /fixture.wasm
 
