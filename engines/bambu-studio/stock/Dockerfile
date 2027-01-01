@@ -68,5 +68,49 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
     grep -F ' T Slic3r::remove_backup(' /work/combined-symbols && \
     sha256sum archive-units.o >> /evidence/object.sha256
 
+FROM inputs AS thread-deps
+# The Bambu oneTBB pin is the same one that fails under Emscripten in the
+# Prusa probe. Keep a control, then use a released upstream WASM candidate.
+RUN --network=none emcmake cmake -S oneTBB-2021.5.0 -B tbb-stock \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DTBB_TEST=OFF -DTBB_STRICT=OFF -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON -DBUILD_SHARED_LIBS=OFF && \
+    ! cmake --build tbb-stock -j2 --target tbb > /work/tbb-stock.log 2>&1 && \
+    grep -Fq "unsupported option '-mrtm' for target 'wasm32-unknown-emscripten'" /work/tbb-stock.log && \
+    grep -Fq "unsupported option '-mwaitpkg' for target 'wasm32-unknown-emscripten'" /work/tbb-stock.log
+ADD --checksum=sha256:fc10ae1b4e53b79921b9c45994a4552d1bc5581c4827ccb19b6b6f88aac1998d \
+    https://codeload.github.com/uxlfoundation/oneTBB/zip/ffcea93a2c43897055bc98b8df296ced0a5faa45 /work/tbb-wasm.zip
+RUN --network=none unzip -q tbb-wasm.zip && mv oneTBB-ffcea93a2c43897055bc98b8df296ced0a5faa45 tbb-wasm && \
+    emcmake cmake -S tbb-wasm -B tbb-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" -DTBB_TEST=OFF -DTBB_STRICT=OFF \
+        -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON -DBUILD_SHARED_LIBS=OFF && \
+    cmake --build tbb-out -j4 --target tbb
+RUN --network=none emcmake cmake -S boost-1.84.0 -B boost-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DBUILD_SHARED_LIBS=OFF "-DBOOST_INCLUDE_LIBRARIES=thread;filesystem" -DBUILD_TESTING=OFF && \
+    cmake --build boost-out -j4 --target boost_thread boost_filesystem
+
+FROM thread-deps AS thread-check
+COPY thread.cpp thread-platform.cpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    set -- -std=c++17 -O2 -DNDEBUG -pthread -fwasm-exceptions -ffunction-sections -fdata-sections \
+        -I/work/generated -I/work/tbb-wasm/include -I/upstream/src -I/upstream/src/libslic3r \
+        -I/upstream/src/eigen -I/upstream/src/semver -I/work/openssl-openssl-3.1.2/include; \
+    for lib in /work/boost-1.84.0/libs/*/include /work/boost-1.84.0/libs/*/*/include; do \
+        if test -d "$lib"; then set -- "$@" "-I$lib"; fi; \
+    done; \
+    em++ "$@" -c /upstream/src/libslic3r/Thread.cpp -o /work/Thread.o && \
+    em++ "$@" -c thread.cpp -o /work/thread.o && \
+    ! em++ -pthread -fwasm-exceptions Thread.o thread.o boost-out/stage/lib/libboost_*.a \
+        tbb-out/clang*_32_release/libtbb.a -o unsupported.js > /work/thread-names.log 2>&1 && \
+    grep -Fq 'undefined symbol: pthread_setname_np' /work/thread-names.log && \
+    grep -Fq 'undefined symbol: pthread_getname_np' /work/thread-names.log && \
+    em++ -O2 -pthread -fwasm-exceptions Thread.o thread.o thread-platform.cpp \
+        boost-out/stage/lib/libboost_*.a tbb-out/clang*_32_release/libtbb.a \
+        -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np \
+        -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=3 \
+        -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o thread.cjs && \
+    mkdir /evidence && timeout 25 node thread.cjs > /evidence/thread.txt
+
 FROM scratch AS artifacts
 COPY --from=archive-deps /evidence/ /
+COPY --from=thread-check /evidence/thread.txt /
