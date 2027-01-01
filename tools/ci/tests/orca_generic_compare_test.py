@@ -273,8 +273,11 @@ class GenericComparison(unittest.TestCase):
                 rc, report = self.run_compare(raw)
                 self.assertEqual((rc, report["stage"]), (1, "native capture"), report)
         for code in (self.code[:-1], self.code.replace("; total layers count = 15\n", ""),
-                     self.code.replace("G1 X42.8 E0.1", "G2 X42.8 E0.1"),
-                     self.code.replace("; nozzle_diameter = 0.4", "; nozzle_diameter = 0.6")):
+                     self.code.replace("G1 X42.8 E0.1", "G2 X42.8 E0.1")):
             self.set_browser_code(code)
             rc, report = self.run_compare()
-            self.assertEqual((rc, report["stage"]), (1, "browser capture"), report)
+            self.assertEqual((rc, report["stage"]), (1, "browser export"), report)
+        self.set_browser_code(self.code.replace("; nozzle_diameter = 0.4", "; nozzle_diameter = 0.6"))
+        rc, report = self.run_compare()
+        self.assertEqual((rc, report["status"]), (1, "different"), report)
+        self.assertIn("browser: unexpected emitted nozzle_diameter", report["reasons"])
