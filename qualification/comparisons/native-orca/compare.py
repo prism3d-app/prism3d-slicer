@@ -362,7 +362,8 @@ def motion_metrics(moves, layer_z):
 
 
 def key_differences(a, b):
-    keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    absent = object()
+    keys = sorted(k for k in a.keys() | b.keys() if a.get(k, absent) != b.get(k, absent))
     return {"count": len(keys), "keys": [clipped(k) for k in keys[:SAMPLE]]}
 
 

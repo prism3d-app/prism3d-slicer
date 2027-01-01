@@ -203,7 +203,8 @@ class GenericComparison(unittest.TestCase):
                 self.assertEqual((rc, report["stage"]), (1, "browser capture"), report)
 
     def test_setting_names_report_missing_changed_and_repeated_values(self):
-        settings = {**NATIVE_CONFIG, "wall_loops": "3", **{f"extra_{i:03d}": "private" for i in range(100)}}
+        settings = {**NATIVE_CONFIG, "wall_loops": "3", "extra_null": None,
+                    **{f"extra_{i:03d}": "private" for i in range(100)}}
         del settings["from"]
         self.capture["first"]["evidence"]["settings"] = json.dumps(settings)
         self.set_browser_code(self.code.replace("; wipe_tower_x = 10.000", "; wipe_tower_x = 11.000")
@@ -211,7 +212,7 @@ class GenericComparison(unittest.TestCase):
         rc, report = self.run_compare()
         self.assertEqual((rc, report["status"]), (1, "different"), report)
         diff = report["differences"]
-        self.assertEqual(diff["resolvedSettings"]["count"], 102)
+        self.assertEqual(diff["resolvedSettings"]["count"], 103)
         self.assertEqual(len(diff["resolvedSettings"]["keys"]), 12)
         self.assertEqual(diff["emittedSettings"]["keys"], ["wall_loops", "wipe_tower_x"])
         self.assertIsNone(diff["firstCommand"])
