@@ -7,7 +7,10 @@ import { chromium } from "playwright";
 const [root] = process.argv.slice(2);
 assert.equal(process.argv.length, 3, "expected the locally built probe directory");
 const origin = "https://prusa-threaded.invalid";
-const names = ["probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm", "output.mjs", "output.wasm"];
+const names = [
+  "probe.mjs", "probe.wasm", "prusa.mjs", "prusa.wasm", "output.mjs", "output.wasm",
+  "cgal-rounding.mjs", "cgal-rounding.wasm",
+];
 const assets = new Map(await Promise.all(names.map(async name => [name, await readFile(join(root, name))])));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -76,11 +79,19 @@ try {
     assert.equal(outcome.code, 0, outcome.messages.join("\n"));
     assert.ok(outcome.messages.includes(evidence), outcome.messages.join("\n"));
   }
+
+  // The native executable must enclose the exact sum during the build.
+  // Here we require the known WASM mismatch, not a crash or timeout.
+  await page.goto(`${origin}/`);
+  const rounding = await page.evaluate(runProbe, "/cgal-rounding.mjs");
+  assert.deepEqual(rounding, { code: 7, messages: ["pinned CGAL: [1, 1]"] });
+
   assert.deepEqual(unexpected, []);
   console.log(JSON.stringify({
-    scope: "prusa-threaded-startup-and-output", chromium: browser.version(),
+    scope: "prusa-threaded-probe", chromium: browser.version(),
     separatePthreads: true, prusaThreadInitialization: true, crossOriginIsolationRequired: true,
     boundedBgcodeRoundTrip: true,
+    cgalDirectedRounding: { native: "encloses-exact-sum", wasm: "known-failure", bounds: [1, 1] },
     artifacts: Object.fromEntries([...assets].map(([file, bytes]) => [file, hash(bytes)])),
   }));
 } finally {

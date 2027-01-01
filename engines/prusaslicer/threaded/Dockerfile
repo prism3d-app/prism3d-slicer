@@ -137,5 +137,20 @@ RUN --network=none set -- libbgcode-*/tests/data/mini_cube_ps2.8.1.gcode; test "
         -sPTHREAD_POOL_SIZE=3 -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 \
         --embed-file "$1@/fixture.gcode" -o /probe/output.mjs
 
+FROM output AS rounding-inputs
+ADD --checksum=sha256:29acaeee5a76a95029fac23131bb1c3a4a75df9a0e7e43b465a1f32d0628f45d \
+    https://codeload.github.com/CGAL/cgal/zip/refs/tags/v5.6.2 /work/cgal.zip
+RUN --network=none unzip -q cgal.zip
+
+FROM rounding-inputs AS rounding
+COPY cgal-rounding.cpp .
+RUN --network=none --mount=from=rounding-inputs,source=/work/cgal-5.6.2,target=/cgal,readonly \
+    set -- -O2 -DNDEBUG -std=c++17 -frounding-math -I/boost-headers; \
+    for tree in /cgal/*/include; do set -- "$@" "-I$tree"; done; \
+    c++ "$@" cgal-rounding.cpp -o /work/cgal-rounding-native && /work/cgal-rounding-native && \
+    em++ "$@" -pthread -fwasm-exceptions cgal-rounding.cpp \
+        -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 \
+        -sPTHREAD_POOL_SIZE=1 -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o /probe/cgal-rounding.mjs
+
 FROM scratch AS artifacts
-COPY --from=output /probe/ /
+COPY --from=rounding /probe/ /
