@@ -111,6 +111,47 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=67108864 -o thread.cjs && \
     mkdir /evidence && timeout 25 node thread.cjs > /evidence/thread.txt
 
+FROM inputs AS cad-fonts
+# XCAF pulls in TKService. Retain the stock FreeType dependency so the
+# pinned OpenCascade sources need no no-FreeType patch.
+ADD --checksum=sha256:0e72cae32751598d126cfd4bceda909f646b7231ab8c52e28abb686c20a2bea1 \
+    https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-12-1 /work/freetype.tgz
+RUN --network=none tar -xzf freetype.tgz && \
+    emcmake cmake -S freetype-VER-2-12-1 -B freetype-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/work/cad-prefix -DBUILD_SHARED_LIBS=OFF \
+        -DCMAKE_C_FLAGS="-pthread -fwasm-exceptions" -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON \
+        -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON && \
+    cmake --build freetype-out -j4 --target install
+
+FROM cad-fonts AS cad-deps
+# Build the stock STEP reader and mesher dependency closure, not viewer,
+# desktop integration, or the whole OpenCascade distribution.
+RUN --network=none --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    emcmake cmake -S /occt -B /work/cad-out -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS="-pthread -fwasm-exceptions" -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions" \
+        -DBUILD_LIBRARY_TYPE=Static "-DBUILD_ADDITIONAL_TOOLKITS=TKXDESTEP;TKPrim;TKMesh" \
+        -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingData=OFF \
+        -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_Visualization=OFF \
+        -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF -DBUILD_MODULE_Draw=OFF \
+        -DUSE_TBB=OFF -DUSE_FREETYPE=ON -DUSE_TK=OFF -DUSE_XLIB=OFF \
+        -D3RDPARTY_FREETYPE_DIR=/work/cad-prefix \
+        -D3RDPARTY_FREETYPE_INCLUDE_DIR_ft2build=/work/cad-prefix/include/freetype2 \
+        -D3RDPARTY_FREETYPE_INCLUDE_DIR_freetype2=/work/cad-prefix/include/freetype2 \
+        -D3RDPARTY_FREETYPE_LIBRARY=/work/cad-prefix/lib/libfreetype.a && \
+    cmake --build /work/cad-out -j6
+
+FROM cad-deps AS cad-check
+COPY cad.cpp .
+RUN --network=none --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    set -- /work/cad-out/*/*/lib*/libTK*.a; test -f "$1" && \
+    em++ -std=c++17 -O2 -pthread -fwasm-exceptions -I/work/cad-out/inc cad.cpp \
+        -Wl,--start-group "$@" /work/cad-prefix/lib/libfreetype.a -Wl,--end-group \
+        -sENVIRONMENT=node -sINITIAL_MEMORY=134217728 -sEXIT_RUNTIME=1 -o cad.cjs && \
+    mkdir /evidence && timeout 30 node cad.cjs > /evidence/cad.txt
+
+FROM scratch AS cad-artifacts
+COPY --from=cad-check /evidence/cad.txt /
+
 FROM scratch AS artifacts
 COPY --from=archive-deps /evidence/ /
 COPY --from=thread-check /evidence/thread.txt /

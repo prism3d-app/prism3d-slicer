@@ -56,6 +56,24 @@ remaining library link, bounded execution of the stock model backup path,
 and the first H3C sliced 3MF in the browser remain open under #23. Both
 executables run under Node inside the network-disabled build, not Chromium.
 
+### OpenCascade STEP dependency
+
+```sh
+sh tools/ci/replay-engine.sh bambu-stock-cad
+```
+
+This separate, slower build compiles Bambu's pinned OpenCascade 7.6.0 and
+FreeType 2.12.1 sources to WASM. It selects the STEP/XCAF and meshing
+toolkits and their transitive dependencies, without OpenGL or a desktop
+executable. FreeType is required by that closure even for the small CAD
+fixture; no OpenCascade source edits are applied.
+
+The dependency probe writes a generated box to STEP, reads it back through
+`STEPCAFControl_Reader`, and requires six faces and twelve triangles after
+meshing. The private test file is removed. This checks a library Bambu's
+stock model code needs to link, not Bambu's STEP importer, backup manager,
+or a sliced H3C result.
+
 ## Reproduce
 
 From the repository root, with Bun 1.4.4, Python 3.11+, curl, and local

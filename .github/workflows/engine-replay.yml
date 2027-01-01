@@ -21,6 +21,7 @@ on:
           - prusa-packed-sdk
           - prusa-mini-comparison
           - bambu-stock-3mf
+          - bambu-stock-cad
           - bambu-release
           - snapmaker-release
           - elegoo-release
