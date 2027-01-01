@@ -85,13 +85,12 @@ python3 -B -m unittest tools.ci.tests.prusa_stock_build_test
 The unmodified serial `Print.cpp` compile fails in Boost.Thread via
 `Thread.hpp` without threading support. `-pthread` allows compiling the
 objects, not linking a full runtime. The [threading dependency probe](#browser-threading-dependency-probe)
-gives a candidate for the upstream oneTBB portion only. It does not link
-PrusaSlicer's Boost.Thread or authorize a change to an app host. The pinned native dependency
-stack previously needed CGAL and Z3 patches for a full CMake build.
-This check does not configure or link `libslic3r`. For example, both
+runs upstream thread initialization, but does not link `libslic3r`. Both
 relocatable objects still reference `PrintObject::make_perimeters` and
-`GCodeGenerator::do_export` without defining them. Compatible dependencies,
-the remaining translation units and a complete link still need evidence.
+`GCodeGenerator::do_export` without defining them. The separate output
+probe compiles the exporter; compatible dependencies (including CGAL and
+Z3), the remaining translation units and a complete link still need
+evidence.
 
 The [separate native CLI replay](#independent-native-cli-replay) does not
 execute these object files or provide a browser result. The original RNG
@@ -173,6 +172,15 @@ This is an ephemeral startup and dependency check only, not the full Prusa
 link or an SDK slice. Do not restore old scheduler replacements or infer a
 production dependency pin, runtime policy, parity finding, or release
 approval from this test.
+
+The same harness compiles unmodified `GCode.cpp`, `GCodeProcessor.cpp` and
+the upstream thumbnail writer with the pinned output dependencies. It
+checks that the `GCodeGenerator::do_export` definition exists in the object, not
+that the full exporter links. A separate browser probe links the actual
+Prusa `GCodeProcessor` binarizer configuration into pinned LibBGCode,
+round-trips a fixture from LibBGCode's own test suite, compares the movement
+records, and refuses a short output buffer and corrupt binary checksum.
+Outputs stay in bounded private buffers and no plate is sliced.
 
 ## Historical experiments only
 

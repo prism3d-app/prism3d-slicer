@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fixed, disposable PrusaSlicer thread startup check. Does not slice.
+# Fixed, disposable PrusaSlicer thread startup and output checks. No slicing.
 set -eu
 [ "$#" -eq 0 ] || exit 2
 unset DOCKER_CONTEXT BUILDX_BUILDER
