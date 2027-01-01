@@ -1,8 +1,8 @@
 # Bambu Studio: isolated H3C sliced-3MF experiment
 
 The pinned, prebuilt release control is the active slice reference. The
-separate stock writer check below compiles but does not slice. The modified
-source core, observer and factory comparison are historical evidence at
+separate stock writer check below exercises archive I/O but does not slice.
+The modified source core, observer and factory comparison are historical evidence at
 [`7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/bambu-studio).
 The release uses source resources, not a downstream kernel build.
 
@@ -19,24 +19,29 @@ the P1S archive. A protocol binding for the standalone source path and a
 qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
 are outstanding. Never run this on a user's project.
 
-## Stock WASM writer compile
+## Stock WASM writer and archive I/O
 
 ```sh
 sh tools/ci/replay-engine.sh bambu-stock-3mf
 ```
 
 This check compiles the pinned Bambu Studio v02.09.02.65
-`Format/bbs_3mf.cpp` with Emscripten 6.0.10 and reports the
-`Slic3r::store_bbs_3mf` definition and WASM object digest. The source
-tree is read-only; the version header is generated separately. The
-compiler sees the upstream headers for STEP/OpenCascade and oneTBB.
-It does not compile or link those libraries, a GUI, or a network plugin.
+`Format/bbs_3mf.cpp`, `Model.cpp`, and `Format/STEP.cpp` with Emscripten
+6.0.10. It merges their objects and the upstream miniz objects with the
+relocatable linker, checking for the stock writer and model backup
+definitions. The source tree is read-only; the version header is
+generated separately. OpenCascade and oneTBB contribute headers only.
 No historical backup, position, or settings replacements are applied.
 
-An object digest is build evidence, not a lock for a complete engine.
-Linking the writer with the stock slicer, running its unmodified backup
-path in bounded private storage, and producing the first H3C sliced
-3MF in the browser all remain open under #23.
+A separate small WASM executable uses Bambu Studio's stock miniz wrapper
+to write, reopen, and read one ZIP member in private MEMFS. It runs without
+networking, checks the member bytes, removes the ZIP, and confirms that
+reopening the removed file fails. It does not call the 3MF writer or the
+backup manager. The replay emits only the ZIP check and object identities.
+
+An object digest is build evidence, not a lock for a complete engine. The
+remaining library link, bounded execution of the stock model backup path,
+and the first H3C sliced 3MF in the browser remain open under #23.
 
 ## Reproduce
 
