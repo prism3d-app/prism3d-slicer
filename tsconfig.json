@@ -18,5 +18,8 @@
     "noPropertyAccessFromIndexSignature": true,
     "types": ["bun"]
   },
-  "include": ["packages", "families/slic3r", "engines/orca-adapter/consumer.ts"]
+  "include": [
+    "packages", "families/slic3r", "engines/orca-adapter/consumer.ts",
+    "engines/orca-adapter/browser-adapter.ts"
+  ]
 }

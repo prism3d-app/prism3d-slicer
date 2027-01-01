@@ -1,8 +1,8 @@
 # OrcaSlicer plate adapter
 
-**Blocked.** The [public SDK](../../docs/sdk.md) and [adapter SDK](../../families/slic3r/README.md)
-are usable independently of this build. This is a test binding, not an
-installable engine. The reviewed lock permits offline SDK testing only.
+**Not qualified.** The [public SDK](../../docs/sdk.md) and [adapter SDK](../../families/slic3r/README.md)
+are usable independently of this build. The reviewed lock permits
+standalone development and offline testing, not distribution or enablement.
 Do not use old output matches, timings or memory figures for this build.
 
 ## What enters the build
@@ -93,10 +93,54 @@ within the normal time and memory limits. Confirm each worker closes on
 success or refusal, no file handle survives disposal and the caller's input
 stays unchanged.
 
-The smoke also validates a two-object prepared plate with two distinct binary
-mesh handles and a layer height override through the same packed SDK. It
-refuses the missing-handle case and slices the complete plate on a fresh
-worker. The single-box comparison input and the native reference are unchanged.
+The smoke also installs the adapter and SDK tarballs in a clean project.
+That caller submits a two-object prepared plate with distinct mesh handles
+and a layer-height override. It refuses a missing mesh and changed worker
+bytes, then downloads the complete result. The single-box comparison input
+and the native reference are unchanged.
+
+### Install in a standalone browser project
+
+After the WASM build above, produce two private tarballs without publishing
+anything:
+
+```sh
+bun pm pack --ignore-scripts --filename "$PWD/target/slicer-sdk.tgz"
+sh engines/orca-adapter/pack-browser.sh "$PWD/target/slicer-orca.tgz"
+```
+
+In a separate browser project, install both files by absolute path:
+
+```sh
+bun add --offline --ignore-scripts /path/to/slicer-sdk.tgz /path/to/slicer-orca.tgz
+```
+
+Copy `node_modules/@prism3d/slicer-orca/assets/` into your project's
+same-origin static assets. Serve the app over HTTPS or localhost with
+module workers, WebAssembly and Web Crypto. If you use a Content Security
+Policy, it must allow the verified Blob worker and WASM compilation
+(`worker-src blob:`, `script-src 'wasm-unsafe-eval'`, in addition to the
+app's own script sources); asset reads are same-origin only.
+
+```ts
+import { createClient } from "@prism3d/slicer";
+import { openOrca } from "@prism3d/slicer-orca";
+
+const signal = AbortSignal.timeout(60_000);
+const assets = new URL("/orca-assets/", location.href);
+const { description, source } = await openOrca(assets, 3, signal); // Generic Marlin
+const client = createClient(description, source);
+```
+
+Use `client` as in the [SDK guide](../../docs/sdk.md#validate-slice-and-release)
+with your prepared plate and mesh handles. The [complete browser example](example/browser.ts)
+uses only the two installed packages. The adapter verifies exact assets,
+starts a disposable worker per slice, and applies the existing 4,096-triangle,
+8 MiB scratch and 512 KiB output limits. The kernel and catalog bytes are
+unchanged; the recipe identifies the new browser worker by its own digest.
+The asset directory and catalog row are chosen by the host, not the plate.
+This is a local development package, not an approved engine, a browser
+extension, or a native server executor.
 
 ### Slice a prepared plate from files
 

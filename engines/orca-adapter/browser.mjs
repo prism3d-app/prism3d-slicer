@@ -19,6 +19,11 @@ const assets = new Map();
 for (const file of ["plate.wasm", "catalog.json", "consumer.js", "test.worker.js"]) {
   assets.set("/" + file, await readFile(`${root}/${file}`));
 }
+if (suite === "smoke") {
+  for (const file of ["handoff.js", "orca-assets/plate.wasm", "orca-assets/catalog.json", "orca-assets/browser.worker.js"]) {
+    assets.set("/" + file, await readFile(`${root}/${file}`));
+  }
+}
 const pins = {
   wasm: hash(assets.get("/plate.wasm")), catalog: hash(assets.get("/catalog.json")),
   worker: hash(assets.get("/test.worker.js")),
@@ -230,23 +235,38 @@ async function smokeCases(job) {
 
 async function checkPreparedPlate(page) {
   const { input, meshes } = preparedPlateFixture();
-  const slice = inputs => page.evaluate(([pins, { index, plate, overrides }, meshes]) =>
-    window.slicePrepared(pins, index, { plate, overrides },
-      new Map(meshes.map(([handle, bytes]) => [handle, new Uint8Array(bytes)]))),
-  [pins, input, inputs.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
+  const slice = inputs => page.evaluate(async ([input, meshes]) => {
+    const { slicePlate } = await import("/handoff.js");
+    const { file, ...result } = await slicePlate(new URL("/orca-assets/", location.href), input,
+      new Map(meshes.map(([handle, bytes]) => [handle, new Uint8Array(bytes)])));
+    return { ...result, gcode: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
+  }, [input, inputs.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
 
   // A missing mesh fails SDK validation without starting a worker or returning a file.
-  assert.deepEqual(await slice(meshes.slice(0, 1)), { failure: "invalid-geometry", sdkReason: undefined, events: [] });
+  await assert.rejects(slice(meshes.slice(0, 1)), /invalid-geometry: short/);
+  // A changed worker is not executed. Restoring the exact asset recovers without
+  // falling back to the original replay's other asset directory.
+  const worker = "/orca-assets/browser.worker.js";
+  const reviewed = assets.get(worker);
+  assets.set(worker, Buffer.from("throw Error('unexpected worker execution');"));
+  try {
+    await assert.rejects(slice(meshes), /Changed Orca asset: browser\.worker\.js/);
+  } finally {
+    assets.set(worker, reviewed);
+  }
   const row = await slice(meshes);
-  assert.equal(row.failure, undefined);
   assert.equal(row.events.filter(e => e.op === "progress").at(-1)?.percent, 100);
   assert.equal(hash(row.gcode), row.result.output.sha256);
   assert.equal(Buffer.byteLength(row.gcode), row.result.output.bytes);
   assert.equal(row.result.recipe.selection.target.printer, "Generic Marlin Printer");
+  assert.equal(row.result.recipe.selection.build.artifactSha256, pins.wasm);
+  assert.equal(row.result.recipe.selection.build.adapterSha256, hash(reviewed));
+  assert.ok(row.estimates.grams > 0 && row.estimates.seconds > 0);
   assert.match(row.gcode, /^; layer_height = 0\.15$/m);
   assert.match(row.gcode, /^; EXECUTABLE_BLOCK_END$/m);
   assert.match(row.gcode, /^; total layers count = \d+$/m);
-  console.error("prepared two-mesh plate", row.result.output.bytes);
+  console.error("installed Orca adapter, prepared two-mesh plate",
+    row.result.output.bytes, row.result.recipe.selection.build.adapterSha256);
 }
 
 const browser = await chromium.launch();
@@ -262,6 +282,9 @@ try {
     if (url.origin === origin && route.request().method() === "GET") {
       if (url.pathname === "/") return route.fulfill({
         body: '<script type="module" src="/consumer.js"></script>', contentType: "text/html",
+        headers: {
+          "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'",
+        },
       });
       if (assets.has(url.pathname)) return route.fulfill({
         body: assets.get(url.pathname), contentType: url.pathname.endsWith(".js") ? "text/javascript" : "application/octet-stream",

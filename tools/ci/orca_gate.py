@@ -32,7 +32,8 @@ ENGINE_INPUTS = {
         "qualification/comparisons", "qualification/resources",
         "tools/ci/compare_orca_u1.py", "tools/ci/compare_orca_u1_candidate",
         "tools/ci/orca_cli",
-        "tools/ci/build-sdk-consumer.sh", "package.json", "bun.lock", "tsconfig.json",
+        "tools/ci/build-sdk-consumer.sh", "tools/ci/build-orca-handoff.sh",
+        "package.json", "bun.lock", "tsconfig.json",
     ),
     "prusa-stock": ("engines/prusaslicer",),
 }

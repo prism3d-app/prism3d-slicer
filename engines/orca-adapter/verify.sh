@@ -28,6 +28,10 @@ cp "$out/test.worker.js" "$out/plate.mjs" "$out/plate.wasm" "$out/catalog.json" 
 rm "$temp/web/plate.mjs"
 sh tools/ci/build-sdk-consumer.sh >&2
 cp target/sdk-browser/orca/consumer.js "$temp/web/"
+if [ "$suite" = smoke ]; then
+    sh "$src/pack-browser.sh" "$temp/orca.tgz" >&2
+    sh tools/ci/build-orca-handoff.sh "$temp/orca.tgz" "$temp/web" >&2
+fi
 docker run --platform "linux/$arch" --rm --pull never --network none --read-only --user pwuser --tmpfs /tmp:rw,size=512m \
     --memory=4g --memory-swap=4g --cpus=2 --pids-limit=256 --cap-drop ALL \
     --security-opt no-new-privileges -e HOME=/tmp \
