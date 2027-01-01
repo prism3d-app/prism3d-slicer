@@ -1,9 +1,10 @@
 import type { WorkerRequest } from "@prism3d/slicer";
 import { serve, type Port } from "../worker";
-import { fixturePort, type Variant } from "./fixture";
+import { fixturePort, type Edition, type Variant } from "./fixture";
 
 interface Start {
   variant: Variant;
+  edition: Edition;
   module: WebAssembly.Module;
   limit: number;
 }
@@ -45,8 +46,8 @@ function bind(module: WebAssembly.Module): Port["run"] {
 
 // The trusted fixture host posts a verified module first, then hands
 // ownership of this worker to the unmodified SDK.
-globalThis.onmessage = ({ data: { variant, module, limit } }: MessageEvent<Start>) => {
-  const ready = fixturePort(variant, limit);
+globalThis.onmessage = ({ data: { variant, edition, module, limit } }: MessageEvent<Start>) => {
+  const ready = fixturePort(variant, limit, edition);
   globalThis.onmessage = async ({ data }: MessageEvent<unknown>) => {
     globalThis.onmessage = null;
     await serve({ ...await ready, run: bind(module) }, data);

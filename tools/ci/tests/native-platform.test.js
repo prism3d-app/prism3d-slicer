@@ -58,15 +58,16 @@ esac`);
 }
 
 for (const [arch, machine] of [["amd64", "x86_64"], ["arm64", "aarch64"]]) {
-  test(`${arch} uses native compilation and Chromium for all three synthetic ports`, () => {
+  test(`${arch} uses native compilation and Chromium for every synthetic build`, () => {
     for (const daemon of [arch, machine]) {
       const result = exercise(`Linux ${machine}`, `linux/${daemon}`, daemon === arch ? [arch] : []);
       expect(result.arch).toBe(arch);
-      expect(result.calls).toHaveLength(4);
-      for (const [index, name] of ["default", "integer", "broken"].entries()) {
+      const builds = ["default", "integer", "broken", "rebuilt"];
+      expect(result.calls).toHaveLength(builds.length + 1);
+      for (const [index, name] of builds.entries()) {
         expect(result.calls[index]).toContain(`buildx build --platform linux/${arch} --network=none --build-arg PORT=${name}`);
       }
-      expect(result.calls[3]).toContain(`run --rm --platform linux/${arch} --network none --read-only`);
+      expect(result.calls[builds.length]).toContain(`run --rm --platform linux/${arch} --network none --read-only`);
     }
   });
 }

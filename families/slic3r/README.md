@@ -103,6 +103,16 @@ in micrometres. Both must produce `28250, 30250` for the transformed
 triangle. A deliberately faulty port produces `28, 30` instead; the suite
 must detect that exact error, not just any failure.
 
+The same offline suite checks [independent recipe identities](https://github.com/prism3d-app/prism3d-slicer/issues/25).
+The ports also share a display label, release, package version and catalog
+version. Fresh SDK clients reopen serialized recipes against exact assets,
+refuse a missing selection or a changed distribution, build or catalog, and
+reject a sibling catalog even with the same preset names. Replacing the default
+port's module and then its inherited spacing creates new recipes; the sibling
+reopens with the same selection, recipe and bytes both when alone and after
+replacement. The asset slots exist only in the test page; this is not package
+installation, persistence, rollback or revocation conformance.
+
 These in-repository test sources are covered by the repository license.
 No actual engine, printer profiles or printable artifacts are included.
 Keep generated modules local. Verify real builds separately under
