@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+ARG TARGETARCH
+FROM emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd AS sdk-arm64
+FROM emscripten/emsdk@sha256:d4d9b9a07e28f8795ebca83b4b3bf98febb65f956e1364ac32483eea3d99bd8f AS sdk-amd64
+FROM sdk-${TARGETARCH} AS inputs
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+ARG TARGETARCH
+WORKDIR /work
+RUN --network=none test "$BUILDPLATFORM" = "$TARGETPLATFORM" && \
+    test "$(dpkg --print-architecture)" = "$TARGETARCH" && \
+    test "$(em++ -dumpversion)" = 6.0.10
+ADD --checksum=sha256:0b867d2ea5efdc0a832274a4c3942d1200368aab7726def09d48b9f1d71f9e8c \
+    https://codeload.github.com/bambulab/BambuStudio/tar.gz/7aff212e8ab491fb29065973e65de5e5fe0918b8 /work/source.tgz
+ADD --checksum=sha256:4d27e9efed0f6f152dc28db6430b9d3dfb40c0345da7342eaa5a987dde57bd95 \
+    https://github.com/boostorg/boost/releases/download/boost-1.84.0/boost-1.84.0.tar.gz /work/boost.tgz
+ADD --checksum=sha256:83ea786c964a384dd72534f9854b419716f412f9d43c0be88d41874763e7bb47 \
+    https://codeload.github.com/uxlfoundation/oneTBB/zip/refs/tags/v2021.5.0 /work/tbb.zip
+ADD --checksum=sha256:71642cb54658e98c8f07a0f0d08bf9766f1c3771496936f6014169d3726d9657 \
+    https://codeload.github.com/USCiLab/cereal/zip/refs/tags/v1.3.0 /work/cereal.zip
+ADD --checksum=sha256:28334f0e98f1b1629799783e9b4d21e05349d89e695809d7e6dfa45ea43e1dbc \
+    https://codeload.github.com/Open-Cascade-SAS/OCCT/zip/refs/tags/V7_6_0 /work/occt.zip
+ADD --checksum=sha256:8c776993154652d0bb393f506d850b811517c8bd8d24b1008aef57fbe55d3f31 \
+    https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.1.2 /work/openssl.tgz
+RUN --network=none mkdir /vendor generated && \
+    tar -xzf source.tgz --strip-components=1 -C /vendor --wildcards '*/src/*' '*/deps/EXPAT/expat/*' '*/version.inc' && \
+    LC_ALL=C.UTF-8 cmake -E tar xf boost.tgz && \
+    unzip -q tbb.zip && unzip -q cereal.zip && unzip -q occt.zip && \
+    tar -xzf openssl.tgz && cd openssl-openssl-3.1.2 && \
+    perl Configure linux-generic32 no-asm no-shared && make -j2 build_generated
+RUN --network=none printf '%s\n' \
+    'set(BBL_RELEASE_TO_PUBLIC 1)' 'set(BBL_INTERNAL_TESTING 0)' 'include(/vendor/version.inc)' \
+    'configure_file(/vendor/src/libslic3r/libslic3r_version.h.in /work/generated/libslic3r_version.h @ONLY)' \
+    > version.cmake && cmake -P version.cmake
+
+FROM inputs AS compile
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    set -- -std=c++17 -O2 -DNDEBUG -pthread -fwasm-exceptions -DUSE_TBB -DTBB_USE_CAPTURED_EXCEPTION=0 \
+        -I/work/generated -I/work/oneTBB-2021.5.0/include -I/work/cereal-1.3.0/include \
+        -I/work/openssl-openssl-3.1.2/include -I/upstream/deps/EXPAT/expat -I/upstream/src -I/upstream/src/libslic3r; \
+    for lib in /work/boost-1.84.0/libs/*/include /work/boost-1.84.0/libs/*/*/include /work/OCCT-7_6_0/src/*; do \
+        if test -d "$lib"; then set -- "$@" "-I$lib"; fi; \
+    done; \
+    for lib in eigen admesh ankerl fast_float libigl libnest2d/include miniz semver; do \
+        set -- "$@" "-I/upstream/src/$lib"; \
+    done; \
+    em++ "$@" -c /upstream/src/libslic3r/Format/bbs_3mf.cpp -o /work/bbs_3mf.o && \
+    emnm -C --defined-only /work/bbs_3mf.o > /work/symbols && \
+    mkdir /evidence && \
+    grep -F ' T Slic3r::store_bbs_3mf(' /work/symbols > /evidence/symbol.txt && \
+    sha256sum bbs_3mf.o > /evidence/object.sha256
+
+FROM scratch AS artifacts
+COPY --from=compile /evidence/ /
