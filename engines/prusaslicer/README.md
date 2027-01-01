@@ -269,12 +269,34 @@ Each format runs in a fresh browser page. Prusa is limited to two slicing
 threads. The browser loads only the fixture assets from loopback inside
 the network-disabled container so nested pthreads can fetch their scripts.
 
-This harness verifies ASCII output and recognizes the binary format by
-its magic. It does not yet independently decode the binary output, compare
-effective options and toolpaths against native, or test other profiles.
+This smoke verifies ASCII output and recognizes the binary format by its
+magic. Use the separate comparison below for independent decoding and
+native evidence.
 The browser and WASM heap are bounded and output size is checked before
 transfer; the stock CLI still writes to MEMFS, so this does not bound
 scratch or export during writes. No app or engine package is installed.
+
+### MINI SDK versus independent native CLI
+
+```sh
+sh tools/ci/replay-engine.sh prusa-mini-comparison
+```
+
+The comparison runs the same packed SDK fixture and the separate native
+reference. The native container checks the browser's selection and output
+receipts, decodes both binary outputs with upstream LibBGCode (checksum
+verification enabled), and compares G-code to G-code and decoded BGCODE
+to decoded BGCODE. Raw browser results travel privately to that container
+and are discarded. Only digests, settings keys, and the first differing
+command or motion (if any) appear in the report.
+
+Saved option names and values are compared, not the timestamped settings
+headers. Exact executable commands and ordered motion records are checked
+separately, with layer boundaries and positioning or extrusion mode changes.
+No numeric tolerance or path reordering is applied. A mismatch produces a
+report and a nonzero exit. The result covers this MINI plate only; it does
+not establish warning equivalence, resource budgets, other profiles, or
+qualification on both CPUs.
 
 ## Historical experiments only
 

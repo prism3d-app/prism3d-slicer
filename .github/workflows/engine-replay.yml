@@ -19,6 +19,7 @@ on:
           - prusa-threaded-probe
           - prusa-headless-wasm
           - prusa-packed-sdk
+          - prusa-mini-comparison
           - bambu-release
           - snapmaker-release
           - elegoo-release

@@ -51,7 +51,7 @@ def stage(path):
     (path / "box.stl").write_bytes(fixture)
 
 
-def capture(path, env, arch):
+def capture(path, env, arch, browser=None):
     tag = "prusa-reference:" + uuid.uuid4().hex
     try:
         image_id = path / "image"
@@ -61,30 +61,37 @@ def capture(path, env, arch):
         image = image_id.read_text().strip()
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
             raise ValueError("Missing native reference image ID")
+        stdin = ["-i"] if browser is not None else []
+        mode = ["--compare-sdk"] if browser is not None else []
         subprocess.run([
-            "docker", "run", "--rm", "--pull", "never", "--platform", f"linux/{arch}",
+            "docker", "run", "--rm", *stdin, "--pull", "never", "--platform", f"linux/{arch}",
             "--network", "none", "--read-only", "--user", "65534:65534", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--ipc", "none", "--cgroupns", "private",
             "--cpus", "2", "--memory", "2g", "--memory-swap", "2g", "--pids-limit", "128",
             "--ulimit", "core=0", "--ulimit", "fsize=524288",
-            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777", image,
-        ], env=env, check=True)
+            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777", image, *mode,
+        ], env=env, input=browser, check=True)
     finally:
         if image_id.exists():
             subprocess.run(["docker", "image", "rm", tag], env=env, check=True, stdout=sys.stderr)
 
 
 def run():
-    if len(sys.argv) != 1:
+    comparison = sys.argv[1:] == ["--compare-sdk"]
+    if len(sys.argv) != 1 and not comparison:
         raise ValueError("The reference runs the fixed generic box; no arguments")
     env = dict(os.environ, DOCKER_HOST="unix:///var/run/docker.sock")
     for key in ("DOCKER_CONTEXT", "BUILDX_BUILDER"):
         env.pop(key, None)
     arch = subprocess.check_output(["sh", "tools/ci/native-platform.sh"], env=env, text=True).strip()
+    # Keep raw results in this process and the comparison container only.
+    browser = subprocess.check_output([
+        "sh", "engines/prusaslicer/threaded/engine/run.sh", "--comparison-input",
+    ], env=env) if comparison else None
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp)
         stage(path)
-        capture(path, env, arch)
+        capture(path, env, arch, browser)
 
 
 if __name__ == "__main__":

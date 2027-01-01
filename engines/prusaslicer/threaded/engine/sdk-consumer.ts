@@ -96,7 +96,7 @@ async function prepareFixture({ client, description, workers }: Host, options: J
   return { recipe, slice };
 }
 
-async function exerciseFormat(format: Format, pins: Digests, settings: string, mesh: Uint8Array) {
+async function exerciseFormat(format: Format, pins: Digests, settings: string, mesh: Uint8Array, capture: boolean) {
   const host = sourceFor({ pins, format, settings }, await select(pins, format));
   const { client, workers } = host;
   const options = { meshes: new Map([["mesh", mesh]]), timeoutMs: 45_000 };
@@ -112,10 +112,12 @@ async function exerciseFormat(format: Format, pins: Digests, settings: string, m
   const done = await client.request(slice("retry"), options);
   if (done.op !== "slice" || JSON.stringify(done.result.recipe) !== JSON.stringify(recipe))
     throw Error("Prusa returned a different SDK recipe");
-  return { workers: workers(), wrongFormat, cancelled, ...await summarizeOutput(format, done) };
+  return { workers: workers(), wrongFormat, cancelled, ...await summarizeOutput(format, done, capture) };
 }
 
-async function summarizeOutput(format: Format, done: Extract<Awaited<ReturnType<Host["client"]["request"]>>, { op: "slice" }>) {
+async function summarizeOutput(
+  format: Format, done: Extract<Awaited<ReturnType<Host["client"]["request"]>>, { op: "slice" }>, capture: boolean,
+) {
   const file = done.file.download();
   done.file.dispose();
   const output = await file.arrayBuffer();
@@ -125,6 +127,7 @@ async function summarizeOutput(format: Format, done: Extract<Awaited<ReturnType<
     bytes: output.byteLength, sha256: await digest(output),
     magic: format === "bgcode" ? new TextDecoder().decode(output.slice(0, 4)) : undefined,
     ascii: ascii && { layers: ascii.layers, extrusion: ascii.extrusion, commandSha256: await digest(ascii.commands) },
+    data: capture ? new Uint8Array(output).toBase64() : undefined,
   };
 }
 
@@ -134,9 +137,9 @@ async function resolveFixture() {
   return resolveSettings(new Uint8Array(await vendor.arrayBuffer()));
 }
 
-async function exercise(build: BuildPins, format: Format, settings: string, positions: number[]) {
+async function exercise(build: BuildPins, format: Format, settings: string, positions: number[], capture: boolean) {
   const pins = { ...build, settings: await digest(settings) };
-  return { pins, job: await exerciseFormat(format, pins, settings, new Uint8Array(positions)) };
+  return { pins, job: await exerciseFormat(format, pins, settings, new Uint8Array(positions), capture) };
 }
 
 Object.assign(globalThis, { resolveFixture, exercise });

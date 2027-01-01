@@ -13,7 +13,10 @@ const singleHost = {
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",
 };
-const python = { "prusa-native-reference": "-B -m engines.prusaslicer.reference.run" };
+const python = {
+  "prusa-native-reference": "-B -m engines.prusaslicer.reference.run",
+  "prusa-mini-comparison": "-B -m engines.prusaslicer.reference.run --compare-sdk",
+};
 const native = {
   "orca-sdk": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : ""),
   "orca-sdk-diagnostics": arch => "engines/orca-adapter/verify.sh" + (arch === "amd64" ? " --amd64" : "") + " --diagnostics",
