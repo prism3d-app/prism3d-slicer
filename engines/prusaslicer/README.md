@@ -88,9 +88,10 @@ objects, not linking a full runtime. The [threading dependency probe](#browser-t
 runs upstream thread initialization, but does not link `libslic3r`. Both
 relocatable objects still reference `PrintObject::make_perimeters` and
 `GCodeGenerator::do_export` without defining them. The separate output
-probe compiles the exporter; compatible dependencies (including CGAL and
-Z3), the remaining translation units and a complete link still need
-evidence.
+probe compiles the exporter. The [CGAL rounding control](#cgal-rounding-blocker)
+shows why a link alone would not make this candidate safe to evaluate as
+stock PrusaSlicer. A supported geometry dependency, the remaining
+translation units and a complete link still need evidence.
 
 The [separate native CLI replay](#independent-native-cli-replay) does not
 execute these object files or provide a browser result. The original RNG
@@ -181,6 +182,22 @@ Prusa `GCodeProcessor` binarizer configuration into pinned LibBGCode,
 round-trips a fixture from LibBGCode's own test suite, compares the movement
 records, and refuses a short output buffer and corrupt binary checksum.
 Outputs stay in bounded private buffers and no plate is sliced.
+
+### CGAL rounding blocker
+
+Upstream PrusaSlicer 2.9.8 requires CGAL for `libslic3r_cgal`. The replay
+compiles the same interval-addition test with PrusaSlicer's pinned CGAL
+5.6.2 and `-frounding-math` on both targets. The exact sum `1 + 2^-53`
+falls halfway between adjacent doubles. The native control encloses it
+as `[1, 1.0000000000000002]`. For WASM, Emscripten 6.0.10 warns that the
+rounding mode is unsupported, and Chromium returns `[1, 1]`, which
+excludes the sum.
+
+A passing replay means it reproduced the known failure, not that the
+geometry path is valid. Do not omit CGAL, disable GMP, change its rounding
+mode, or use this probe as a slicer. Resume the stock browser build when
+there is an upstream-supported configuration for this target that passes
+the positive control.
 
 ## Historical experiments only
 
