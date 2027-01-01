@@ -1,0 +1,413 @@
+"""Strict #22 generic box diagnostic, not printer qualification.
+
+Inputs are reference.py's AMD64 capture and browser.mjs's raw smoke JSON.
+The caller must have verified the browser runtime and passed evidence.py smoke
+on those same bytes. This is not a capture authenticity or runtime verifier.
+"""
+
+import hashlib
+import io
+import json
+import re
+import sys
+import tarfile
+from dataclasses import replace
+from decimal import Decimal
+from importlib import import_module
+from itertools import zip_longest
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from tools.ci.compare_orca_u1 import Plan, first_command, movement, read_commands
+from tools.ci.compare_orca_u1_candidate.evidence import normalized
+
+ref = import_module("qualification.comparisons.native-orca.reference")
+catalog = import_module("engines.orca-adapter.catalog")
+
+SCOPE = "orca-generic-box-backend-diagnostic"
+MODEL = "Generic Marlin Printer"
+NAMES = tuple(Path(chain[-1]).stem for chain in ref.CHAINS)
+CAPS = {
+    "settings.json": 512 << 10,
+    "result.json": 64 << 10,
+    "plate_1.gcode": 2 << 20,
+    "cli.log": 2 << 20,
+    "loader.txt": 64 << 10,
+    "effective-config.gcode-comments": 2 << 20,
+    "evidence.json": 2 << 20,
+}
+BROWSER_CAP = 8 << 20
+SAMPLE = 12
+SETTING = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*")
+SHA = re.compile(r"[a-f0-9]{64}")
+NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
+STEP = Decimal("0.2")
+# From qualification/resources/fixtures.mjs; used only to check actual placed
+# outer-wall centerlines, not as a tolerance or an assumed U1 perimeter inset.
+BOX_XY = ((33, 43), (27, 35))
+LAYER_Z = [i * STEP for i in range(1, 16)]  # stock Marlin 0.2 / 0.2, box height 3
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def packed_json(value):
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def digest(value):
+    require(isinstance(value, str) and SHA.fullmatch(value), "invalid SHA-256")
+    return value
+
+
+def clipped(text):
+    return text[:96] + ("..." if len(text) > 96 else "")
+
+
+def json_object(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "duplicate JSON key")
+        return obj
+
+    def disallow(value):
+        raise ValueError("nonfinite JSON number")
+
+    data = json.loads(raw, object_pairs_hook=unique, parse_constant=disallow)
+    require(isinstance(data, dict), "expected JSON object")
+    return data
+
+
+def archive_files(raw):
+    files = {}
+    # Read the producer's plain tar, never extract to disk or follow links.
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        for member in archive:
+            name = member.name
+            require(name in CAPS and name not in files and member.isreg() and not member.sparse
+                    and 0 <= member.size <= CAPS[name], "unexpected native tar member")
+            data = archive.extractfile(member).read()
+            require(len(data) == member.size and (data or name == "cli.log"),
+                    "truncated or empty native tar member")
+            files[name] = data
+    require(files.keys() == CAPS.keys(), "incomplete native tar")
+    return files
+
+
+def native_capture(raw):
+    files = archive_files(raw)
+    evidence = json_object(files["evidence.json"])
+    identity = ref.inputs("amd64")
+    identity["profileChains"] = [list(chain) for chain in ref.CHAINS]
+    for key, value in identity.items():
+        require(evidence[key] == value, f"wrong native {key}")
+    require(evidence["status"] == "captured-not-compared", "wrong native capture status")
+    argv = evidence["argv"]
+    require(isinstance(argv, list) and len(argv) > 2 and isinstance(argv[2], str)
+            and re.fullmatch(r"/tmp/tmp[a-z0-9_]+/data", argv[2]), "wrong native scratch path")
+    data = Path(argv[2])
+    require(argv == ref.command(ref.APP, ref.BOX, data, data.parent / "out"), "wrong native argv")
+    presets = evidence["presetInputsSha256"]
+    require(isinstance(presets, dict) and presets.keys() == set(ref.PRESET_INPUTS),
+            "wrong native preset chain inputs")
+    for value in presets.values():
+        digest(value)
+    profile_pins = [
+        {"id": name, "sha256": sha(catalog.encode([(path, presets[path]) for path in chain]))}
+        for name, chain in zip(NAMES, ref.CHAINS, strict=True)
+    ]
+    receipt = files["result.json"]
+    json_object(receipt)
+    gcode, settings = files["plate_1.gcode"], files["settings.json"]
+    effective, warnings = ref.observe(settings, receipt, gcode, files["cli.log"])
+    require(effective == files["effective-config.gcode-comments"], "wrong native config copy")
+    require(all(evidence[key] == value for key, value in warnings.items()),
+            "inconsistent native warning evidence")
+    # OrcaSlicer.cpp logs this fixed identity banner at warning severity. It
+    # isn't a slicing warning. Do not exempt other messages at that severity.
+    banner = f"[warning] cli mode, Current OrcaSlicer Version {ref.RELEASE[1:]}"
+    diagnostic = [line for line in warnings["diagnosticLines"] if line != banner]
+    warning_report = {
+        "structuredCount": len(warnings["structuredWarnings"]),
+        "classes": [clipped(row["class"]) for row in warnings["structuredWarnings"][:SAMPLE]],
+        "plateWarning": bool(warnings["plateWarning"]),
+        "cliBannerCount": len(warnings["diagnosticLines"]) - len(diagnostic),
+        "otherLogLines": len(diagnostic),
+        "sha256": sha(packed_json(warnings)),
+    }
+    blocked = bool(warning_report["structuredCount"] or warning_report["plateWarning"] or diagnostic)
+    return gcode, settings, profile_pins, {
+        **identity, "presetInputsSha256": presets, "captureSha256": sha(raw),
+        "warnings": warning_report,
+    }, blocked
+
+
+def browser_capture(raw, profile_pins):
+    capture = json_object(raw)
+    require(capture["suite"] == "smoke" and capture["closed"] == 3
+            and capture["platform"] in ("linux/amd64", "linux/arm64")
+            and {"first", "refused", "retry"} <= capture.keys(), "expected raw browser smoke capture")
+    row = capture["first"]
+    require("failure" not in row and row["placed"] == [ref.BOX_SHA], "wrong browser placed box")
+    pins = capture["pins"]
+    require(pins.keys() == {"wasm", "catalog", "worker"}, "wrong browser build pins")
+    pins = {key: digest(pins[key]) for key in ("wasm", "catalog", "worker")}
+    recipe = row["result"]["recipe"]
+    selected = recipe["selection"]
+    require(selected["protocol"] == 1 and selected["format"] == "gcode"
+            and selected["distribution"] == {
+                "id": "orca", "repository": "https://github.com/OrcaSlicer/OrcaSlicer",
+                "release": ref.RELEASE[1:], "commit": ref.COMMIT,
+            }, "wrong browser distribution or format")
+    build = selected["build"]
+    require(build["artifactSha256"] == pins["wasm"] and build["adapterSha256"] == pins["worker"]
+            and build["manifestSha256"] == sha(packed_json(pins))
+            and build["runtime"] == "wasm32-serial" and build["packageId"] == "orca.plate",
+            "wrong browser build identity")
+    require(selected["target"] == {"printer": MODEL, "nozzleMicrons": 400}, "wrong browser target")
+    machine, process, filament = profile_pins
+    profiles = selected["profiles"]
+    for key, expected in {
+        "distributionId": "orca", "catalogSha256": pins["catalog"],
+        "machine": machine, "process": process, "filaments": [filament],
+    }.items():
+        require(profiles[key] == expected, f"wrong browser {key} profile ID or chain digest")
+    # Recipe settings are the SDK projection, not the full Orca config. The
+    # latter comes separately from evidence.settings and the emitted block.
+    overrides = {"distributionId": "orca", "machine": {}, "process": {}, "filaments": [{}], "local": {}}
+    settings = {"machine": {"curr_bed_type": ref.BED}, "process": {"layer_height": 0.2},
+                "filaments": [{}], "local": {}}
+    require(recipe["settingsSha256"] == sha(packed_json(settings))
+            and recipe["overridesSha256"] == sha(packed_json(overrides)),
+            "wrong browser recipe settings or overrides")
+    gcode, resolved = row["gcode"].encode(), row["evidence"]["settings"].encode()
+    require(0 < len(gcode) <= 512 << 10 and 0 < len(resolved) <= CAPS["settings.json"]
+            and row["result"]["output"] == {"sha256": sha(gcode), "bytes": len(gcode)}
+            and row["evidence"]["postBytes"] == len(gcode), "wrong browser artifact identity")
+    warnings = [event for event in row["events"] if event["op"] == "warning"]
+    estimates = row["estimates"]
+    return gcode, resolved, {
+        "platform": capture["platform"], "chromium": clipped(capture["chromium"]),
+        "pins": pins, "clientSha256": digest(capture["clientSha256"]), "captureSha256": sha(raw),
+        "profiles": {**{key: profiles[key] for key in ("machine", "process", "filaments")},
+                     "catalogVersion": clipped(profiles["catalogVersion"])},
+        "recipe": {key: digest(recipe[key]) for key in ("plateSha256", "settingsSha256", "overridesSha256")},
+        "sdkEstimates": {key: numeric(str(estimates[key])) for key in ("grams", "seconds")},
+        "warnings": {"count": len(warnings), "codes": [clipped(w["code"]) for w in warnings[:SAMPLE]],
+                     "sha256": sha(packed_json(warnings))},
+    }, bool(warnings)
+
+
+def check_scope(settings, emitted):
+    expected = {
+        "printer_model": MODEL, "printer_settings_id": NAMES[0], "print_settings_id": NAMES[1],
+        "filament_settings_id": [NAMES[2]], "curr_bed_type": ref.BED, "nozzle_diameter": ["0.4"],
+        "gcode_flavor": "marlin", "layer_height": "0.2", "initial_layer_print_height": "0.2",
+    }
+    for key, value in expected.items():
+        require(settings.get(key) == value, f"unexpected resolved {key}")
+        # Orca ConfigOptionStrings::serialize quotes entries with spaces.
+        if key == "filament_settings_id":
+            value = f'"{NAMES[2]}"'
+        elif key == "nozzle_diameter":
+            value = "0.4"
+        require(emitted.get(key) == [value], f"unexpected emitted {key}")
+
+
+def numeric(text):
+    require(len(text) <= 32 and NUMBER.fullmatch(text), "invalid decimal observation")
+    return text
+
+
+def inspect(gcode, settings_raw):
+    effective = ref.effective_configuration(gcode)
+    text = gcode.decode()
+    require("\r" not in text and "\x00" not in text, "unexpected G-code control character")
+    lines = normalized(text)
+    a, b, c, d = (lines.index(f"; {k}") for k in (
+        "EXECUTABLE_BLOCK_START", "EXECUTABLE_BLOCK_END", "CONFIG_BLOCK_START", "CONFIG_BLOCK_END"))
+    outer = lines[:a], lines[b+1:c], lines[d+1:]
+    require(all(not line.strip() or line.lstrip().startswith(";") for part in outer for line in part),
+            "unexpected command outside executable block")
+    emitted = {}
+    for line in lines[c+1:d]:
+        prefix, sep, value = line.partition(" = ")
+        key = prefix.removeprefix("; ")
+        require(prefix != key and sep and SETTING.fullmatch(key), "invalid emitted setting record")
+        # E.g. Orca 2.5.5 writes both plate-specific and full wipe-tower
+        # coordinates. Keep every value in order, not last-write-wins.
+        emitted.setdefault(key, []).append(value)
+    settings = json_object(settings_raw)
+    require(all(SETTING.fullmatch(k) and (isinstance(v, str) or
+                isinstance(v, list) and all(isinstance(s, str) for s in v))
+                for k, v in settings.items()), "invalid resolved setting record")
+    check_scope(settings, emitted)
+    plan = Plan([], [], [], sha(effective))
+    read_commands(plan, lines[a+1:b])
+    layer_z = []
+    for line in lines[a+1:b]:
+        if line.startswith(";Z:"):
+            layer_z.append(Decimal(numeric(line[3:])))
+    footer = {}
+    for key in ("total layers count", "filament used [mm]", "total filament used [g]",
+                "estimated printing time (normal mode)", "estimated first layer printing time (normal mode)"):
+        prefix = f"; {key} = "
+        values = [line[len(prefix):] for line in outer[-1] if line.startswith(prefix)]
+        require(len(values) == 1 and values[0], "missing or ambiguous G-code statistics")
+        footer[key] = clipped(values[0])
+    require(footer["total layers count"] == str(len(plan.layers)) and len(layer_z) == len(plan.layers),
+            "inconsistent G-code layer count")
+    moves, metrics, problems = motion(plan, layer_z)
+    return {
+        "lines": lines, "settings": settings, "emitted": emitted, "plan": plan, "moves": moves,
+        "problems": problems, "report": {
+            "gcodeSha256": sha(gcode), "normalizedSha256": sha("\n".join(lines).encode()),
+            "settingsSha256": sha(settings_raw), "emittedSettingsSha256": plan.effective,
+            "commandCount": len(plan.commands), "footer": footer, **metrics,
+        },
+    }
+
+
+def motion(plan, layer_z):
+    """Diagnostic for stock absolute XYZ, relative E, linear Marlin moves."""
+    pos = (None, None, None)
+    feed = Decimal(0)
+    relative_e = False
+    moves, walls, deposited_layers = [], [], set()
+    total_e, deposits, wrong_z = Decimal(0), 0, 0
+    for cmd in plan.commands:
+        op, *args = cmd.text.split()
+        if op == "M83":
+            relative_e = True
+        elif op == "G28":
+            require(not args, "unsupported selective homing")
+            pos = (None, None, None)
+        elif op in ("G0", "G1"):
+            move = movement(cmd, feed)
+            feed = move.feed
+            end = tuple(previous if word is None else word for previous, word in zip(pos, move.xyz))
+            require(not move.extrusion or relative_e, "extrusion without M83")
+            # Keep order, commanded axes, effective feed and modal endpoint;
+            # equal aggregate totals alone do not show equal motion.
+            moves.append((cmd, (op, move.xyz, end, move.extrusion, feed)))
+            if cmd.layer and move.extrusion > 0 and pos[:2] != end[:2]:
+                require(None not in pos and None not in end, "unknown deposition endpoint")
+                deposits += 1
+                deposited_layers.add(cmd.layer)
+                total_e += move.extrusion
+                wrong_z += pos[2] != layer_z[cmd.layer-1] or end[2] != layer_z[cmd.layer-1]
+                if cmd.role == "Outer wall":
+                    walls.extend((pos[:2], end[:2]))
+            pos = end
+        elif op == "G92":
+            require(len(args) == 1 and args[0].startswith("E"), "unsupported axis reset")
+            numeric(args[0][1:])
+        else:
+            require(not op.startswith("G") or op in {"G4", "G21", "G90"}, "unsupported motion opcode")
+            require(op not in {"M82", "M200"} and (not op.startswith("T") or op == "T0"),
+                    "unexpected extrusion mode or tool")
+    bounds = [(min(axis), max(axis)) for axis in zip(*walls)]
+    # The outer wall must lie inside the as-placed mesh and span its center
+    # in both axes. Equality of the exact measured bounds and moves is a
+    # separate test; this guard rules out matching but jointly displaced boxes.
+    placed = bool(bounds) and all(lo <= start < Decimal(lo+hi)/2 < end <= hi
+                                  for (lo, hi), (start, end) in zip(BOX_XY, bounds, strict=True))
+    problems = []
+    if layer_z != LAYER_Z or wrong_z or len(deposited_layers) != len(layer_z):
+        problems.append("unexpected layer heights or missing/misplaced layer deposition")
+    if not placed:
+        problems.append("outer-wall deposition outside expected box placement")
+    return moves, {
+        "outerWallXYmm": [[str(value) for value in limits] for limits in bounds],
+        "layers": len(layer_z), "zMm": [str(z) for z in layer_z[:SAMPLE+3]],
+        "linearMoves": len(moves), "depositMoves": deposits, "depositEMm": str(total_e),
+    }, problems
+
+
+def key_differences(a, b):
+    keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    return {"count": len(keys), "keys": [clipped(k) for k in keys[:SAMPLE]]}
+
+
+def line_difference(left, right):
+    for i, (a, b) in enumerate(zip_longest(left, right), 1):
+        if a != b:
+            return {"line": i, "native": clipped(a) if a is not None else None,
+                    "browser": clipped(b) if b is not None else None}
+    return None
+
+
+def compare(native, browser):
+    reasons = [f"{side}: {reason}" for side, export in (("native", native), ("browser", browser))
+               for reason in export["problems"]]
+    resolved = key_differences(native["settings"], browser["settings"])
+    emitted = key_differences(native["emitted"], browser["emitted"])
+    export_diff = line_difference(native["lines"], browser["lines"])
+    command = first_command(native["plan"], browser["plan"])
+    if command:
+        command["browser"] = command.pop("wasm")
+        for side in ("native", "browser"):
+            if row := command[side]:
+                row.update(text=clipped(row["text"]), role=clipped(row["role"]))
+    move_diff = None
+    for i, (a, b) in enumerate(zip_longest(native["moves"], browser["moves"])):
+        if a is None or b is None or (a[0].layer, a[1]) != (b[0].layer, b[1]):
+            def location(entry):
+                return ({"layer": entry[0].layer, "command": clipped(entry[0].text)}
+                        if entry else None)
+            move_diff = {"index": i, "native": location(a), "browser": location(b)}
+            break
+    for condition, reason in (
+        (resolved["count"], "resolved settings differ"),
+        (emitted["count"], "emitted settings differ"),
+        (command, "executable commands differ"),
+        (move_diff, "ordered linear move observations differ"),
+        (export_diff, "G-code differs after timestamp normalization"),
+    ):
+        if condition:
+            reasons.append(reason)
+    return reasons, {
+        "resolvedSettings": resolved, "emittedSettings": emitted, "firstExportLine": export_diff,
+        "firstCommand": command, "firstLinearMove": move_diff,
+    }
+
+
+def main(argv):
+    report = {"scope": SCOPE, "status": "invalid", "policy": "exact; normalize generator timestamp only"}
+    stage = "usage"
+    try:
+        require(len(argv) == 2, "expected native capture.tar and raw browser smoke capture.json")
+        stage = "native capture"
+        gcode, settings, profiles, native, native_warning = native_capture(
+            ref.read_output(Path(argv[0]), sum(CAPS.values()) + (32 << 10)))
+        left = inspect(gcode, settings)
+        stage = "browser capture"
+        gcode, settings, browser, browser_warning = browser_capture(
+            ref.read_output(Path(argv[1]), BROWSER_CAP), profiles)
+        right = inspect(gcode, settings)
+        reasons, differences = compare(left, right)
+        if native_warning or browser_warning:
+            # The CLI and SDK do not expose identical warning channels. Even a
+            # clean CLI receipt cannot explain away a browser processor warning.
+            reasons.append("unreconciled warnings or native diagnostics")
+        report.update(status="different" if reasons else "match", reasons=reasons, differences=differences,
+                      native={**native, **left["report"]}, browser={**browser, **right["report"]})
+    except (OSError, tarfile.TarError, UnicodeError, json.JSONDecodeError, KeyError, TypeError,
+            AttributeError, IndexError, RecursionError):
+        report.update(stage=stage, reason="unreadable or malformed capture")
+    except ValueError as error:
+        report.update(stage=stage, reason=clipped(str(error)))
+    print(json.dumps(report, allow_nan=False))
+    return 0 if report["status"] == "match" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
