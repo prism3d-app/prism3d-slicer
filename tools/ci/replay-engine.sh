@@ -9,6 +9,7 @@ case "$1" in
     prusa-headless-wasm) exec sh engines/prusaslicer/threaded/engine/run.sh ;;
     prusa-packed-sdk) exec sh engines/prusaslicer/threaded/engine/run.sh --sdk ;;
     prusa-mini-comparison) exec python3 -B -m engines.prusaslicer.reference.run --compare-sdk ;;
+    bambu-stock-3mf) exec sh engines/bambu-studio/stock/run.sh ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;

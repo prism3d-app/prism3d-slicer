@@ -20,6 +20,7 @@ on:
           - prusa-headless-wasm
           - prusa-packed-sdk
           - prusa-mini-comparison
+          - bambu-stock-3mf
           - bambu-release
           - snapmaker-release
           - elegoo-release

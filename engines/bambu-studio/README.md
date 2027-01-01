@@ -1,7 +1,8 @@
 # Bambu Studio: isolated H3C sliced-3MF experiment
 
-Only the pinned, prebuilt release control is active. The modified source
-core, observer and factory comparison are historical evidence at
+The pinned, prebuilt release control is the active slice reference. The
+separate stock writer check below compiles but does not slice. The modified
+source core, observer and factory comparison are historical evidence at
 [`7e49db8`](https://github.com/prism3d-app/prism3d-slicer/tree/7e49db848a368215da8c3c1420199f265ba12d2c/engines/bambu-studio).
 The release uses source resources, not a downstream kernel build.
 
@@ -17,6 +18,25 @@ paths log the H3C `T65535` error. Only the release imports and retargets
 the P1S archive. A protocol binding for the standalone source path and a
 qualified browser artifact for [#12](https://github.com/prism3d-app/prism3d-slicer/issues/12)
 are outstanding. Never run this on a user's project.
+
+## Stock WASM writer compile
+
+```sh
+sh tools/ci/replay-engine.sh bambu-stock-3mf
+```
+
+This check compiles the pinned Bambu Studio v02.09.02.65
+`Format/bbs_3mf.cpp` with Emscripten 6.0.10 and reports the
+`Slic3r::store_bbs_3mf` definition and WASM object digest. The source
+tree is read-only; the version header is generated separately. The
+compiler sees the upstream headers for STEP/OpenCascade and oneTBB.
+It does not compile or link those libraries, a GUI, or a network plugin.
+No historical backup, position, or settings replacements are applied.
+
+An object digest is build evidence, not a lock for a complete engine.
+Linking the writer with the stock slicer, running its unmodified backup
+path in bounded private storage, and producing the first H3C sliced
+3MF in the browser all remain open under #23.
 
 ## Reproduce
 

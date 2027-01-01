@@ -126,11 +126,14 @@ class ReleaseSelectors(unittest.TestCase):
                 self.assertIn("docker run ", self.log.read_text())
                 self.assertNotIn("reproduced", outcome.stdout)
 
-    def test_no_nested_build_or_launch_scripts(self):
+    def test_only_reviewed_nested_build_or_launch_scripts(self):
         for engine in RETIRED:
             root = ROOT / "engines" / engine
-            for name in ("*.sh", "Dockerfile", "CMakeLists.txt", "*.cmake", "browser.mjs", "worker.mjs"):
-                self.assertEqual(list(root.glob(f"*/**/{name}")), [])
+            names = ("*.sh", "Dockerfile", "CMakeLists.txt", "*.cmake", "browser.mjs", "worker.mjs")
+            found = {str(path.relative_to(root)) for name in names for path in root.glob(f"*/**/{name}")}
+            # The stock writer is independent of the retired source modes.
+            expected = {"stock/run.sh", "stock/Dockerfile"} if engine == "bambu-studio" else set()
+            self.assertEqual(found, expected)
         for path in (
             "bambu-studio/core/compare.py", "bambu-studio/core/control.py",
             "bambu-studio/core/transition.py", "bambu-studio/core/verify.py",
