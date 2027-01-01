@@ -56,6 +56,35 @@ remaining library link, bounded execution of the stock model backup path,
 and the first H3C sliced 3MF in the browser remain open under #23. Both
 executables run under Node inside the network-disabled build, not Chromium.
 
+### OpenCascade STEP dependency
+
+```sh
+sh tools/ci/replay-engine.sh bambu-stock-cad
+```
+
+This separate, slower build compiles Bambu's pinned OpenCascade 7.6.0 and
+FreeType 2.12.1 sources to WASM. It selects the STEP/XCAF and meshing
+toolkits and their transitive dependencies, without OpenGL or a desktop
+executable. The XCAF dependency on `TKService` is built with FreeType
+instead of applying Bambu's OpenCascade patch. Neither dependency source
+is edited.
+
+Emscripten 6.0.10's legacy WASM exception mode emitted an invalid branch
+table in `ShapeUpgrade_ShapeDivide::Perform`; both Binaryen and Node
+rejected it. Standardized WASM exceptions instead crashed Clang in
+`BRepCheck_ParallelAnalyzer::operator()` with both Emscripten 6.0.10 and
+7.0.5. The standalone replay uses Emscripten's JavaScript-backed C++
+exceptions and `setjmp`/`longjmp` instead. It does not change the
+exception mode of the existing Bambu WASM objects or show that these
+CAD libraries can link into that build. Recheck native WASM exception
+handling on the next toolchain update using the same round trip.
+
+The Node/WASM probe writes a generated box to STEP, reads it back through
+`STEPCAFControl_Reader`, and requires six faces and twelve triangles after
+meshing. The private test file is removed. This checks a library Bambu's
+stock model code needs to link, not Bambu's STEP importer, backup manager,
+or a sliced H3C result.
+
 ## Reproduce
 
 From the repository root, with Bun 1.4.4, Python 3.11+, curl, and local
