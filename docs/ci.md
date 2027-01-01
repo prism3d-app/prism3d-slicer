@@ -130,9 +130,10 @@ success, a real output refusal at one byte short, and a fresh-worker success
 at the exact output budget. Check the complete artifact, resolved settings,
 warnings, bounds and cleanup. Compare the successful runs' normalized
 exports and compare both CPUs; no U1 or historical output is a smoke oracle.
-The same job submits a separate prepared plate with two binary mesh handles
-and a layer-height override, and refuses it before worker launch when one
-handle is missing. The single-box retries remain the repeatability control.
+The same job installs the SDK and local Orca tarballs offline into a fresh
+project. That caller submits a prepared plate with two mesh handles and a
+layer-height override, and refuses both a missing handle and a changed
+worker before launch. The single-box retries remain the repeatability control.
 
 Keep downstream patches within the [isolated build scope of #19](https://github.com/prism3d-app/prism3d-slicer/issues/19):
 only make changes necessary for WASM compatibility, without modifying

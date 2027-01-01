@@ -80,6 +80,7 @@ class ProofSelection(unittest.TestCase):
     def test_native_replays_follow_engine_inputs_not_documentation(self):
         for path, expected in (
             ("engines/orca-adapter/consumer.ts", ["orca-sdk"]),
+            ("tools/ci/build-orca-handoff.sh", ["orca-sdk"]),
             ("engines/orca-adapter/upstream.sha256", ["orca-sdk"]),
             ("engines/orca/inputs.py", ["orca-sdk"]),
             ("qualification/resources/fixtures.mjs", ["orca-sdk"]),

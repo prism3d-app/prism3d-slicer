@@ -1,0 +1,22 @@
+{
+  "name": "@prism3d/slicer-orca",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local browser adapter for the reviewed Prism3D OrcaSlicer WASM build",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prism3d-app/prism3d-slicer.git",
+    "directory": "engines/orca-adapter"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./assets/catalog.json": "./assets/catalog.json",
+    "./assets/plate.wasm": "./assets/plate.wasm",
+    "./assets/browser.worker.js": "./assets/browser.worker.js"
+  }
+}
