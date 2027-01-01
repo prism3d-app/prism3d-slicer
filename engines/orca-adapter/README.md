@@ -93,6 +93,38 @@ within the normal time and memory limits. Confirm each worker closes on
 success or refusal, no file handle survives disposal and the caller's input
 stays unchanged.
 
+The smoke also validates a two-object prepared plate with two distinct binary
+mesh handles and a layer height override through the same packed SDK. It
+refuses the missing-handle case and slices the complete plate on a fresh
+worker. The single-box comparison input and the native reference are unchanged.
+
+### Slice a prepared plate from files
+
+For local development, run this from the repository root after the WASM
+build above, with Node.js and Playwright Chromium available:
+
+```sh
+bunx playwright install chromium
+bun run build:browser
+example=$(mktemp -d)
+node engines/orca-adapter/example-plate.mjs "$example"
+node engines/orca-adapter/slice-plate.mjs "$example/plate.json" "$example/result.gcode" \
+  "tall=$example/tall.f32" "short=$example/short.f32"
+```
+
+The JSON has `index` (a zero-based row in the reviewed catalog), `plate` and
+`overrides` from the [plate contract](../../docs/plate-protocol.md). Each mesh
+argument maps a handle referenced by the plate to a binary file of unindexed
+XYZ triangles (nine little-endian float32 values per triangle), not an STL or
+3MF file. The runner verifies the reviewed artifacts before launching
+Chromium offline. It writes only a verified complete result to a new file
+and prints the recipe, output digest, estimates and warnings. An SDK refusal
+doesn't create a result file. The same adapter restrictions and default
+budgets apply; this is a development example, not a packaged engine, server
+endpoint, or supported printing workflow.
+
+### Diagnostic and qualification replays
+
 `orca-sdk-diagnostics-native` runs the existing 33-worker matrix manually:
 seven small cases with retries, the wide fixture, bounds and refusal cases,
 warnings, and cancellation. It still fails on mismatches against the

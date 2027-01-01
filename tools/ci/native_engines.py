@@ -77,7 +77,7 @@ def orca(report, arch):
     """Compare SDK smoke semantics across hosts, not raw timestamps or running times."""
     if (
         report.keys() != {*ORCA_LOG_FIELDS, "status", "variant", "browser", "jobs", "refusal"}
-        or type(report["closed"]) is not int or report["closed"] != 3
+        or type(report["closed"]) is not int or report["closed"] != 4
         or type(report["peakBytes"]) is not int or report["peakBytes"] <= 0
     ):
         raise ValueError("invalid Orca smoke report")

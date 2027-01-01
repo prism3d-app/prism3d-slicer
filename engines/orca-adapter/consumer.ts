@@ -16,6 +16,9 @@ interface Example {
   mode?: "cancel" | "conformance" | "wrong-worker" | "unsupported" | "wrong-tool" | "stale" | "paint";
 }
 
+type PreparedInput = { plate: unknown; overrides: unknown };
+type HostOptions = Pick<Example, "index" | "limit" | "scratchLimit" | "mode">;
+
 // Measure the caller's bytes independently of the SDK's internal result checks.
 async function sha256(bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -51,7 +54,7 @@ function input(example: Example, { selection }: EngineDescription) {
     distributionId: selection.distribution.id, machine: {}, filaments: materials.map(() => ({})), local: {},
     process: mode === "unsupported" ? { post_process: "refuse" } : example.layer !== undefined ? { layer_height: example.layer } : {},
   };
-  return { protocol: 1, plate, overrides };
+  return { plate, overrides };
 }
 
 function failure(err: unknown) {
@@ -60,8 +63,8 @@ function failure(err: unknown) {
   throw err;
 }
 
-async function host(pins: Pins, example: Example) {
-  const { index, limit = defaultOutput, scratchLimit = 8 * 1024 ** 2, mode } = example;
+async function host(pins: Pins, options: HostOptions) {
+  const { index, limit = defaultOutput, scratchLimit = 8 * 1024 ** 2, mode } = options;
   const catalogBytes = await verified("/catalog.json", pins.catalog);
   const selected = await select(pins, catalogBytes, index, limit);
   const evidence = new MessageChannel();
@@ -98,17 +101,44 @@ async function host(pins: Pins, example: Example) {
   };
 }
 
-async function prepare(client: ReturnType<typeof createClient>, example: Example, options: JobOptions) {
+async function prepare(
+  client: ReturnType<typeof createClient>,
+  options: JobOptions,
+  prepared: (description: EngineDescription) => PreparedInput,
+  afterValidate?: () => void,
+) {
   const listed = await client.request(JSON.stringify({ protocol: 1, id: "list", op: "describe" }));
   if (listed.op !== "describe") throw Error("Expected description");
-  const common = input(example, listed.description);
+  const common = { protocol: 1, ...prepared(listed.description) };
   const selection = listed.description.selection;
   const validate = JSON.stringify({ ...common, id: "check", op: "validate", selection });
   const checked = await client.request(validate, options);
   if (checked.op !== "validate") throw Error("Expected validation");
-  if (example.mode === "stale") example.transforms[0]![3]! += 1;
+  afterValidate?.();
   const control = JSON.stringify({ ...common, id: "slice", op: "slice", recipe: checked.recipe });
   return { control, recipe: checked.recipe };
+}
+
+async function slice(
+  client: ReturnType<typeof createClient>,
+  options: JobOptions,
+  prepared: (description: EngineDescription) => PreparedInput,
+  example?: Example,
+) {
+  const { control, recipe } = await prepare(client, options, prepared, () => {
+    if (example?.mode === "stale") example.transforms[0]![3]! += 1;
+  });
+  const done = await client.request(control, options);
+  if (done.op !== "slice") throw Error("Expected slice");
+  if (example?.bulk) console.debug("orca-memory:download");
+  let blob: Blob;
+  try {
+    blob = done.file.download();
+  } finally {
+    done.file.dispose();
+  }
+  const artifact = await download(blob, recipe, done.result, example?.bulk);
+  return { ...artifact, result: done.result, estimates: done.estimates };
 }
 
 const phases = new Map([[30, "process"], [85, "export"], [100, "transfer"]]);
@@ -135,24 +165,33 @@ async function attempt(pins: Pins, example: Example) {
     if (mode === "cancel" && event.op === "progress" && event.percent >= 40) controller.abort();
   };
   try {
-    const { control, recipe } = await prepare(client, example, options);
-    const done = await client.request(control, { ...options, signal: controller.signal, onEvent });
-    if (done.op !== "slice") throw Error("Expected slice");
-    if (example.bulk) console.debug("orca-memory:download");
-    let blob: Blob;
-    try {
-      blob = done.file.download();
-    } finally {
-      done.file.dispose();
-    }
-    const artifact = await download(blob, recipe, done.result, example.bulk);
+    const row = await slice(client, { ...options, signal: controller.signal, onEvent },
+      description => input(example, description), example);
     const timing = { firstProgressMs, downloadMs: performance.now() - start };
-    return { events, budget, timing, ...artifact, result: done.result, estimates: done.estimates, evidence: await report };
+    return { events, budget, timing, ...row, evidence: await report };
   } catch (err) {
     return { events, budget, ...await failed(err) };
   } finally {
     close();
     if (before !== await sha256(mesh)) throw Error("Lost input");
+  }
+}
+
+// Standalone caller path. Neither the host selection nor the resource caps
+// come from the prepared plate. Meshes use the SDK's separate binary handles.
+async function slicePrepared(pins: Pins, index: number, prepared: PreparedInput, meshes: NonNullable<JobOptions["meshes"]>) {
+  const { client, close } = await host(pins, { index });
+  const events: SliceEvent[] = [];
+  const options = { meshes, timeoutMs: 60_000, onEvent: (event: SliceEvent) => events.push(event) };
+  try {
+    const row = await slice(client, options, () => ({
+      plate: prepared.plate, overrides: prepared.overrides,
+    }));
+    return { ...row, events };
+  } catch (err) {
+    return { failure: failure(err), sdkReason: err instanceof SliceError ? err.reason : undefined, events };
+  } finally {
+    close();
   }
 }
 
@@ -163,4 +202,4 @@ async function download(blob: Blob, recipe: SliceRecipe, result: SliceResult, bu
   return bulk ? { output } : { gcode: new TextDecoder("utf-8", { fatal: true }).decode(output) };
 }
 
-Object.assign(window, { attempt });
+Object.assign(window, { attempt, slicePrepared });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { preparedPlateFixture } from "../../qualification/resources/prepared-plate.mjs";
 
 // Exercise the packed caller without an engine build. The only permitted
 // worker is a synthetic refusal after the wrong-module check.
@@ -41,6 +42,7 @@ export async function checkOrcaClient(browser) {
     assert.deepEqual(reads, ["/", "/consumer.js", "/catalog.json", "/catalog.json", "/catalog.json", "/plate.wasm"]
       .map(path => origin + path));
     await checkEngineTimeout(page, origin, pins.catalog, run);
+    await checkPrepared(page, origin, pins.catalog);
     console.log("Packed Orca client: verified refusals and distinguished engine diagnostics from SDK deadlines offline");
   } finally {
     await page.close();
@@ -69,4 +71,46 @@ async function checkEngineTimeout(page, origin, catalog, run) {
   assert.equal(row.result, undefined);
   assert.equal(row.sdkReason, "engine");
   assert.equal(row.failure, "timeout");
+}
+
+async function checkPrepared(page, origin, catalog) {
+  const { input, meshes } = preparedPlateFixture();
+  const module = "synthetic prepared plate module";
+  const worker = `
+    onmessage = async ({ data }) => {
+      if (!data.control) return;
+      const { id, protocol, plate, recipe, settings } = JSON.parse(data.control);
+      const readHeight = mesh => Math.max(...Array.from(new Float32Array(mesh)).filter((_, i) => i % 3 === 2));
+      const output = new TextEncoder().encode(
+        [plate.id, plate.objects[1].parts[0].transform[3], settings.process.layer_height,
+         ...data.meshes.map(readHeight)].join(" "));
+      const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", output)).toHex();
+      const send = (event, output) => {
+        const control = JSON.stringify({ id, protocol, ...event });
+        postMessage(output ? { control, output } : { control }, output ? [output] : []);
+      };
+      send({ op: "progress", percent: 100 });
+      send({ op: "warning", code: "fixture", message: "Synthetic worker" });
+      send({ op: "complete", estimates: { seconds: 3, grams: 0.5 },
+             result: { recipe, output: { bytes: output.length, sha256 } } }, output.buffer);
+    };`;
+  await page.route(`${origin}/test.worker.js`, route => route.fulfill({ body: worker, contentType: "text/javascript" }));
+  await page.route(`${origin}/plate.wasm`, route => route.fulfill({ body: module }));
+  const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+  const pins = { catalog, wasm: sha(module), worker: sha(worker) };
+  const run = inputs => page.evaluate(([pins, { plate, overrides }, meshes]) =>
+    window.slicePrepared(pins, 0, { plate, overrides },
+      new Map(meshes.map(([handle, bytes]) => [handle, new Uint8Array(bytes)]))),
+  [pins, input, inputs.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
+  assert.deepEqual(await run(meshes.slice(0, 1)), { failure: "invalid-geometry", sdkReason: undefined, events: [] });
+  const [row] = await Promise.all([
+    run(meshes),
+    page.waitForEvent("worker").then(channel => channel.waitForEvent("close")),
+  ]);
+  assert.equal(row.failure, undefined);
+  assert.equal(row.gcode, "two-solids 35 0.15 3 1.5");
+  assert.equal(row.result.output.sha256, sha(row.gcode));
+  assert.deepEqual(row.estimates, { seconds: 3, grams: 0.5 });
+  assert.deepEqual(row.events.map(event => event.op), ["progress", "warning"]);
+  assert.equal(page.workers().length, 0);
 }
