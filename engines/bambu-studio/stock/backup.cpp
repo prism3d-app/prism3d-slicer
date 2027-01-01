@@ -8,7 +8,7 @@
 #include <thread>
 
 namespace {
-namespace fs = std::filesystem;
+namespace probe_fs = std::filesystem;
 using namespace std::chrono_literals;
 
 template<class Ready>
@@ -40,28 +40,28 @@ bool delivers_backup_notification()
     return result;
 }
 
-bool creates_and_removes_backup(const fs::path &root)
+bool creates_and_removes_backup(const probe_fs::path &root)
 {
-    fs::path backup;
+    probe_fs::path backup;
     bool created;
     {
         Slic3r::Model model;
         model.set_need_backup();
         backup = model.get_backup_path();
-        created = fs::is_directory(backup / "3D/Objects") &&
-            fs::is_directory(backup / "Metadata") && fs::is_regular_file(backup / "lock.txt");
+        created = probe_fs::is_directory(backup / "3D/Objects") &&
+            probe_fs::is_directory(backup / "Metadata") && probe_fs::is_regular_file(backup / "lock.txt");
     }
 
     const auto relative = backup.lexically_relative(root);
-    return drain_backup_tasks_until([&] { return !fs::exists(backup); }) && created &&
+    return drain_backup_tasks_until([&] { return !probe_fs::exists(backup); }) && created &&
         relative.begin() != relative.end() && *relative.begin() == "bamboo_model";
 }
 }
 
 int main()
 {
-    const fs::path root = "/tmp/bambu-backup-probe";
-    if (!fs::create_directory(root))
+    const probe_fs::path root = "/tmp/bambu-backup-probe";
+    if (!probe_fs::create_directory(root))
         return 1;
     Slic3r::set_temporary_dir(root.string());
     Slic3r::set_backup_interval(0);
@@ -73,6 +73,6 @@ int main()
         std::fputs("Bambu model backup directory did not complete its lifecycle\n", stderr);
         return 3;
     }
-    fs::remove_all(root);
+    probe_fs::remove_all(root);
     std::puts("Stock Bambu backup worker delivered its callback and cleaned up a private model directory");
 }
