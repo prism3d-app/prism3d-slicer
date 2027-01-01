@@ -1,7 +1,10 @@
-"""Reference-only CLI replay of one fixed prepared box; no application or SDK."""
+"""Independent CLI replay and optional comparison of one fixed prepared box."""
 
+import base64
+import binascii
 import configparser
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -24,6 +27,9 @@ PRESETS = [
     "--material-profile", "Prusament PLA @MINIIS",
 ]
 LIMIT = 512 << 10
+COMPARISON_LIMIT = 3 << 20
+REVISION = "9d6d12461f0ac466fa3f923a266a6ba818ef464a"
+FORMATS = {"gcode": "--no-binary-gcode", "bgcode": "--binary-gcode"}
 
 
 def sha(data):
@@ -83,7 +89,7 @@ def verify_settings(raw):
     settings = config(raw)
     expected = {"printer_model": "MINIIS", "nozzle_diameter": "0.4", "layer_height": "0.2"}
     if any(settings.get(key) != value for key, value in expected.items()):
-        raise ValueError("Native profile resolution did not select the fixed fixture settings")
+        raise ValueError("Profile resolution did not select the fixed fixture settings")
     if settings.get("post_process", "").strip('" '):
         raise ValueError("Native fixture cannot run external post-processing")
     return dict(settings)
@@ -100,15 +106,41 @@ def gcode_lines(data):
 
 
 def result_ascii(data):
+    return inspect_gcode(data)[0]
+
+
+def inspect_gcode(data):
     lines = gcode_lines(data)
     layers = lines.count(";LAYER_CHANGE")
     footer = [line for line in lines if line.startswith("; estimated printing time")]
     if layers != 15 or not footer or not any(re.match(r"G1 .* E[0-9.]", line) for line in lines):
-        raise ValueError("Missing expected native layers, estimates or extrusion")
+        raise ValueError("Missing expected layers, estimates or extrusion")
+    commands = [line for line in lines if line and not line.startswith(";")]
     return {
         "layers": layers, "estimates": footer,
-        "commandSha256": sha("\n".join(line for line in lines if line and not line.startswith(";")).encode()),
-    }
+        "commandSha256": sha("\n".join(commands).encode()),
+    }, commands, motions(lines)
+
+
+def motions(lines):
+    layer = 0
+    path = []
+    for line in lines:
+        if line == ";LAYER_CHANGE":
+            layer += 1
+        command = " ".join(line.partition(";")[0].split())
+        # Preserve move arguments and modal changes; ignore metadata/comments,
+        # but do not round numbers or reorder commands.
+        if re.match(r"(?:G[0123]|G1[01]|G2[01]|G2[89]|G9[012]|M8[23])(?: |$)", command):
+            path.append([layer, command])
+    return path
+
+
+def decode(output, env):
+    if not bounded(output).startswith(b"GCDE"):
+        raise ValueError("Expected binary G-code")
+    log = cli(["/usr/local/bin/bgcode", str(output)], output.parent, env, "decode")
+    return bounded(output.with_suffix(".gcode")), log
 
 
 def invoke_formats(work, env):
@@ -124,27 +156,114 @@ def invoke_formats(work, env):
                             work, env, "resolved")}
     effective = bounded(settings)
     conf = verify_settings(effective)
-    reports = {}
-    for suffix, mode in (("gcode", "--no-binary-gcode"), ("bgcode", "--binary-gcode")):
+    reports, traces = {}, {}
+    for suffix, mode in FORMATS.items():
         folder = work / suffix
         folder.mkdir()
         output = folder / f"box.{suffix}"
         logs[suffix] = cli([str(CLI), "--datadir", str(data), "--load", str(settings), "--dont-arrange",
                             mode, "--export-gcode", "--output", str(output), str(FIXTURE)], folder, env, suffix)
         raw = bounded(output)
+        decoded = raw
         if suffix == "bgcode":
-            if not raw.startswith(b"GCDE"):
-                raise ValueError("Expected binary G-code")
-            logs["decoded"] = cli(["/usr/local/bin/bgcode", str(output)], folder, env, "decode")
-        decoded = raw if suffix == "gcode" else bounded(folder / "box.gcode")
-        reports[suffix] = {"bytes": len(raw), "sha256": sha(raw), **result_ascii(decoded)}
+            decoded, logs["decoded"] = decode(output, env)
+        metadata, commands, path = inspect_gcode(decoded)
+        reports[suffix] = {"bytes": len(raw), "sha256": sha(raw), **metadata}
+        traces[suffix] = (commands, path)
     warnings = {name: [line[:220] for line in log.splitlines()
                        if re.search(r"\b(?:warn(?:ing)?|error)\b", line, re.I)][:12] for name, log in logs.items()}
-    return reports, warnings, sha(effective), {key: conf[key] for key in ("printer_model", "nozzle_diameter", "layer_height")}
+    return reports, warnings, effective, conf, traces
+
+
+def download(job, suffix, pins):
+    receipt = job["result"]
+    selection = receipt["recipe"]["selection"]
+    expected = {
+        "format": suffix,
+        "target": {"printer": "MINIIS", "nozzleMicrons": 400},
+        "distribution": {"id": "prusa", "repository": "https://github.com/prusa3d/PrusaSlicer",
+                         "release": "2.9.8", "commit": REVISION},
+    }
+    if any(selection[key] != value for key, value in expected.items()):
+        raise ValueError("Wrong Prusa SDK fixture selection")
+    if (selection["profiles"]["catalogSha256"], selection["build"]["artifactSha256"],
+            selection["build"]["adapterSha256"]) != (PROFILE, pins["wasm"], pins["worker"]):
+        raise ValueError("Changed Prusa SDK profile or build pins")
+    try:
+        raw = base64.b64decode(job["data"], validate=True)
+    except binascii.Error as error:
+        raise ValueError("Invalid SDK output encoding") from error
+    if not 0 < len(raw) <= LIMIT or receipt["output"] != {"bytes": len(raw), "sha256": sha(raw)}:
+        raise ValueError("Browser bytes disagree with the SDK receipt")
+    return raw
+
+
+def first_difference(native, browser):
+    for n, (left, right) in enumerate(itertools.zip_longest(native, browser), 1):
+        if left != right:
+            return {"ordinal": n, "native": left, "browser": right}
+    return None
+
+
+def browser_inputs(stream):
+    wire = stream.read(COMPARISON_LIMIT + 1)
+    if not 0 < len(wire) <= COMPARISON_LIMIT:
+        raise ValueError("Missing or oversized SDK comparison capture")
+    data = json.loads(wire)
+    if data.get("scope") != "prusa-mini-packed-sdk":
+        raise ValueError("Unexpected SDK comparison capture")
+    settings = data["settings"].encode()
+    pins = data["pins"]
+    if not 0 < len(settings) <= LIMIT or sha(settings) != pins["settings"]:
+        raise ValueError("Changed SDK settings capture")
+    return data, verify_settings(settings)
+
+
+def compare_formats(data, reports, traces, work, env):
+    outcome = {}
+    for suffix in FORMATS:
+        job = data[suffix]
+        raw = download(job, suffix, data["pins"])
+        if suffix == "bgcode":
+            output = work / "browser.bgcode"
+            output.write_bytes(raw)
+            decoded, _ = decode(output, env)
+        else:
+            decoded = raw
+        metadata, commands, path = inspect_gcode(decoded)
+        native_commands, native_path = traces[suffix]
+        outcome[suffix] = {
+            "receipt": job["result"],
+            **metadata,
+            "commands": {"native": len(native_commands), "browser": len(commands),
+                         "firstDifference": first_difference(native_commands, commands)},
+            "motions": {"native": len(native_path), "browser": len(path),
+                        "firstDifference": first_difference(native_path, path)},
+            "estimatesMatch": metadata["estimates"] == reports[suffix]["estimates"],
+        }
+    return outcome
+
+
+def compare_browser(stream, native_settings, reports, traces, work, env):
+    data, settings = browser_inputs(stream)
+    changed = sorted(key for key in native_settings.keys() | settings.keys()
+                     if native_settings.get(key) != settings.get(key))
+    formats = compare_formats(data, reports, traces, work, env)
+    match = not changed and all(
+        row["commands"]["firstDifference"] is None and row["motions"]["firstDifference"] is None
+        and row["estimatesMatch"] for row in formats.values()
+    )
+    return {
+        "status": "match" if match else "mismatch",
+        "chromium": data["chromium"], "browserPins": data["pins"],
+        "settingsComparison": {"native": len(native_settings), "browser": len(settings), "changedKeys": changed},
+        "formats": formats,
+    }
 
 
 def main():
-    if len(sys.argv) != 1:
+    comparison = sys.argv[1:] == ["--compare-sdk"]
+    if len(sys.argv) != 1 and not comparison:
         raise ValueError("This replay accepts no caller files or profiles")
     check_sandbox()
     check_limits()
@@ -153,18 +272,22 @@ def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
         work = Path(temp)
         env = {"PATH": "/usr/bin:/bin", "HOME": temp, "TMPDIR": temp, "LC_ALL": "C"}
-        reports, warnings, effective, settings = invoke_formats(work, env)
+        reports, warnings, effective, settings, traces = invoke_formats(work, env)
+        compared = compare_browser(sys.stdin.buffer, settings, reports, traces, work, env) if comparison else {}
     print(json.dumps({
-        "scope": "prusa-native-standalone-reference", "status": "captured-not-compared",
-        "platform": platform.machine(), "revision": "9d6d12461f0ac466fa3f923a266a6ba818ef464a",
+        "scope": "prusa-mini-sdk-native-comparison" if comparison else "prusa-native-standalone-reference",
+        "status": "captured-not-compared", "platform": platform.machine(), "revision": REVISION,
         "executableSha256": sha(CLI.read_bytes()), "catalogSha256": PROFILE, "fixtureSha256": BOX,
-        "toolchainSha256": sha(Path("/toolchain.tsv").read_bytes()), "effectiveSettingsSha256": effective,
-        "settings": settings, "reports": reports, "diagnostics": warnings,
+        "toolchainSha256": sha(Path("/toolchain.tsv").read_bytes()), "effectiveSettingsSha256": sha(effective),
+        "settings": {key: settings[key] for key in ("printer_model", "nozzle_diameter", "layer_height")},
+        "reports": reports, "diagnostics": warnings, **compared,
     }))
+    if compared.get("status") == "mismatch":
+        sys.exit("Prusa MINI comparison differs; see the evidence above")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Prusa native reference: {error}")

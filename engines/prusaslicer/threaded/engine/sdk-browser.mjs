@@ -6,7 +6,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-assert.equal(process.argv.length, 3, "expected one local artifact directory");
+const capture = process.argv[3] === "--comparison-input";
+assert.equal(process.argv.length, capture ? 4 : 3, "expected one local artifact directory");
 const root = process.argv[2];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const hostFiles = ["sdk-consumer.js", "sdk.worker.js", "prusa-slicer.mjs", "prusa-slicer.wasm"];
@@ -75,7 +76,7 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ serviceWorkers: "block" });
   const settings = await inFreshPage(context, () => globalThis.resolveFixture());
-  const run = format => inFreshPage(context, args => globalThis.exercise(...args), [pins, format, settings, [...positions]]);
+  const run = format => inFreshPage(context, args => globalThis.exercise(...args), [pins, format, settings, [...positions], capture]);
   const ascii = await run("gcode");
   const binary = await run("bgcode");
   assert.deepEqual(ascii.pins, binary.pins);
@@ -93,7 +94,11 @@ try {
   assert.equal(report.gcode.estimates.seconds, 168);
   assert.equal(report.bgcode.magic, "GCDE");
   assert.deepEqual(denied, []);
-  console.log(JSON.stringify({ scope: "prusa-mini-packed-sdk", chromium: browser.version(), ...report }));
+  // Only the parent comparison process reads the bounded raw fixture bytes.
+  console.log(JSON.stringify({
+    scope: "prusa-mini-packed-sdk", chromium: browser.version(), ...report,
+    ...(capture ? { settings } : {}),
+  }));
 } finally {
   server.close();
   await browser?.close();

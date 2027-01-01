@@ -2,8 +2,9 @@
 # Compile and test the fixed, disposable Prusa headless browser fixture.
 set -eu
 case "$#:${1:-}" in
-    0:) driver=browser.mjs; deadline=100 ;;
-    1:--sdk) driver=sdk-browser.mjs; deadline=180 ;;
+    0:) driver=browser.mjs; deadline=100; set -- ;;
+    1:--sdk) driver=sdk-browser.mjs; deadline=180; set -- ;;
+    1:--comparison-input) driver=sdk-browser.mjs; deadline=180 ;;
     *) exit 2 ;;
 esac
 unset DOCKER_CONTEXT BUILDX_BUILDER
@@ -40,4 +41,4 @@ docker run --platform "linux/$arch" --rm --pull never --network none --read-only
     -v "$work/browser.mjs:/project/browser.mjs:ro" \
     -v "$work/cli.mjs:/project/cli.mjs:ro" \
     -v "$work/assets:/assets:ro" -w /project "$image" \
-    timeout "$deadline" node browser.mjs /assets
+    timeout "$deadline" node browser.mjs /assets "$@"
