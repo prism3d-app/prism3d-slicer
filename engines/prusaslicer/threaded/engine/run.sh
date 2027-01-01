@@ -24,12 +24,17 @@ chmod a+r "$work/assets/box.stl"
 if [ "$driver" = sdk-browser.mjs ]; then
     sh "$here/engine/build-sdk-fixture.sh" "$work/assets" >&2
 fi
+# pwuser runs the browser, even when the checkout was installed with a
+# private umask. Stage copies rather than chmod shared package-cache files.
+mkdir "$work/node_modules"
+cp -RL node_modules/playwright node_modules/playwright-core "$work/node_modules/"
+chmod -R a+rX "$work/assets" "$work/node_modules"
 image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 docker pull --platform "linux/$arch" "$image" >&2
 docker run --platform "linux/$arch" --rm --pull never --network none --read-only \
     --user pwuser --tmpfs /tmp:rw,size=128m --memory=2g --memory-swap=2g --cpus=2 \
     --pids-limit=128 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp \
-    -v "$PWD/node_modules:/project/node_modules:ro" \
+    -v "$work/node_modules:/project/node_modules:ro" \
     -v "$PWD/$here/engine/$driver:/project/browser.mjs:ro" \
     -v "$PWD/$here/engine/cli.mjs:/project/cli.mjs:ro" \
     -v "$work/assets:/assets:ro" -w /project "$image" \
