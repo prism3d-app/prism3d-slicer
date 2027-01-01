@@ -9,6 +9,13 @@ import {
 type BuildPins = Omit<Digests, "settings">;
 const control = (op: string, id: string, fields = {}) => JSON.stringify({ protocol: 1, op, id, ...fields });
 
+function selectionKey(selection: unknown) {
+  return JSON.stringify(selection, (_, value: unknown) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+      : value);
+}
+
 async function resolveSettings(vendor: Uint8Array<ArrayBuffer>) {
   if (await digest(vendor) !== catalogSha) throw Error("Changed Prusa profile catalog");
   const { bytes } = await invoke({
@@ -27,6 +34,7 @@ async function resolveSettings(vendor: Uint8Array<ArrayBuffer>) {
 
 function sourceFor(candidate: Candidate, selected: Awaited<ReturnType<typeof select>>) {
   const { catalog, description } = selected;
+  const expected = selectionKey(description.selection);
   let workers = 0;
   const source: EngineSource = {
     async profiles(selection, signal) {
@@ -44,7 +52,7 @@ function sourceFor(candidate: Candidate, selected: Awaited<ReturnType<typeof sel
     },
   };
   function authorize(selection: typeof description.selection) {
-    if (JSON.stringify(selection) !== JSON.stringify(description.selection)) throw Error("Changed Prusa selection");
+    if (selectionKey(selection) !== expected) throw Error("Changed Prusa selection");
   }
   return { client: createClient(description, source), description, workers: () => workers };
 }
