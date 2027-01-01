@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { binaryStl, boxFixture, scaleFixtures } from "../../qualification/resources/fixtures.mjs";
 import { inspectOutput } from "../../qualification/resources/full/check.mjs";
+import { preparedPlateFixture } from "../../qualification/resources/prepared-plate.mjs";
 
 const platform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 assert.equal(platform, process.argv[2], "wrong Playwright platform");
@@ -227,6 +228,27 @@ async function smokeCases(job) {
   return { first, refused, retry };
 }
 
+async function checkPreparedPlate(page) {
+  const { input, meshes } = preparedPlateFixture();
+  const slice = inputs => page.evaluate(([pins, { index, plate, overrides }, meshes]) =>
+    window.slicePrepared(pins, index, { plate, overrides },
+      new Map(meshes.map(([handle, bytes]) => [handle, new Uint8Array(bytes)]))),
+  [pins, input, inputs.map(([handle, bytes]) => [handle, Array.from(bytes)])]);
+
+  // A missing mesh fails SDK validation without starting a worker or returning a file.
+  assert.deepEqual(await slice(meshes.slice(0, 1)), { failure: "invalid-geometry", sdkReason: undefined, events: [] });
+  const row = await slice(meshes);
+  assert.equal(row.failure, undefined);
+  assert.equal(row.events.filter(e => e.op === "progress").at(-1)?.percent, 100);
+  assert.equal(hash(row.gcode), row.result.output.sha256);
+  assert.equal(Buffer.byteLength(row.gcode), row.result.output.bytes);
+  assert.equal(row.result.recipe.selection.target.printer, "Generic Marlin Printer");
+  assert.match(row.gcode, /^; layer_height = 0\.15$/m);
+  assert.match(row.gcode, /^; EXECUTABLE_BLOCK_END$/m);
+  assert.match(row.gcode, /^; total layers count = \d+$/m);
+  console.error("prepared two-mesh plate", row.result.output.bytes);
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ offline: true });
@@ -250,23 +272,28 @@ try {
   });
   await page.goto(origin + "/");
   let launches = 0;
+  async function workerClosed() {
+    launches++;
+    assert.equal(closed.length, launches);
+    await closed.at(-1);
+    assert.equal(page.workers().length, 0);
+  }
   async function job(name, options = {}) {
     const example = { ...base, ...options, name };
     const start = performance.now();
     const row = await invoke(page, example);
     row.elapsedMs = performance.now() - start;
-    if (row.loaded || row.result) {
-      launches++;
-      assert.equal(closed.length, launches);
-      await closed.at(-1);
-      assert.equal(page.workers().length, 0);
-    }
+    if (row.loaded || row.result) await workerClosed();
     if (row.result) row.placed = example.transforms.map(transform => placedDigest(example.points, transform));
     console.error(name, row.failure ?? row.result.output.bytes, row.evidence?.conformance ?? "", await memory("current"));
     if (example.bulk) console.error("bulk", row.digest, row.layers, row.evidence?.capacity, row.evidence?.scratchBytes);
     return row;
   }
   const cases = await (suite === "smoke" ? smokeCases(job) : diagnosticCases(job));
+  if (suite === "smoke") {
+    await checkPreparedPlate(page);
+    await workerClosed();
+  }
   const peak = await memory("peak");
   assert.ok(peak > 0 && peak <= await memory("max"));
   await Promise.all(closed);

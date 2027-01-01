@@ -128,7 +128,7 @@ class NativeReplays(unittest.TestCase):
         return {
             "platform": "linux/amd64", "status": "smoke-pass", "variant": "upstream",
             "artifacts": self.reviewed_artifacts(), "clientSha256": "5" * 64, "buildSha256": "8" * 64,
-            "browser": "fixture", "peakBytes": 123, "closed": 3, "jobs": {"generic": row},
+            "browser": "fixture", "peakBytes": 123, "closed": 4, "jobs": {"generic": row},
             "refusal": {"failure": "limit", "refusedOutput": 42},
         }
 

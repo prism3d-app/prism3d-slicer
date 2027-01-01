@@ -303,7 +303,7 @@ class SmokeEvidence(unittest.TestCase):
             "loaded": True, "failure": "limit", "budget": {**capacity.STANDARD, "outputBytes": size - 1},
             "evidence": {"refusedOutput": size, "refusedGrowth": 0},
         }
-        self.capture = {"closed": 3, "pins": pins, "first": first, "retry": retry, "refused": refused}
+        self.capture = {"closed": 4, "pins": pins, "first": first, "retry": retry, "refused": refused}
 
     @staticmethod
     def change_output(row, gcode):

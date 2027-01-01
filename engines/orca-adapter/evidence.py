@@ -149,7 +149,7 @@ def smoke_refusal(row, output_size):
 
 
 def smoke(capture, catalog):
-    require(capture["closed"] == 3, "incomplete smoke worker lifecycle")
+    require(capture["closed"] == 4, "incomplete smoke worker lifecycle")
     first, retry = capture["first"], capture["retry"]
     target = catalog["targets"][3]
     require(target["printer"] == "Generic Marlin Printer", "wrong generic smoke target")
