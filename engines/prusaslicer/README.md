@@ -92,8 +92,9 @@ relocatable objects still reference `PrintObject::make_perimeters` and
 `GCodeGenerator::do_export` without defining them. Compatible dependencies,
 the remaining translation units and a complete link still need evidence.
 
-There is no independent native reference or browser replay for these
-objects. The original RNG discrepancy remains unresolved. Safe template
+The [separate native CLI replay](#independent-native-cli-replay) does not
+execute these object files or provide a browser result. The original RNG
+discrepancy remains unresolved. Safe template
 handling, output and scratch limits without modifying the exporter,
 configuration and plan comparisons, warning and estimate parity, time and
 memory budgets, cancellation and recovery all remain blocking.
@@ -101,6 +102,38 @@ See [SLC-0003](../../docs/adr/0003-native-reference.md). No publication,
 printer use or enablement. Retain the upstream [AGPL license](https://github.com/prusa3d/PrusaSlicer/blob/9d6d12461f0ac466fa3f923a266a6ba818ef464a/LICENSE)
 and notices; dependency and profile rights and corresponding source still
 require review before redistribution.
+
+## Independent native CLI replay
+
+For [#13](https://github.com/prism3d-app/prism3d-slicer/issues/13), build the
+upstream command-line executable for Linux directly from the same pinned
+release. No Slicer adapter, desktop UI, downstream kernel patch, or prior
+output lock is used. The recipe builds against the signed Debian snapshot
+and the upstream-pinned CGAL and LibBGCode inputs. Its Z3 CMake file describes
+the system library, without changing PrusaSlicer source.
+
+Run from the repository root with Node, Python 3.11+, curl and a local native
+Docker/BuildKit daemon:
+
+```sh
+python3 -B -m engines.prusaslicer.reference.run
+```
+
+`PRUSA_REFERENCE_INPUTS` can point at a directory of already downloaded
+`source.tgz`, `heatshrink.zip`, `bgcode.zip`, `nanosvg.zip`, and `cgal.zip`.
+Each archive is verified even on the local path. The manual `Engine replay`
+option `prusa-native-reference` runs this same command on native AMD64.
+
+The disposable container has no network, no host files and bounded CPU,
+memory, scratch, output and time. It runs only the repository's box fixture
+and one declared stock 0.4 mm / 0.20 mm / PLA profile tuple. The CLI saves
+its own resolved settings; the harness refuses unexpected settings and
+external post-processing before passing them back for slicing. Run the
+native exporter for both formats and decode BGCODE with the pinned upstream
+converter. Report native executable, input and output digests, observed
+layers and estimates. No toolpath leaves the test container. This is
+independent native evidence to compare against a future browser build,
+not the browser candidate, an executor package, or printer approval.
 
 ## Historical experiments only
 

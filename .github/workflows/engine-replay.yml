@@ -15,6 +15,7 @@ on:
           - orca-reference-native
           - prusa-stock-native
           - orca-generic-comparison
+          - prusa-native-reference
           - bambu-release
           - snapmaker-release
           - elegoo-release
