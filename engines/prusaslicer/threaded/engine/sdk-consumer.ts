@@ -19,7 +19,7 @@ function selectionKey(selection: unknown) {
 async function resolveSettings(vendor: Uint8Array<ArrayBuffer>) {
   if (await digest(vendor) !== catalogSha) throw Error("Changed Prusa profile catalog");
   const { bytes } = await invoke({
-    args: ["--datadir", "/data", "--printer-profile", machine, "--print-profile", process,
+    args: ["--datadir", "/data", "--threads", "2", "--printer-profile", machine, "--print-profile", process,
       "--material-profile", filament, "--save", "/effective.ini"],
     inputs: { [vendorPath]: vendor, "/data/PrusaSlicer.ini": vendorIni },
     output: "/effective.ini", maxBytes,
@@ -128,13 +128,15 @@ async function summarizeOutput(format: Format, done: Extract<Awaited<ReturnType<
   };
 }
 
-async function exercise(build: BuildPins, vendor: number[], positions: number[]) {
-  const settings = await resolveSettings(new Uint8Array(vendor));
-  const pins = { ...build, settings: await digest(settings) };
-  const mesh = new Uint8Array(positions);
-  const gcode = await exerciseFormat("gcode", pins, settings, mesh);
-  const bgcode = await exerciseFormat("bgcode", pins, settings, mesh);
-  return { pins, gcode, bgcode };
+async function resolveFixture() {
+  const vendor = await fetch("/PrusaResearch.ini");
+  if (!vendor.ok) throw Error("Missing Prusa profile catalog");
+  return resolveSettings(new Uint8Array(await vendor.arrayBuffer()));
 }
 
-Object.assign(globalThis, { exercise });
+async function exercise(build: BuildPins, format: Format, settings: string, positions: number[]) {
+  const pins = { ...build, settings: await digest(settings) };
+  return { pins, job: await exerciseFormat(format, pins, settings, new Uint8Array(positions)) };
+}
+
+Object.assign(globalThis, { resolveFixture, exercise });

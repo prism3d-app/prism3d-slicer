@@ -43,7 +43,7 @@ function outputMetadata(bytes: Uint8Array, format: Candidate["format"]) {
 function sliceFixture(format: Candidate["format"], settings: string, stl: Uint8Array, maxBytes: number) {
   const output = `/box.${format}`;
   return invoke({
-    args: ["--datadir", "/data", "--load", "/effective.ini", "--dont-arrange",
+    args: ["--datadir", "/data", "--load", "/effective.ini", "--dont-arrange", "--threads", "2",
       format === "bgcode" ? "--binary-gcode" : "--no-binary-gcode", "--export-gcode", "--output", output, "/box.stl"],
     inputs: { "/box.stl": stl, "/effective.ini": new TextEncoder().encode(settings) },
     output, maxBytes,
@@ -67,6 +67,7 @@ async function serve({ control, meshes }: { control: string; meshes: unknown }, 
     const stl = fixtureStl(job);
     if (!stl || await digest(stl) !== boxSha) return fail("unsupported", "Only the fixed MINI box is supported");
     if (await digest(settings) !== pins.settings) return fail("changed-settings", "Resolved preset bytes changed");
+    console.debug(`Prusa worker starting ${job.id} (${format})`);
     send({ ...base, op: "progress", percent: 0 });
     const { bytes, logs } = await sliceFixture(format, settings, stl, job.maxOutputBytes);
     warnings(logs, base);

@@ -265,6 +265,10 @@ wrong-format recipe do not start a worker. Each format cancels on the
 first worker event, then retries with a fresh worker and checks that the
 returned bytes match the SDK receipt.
 
+Each format runs in a fresh browser page. Prusa is limited to two slicing
+threads. The browser loads only the fixture assets from loopback inside
+the network-disabled container so nested pthreads can fetch their scripts.
+
 This harness verifies ASCII output and recognizes the binary format by
 its magic. It does not yet independently decode the binary output, compare
 effective options and toolpaths against native, or test other profiles.
