@@ -24,8 +24,10 @@ RUN --network=none --mount=type=bind,source=vendor.AppImage,target=/vendor.AppIm
 
 FROM runtime
 COPY --from=extract /app /app
-COPY reference.py /reference.py
-COPY box.stl /in/box.stl
+# The host stages files in a private directory with umask 077. The
+# container reads these fixed public inputs without inheriting that mode.
+COPY --chmod=0444 reference.py /reference.py
+COPY --chmod=0444 box.stl /in/box.stl
 # Keep cwd away from writable scratch (including for ELF loader search paths).
 WORKDIR /app
 USER 65534:65534
