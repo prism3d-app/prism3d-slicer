@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [root] = process.argv.slice(2);
+assert.equal(process.argv.length, 3, "expected the locally built probe directory");
+const origin = "https://prusa-threaded.invalid";
+const names = ["probe.mjs", "probe.wasm"];
+const assets = new Map(await Promise.all(names.map(async name => [name, await readFile(join(root, name))])));
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+
+async function runProbe() {
+  if (!globalThis.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
+    throw Error("The browser does not provide shared memory");
+  }
+  const { default: create } = await import("/probe.mjs");
+  const messages = [];
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error("oneTBB never completed")), 15_000);
+    create({
+      print: line => messages.push(line),
+      printErr: line => messages.push(line),
+      onExit(code) {
+        clearTimeout(timeout);
+        resolve({ code, messages });
+      },
+      onAbort(reason) {
+        clearTimeout(timeout);
+        reject(Error(String(reason)));
+      },
+    }).catch(error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
+
+const browser = await chromium.launch();
+try {
+  const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
+  const unexpected = [];
+  const headers = {
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'",
+  };
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin && route.request().method() === "GET") {
+      if (url.pathname === "/" || url.pathname === "/nonisolated") return route.fulfill({
+        body: "<!doctype html><title>Disposable native thread probe</title>", contentType: "text/html",
+        headers: url.pathname === "/" ? headers : {},
+      });
+      const bytes = assets.get(url.pathname.slice(1));
+      if (bytes) return route.fulfill({
+        body: bytes, headers,
+        contentType: url.pathname.endsWith(".wasm") ? "application/wasm" : "text/javascript",
+      });
+    }
+    unexpected.push(url.href);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  await page.goto(`${origin}/nonisolated`);
+  await assert.rejects(page.evaluate(runProbe), /does not provide shared memory/);
+  await page.goto(`${origin}/`);
+  const outcome = await page.evaluate(runProbe);
+  assert.deepEqual(unexpected, []);
+  assert.equal(outcome.code, 0, outcome.messages.join("\n"));
+  assert.ok(outcome.messages.includes("oneTBB dispatched two distinct pthreads"));
+  console.log(JSON.stringify({
+    scope: "prusa-threading-dependency-only", chromium: browser.version(),
+    separatePthreads: true, crossOriginIsolationRequired: true,
+    artifacts: Object.fromEntries([...assets].map(([file, bytes]) => [file, hash(bytes)])),
+  }));
+} finally {
+  await browser.close();
+}

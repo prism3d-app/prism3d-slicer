@@ -16,6 +16,7 @@ on:
           - prusa-stock-native
           - orca-generic-comparison
           - prusa-native-reference
+          - prusa-threaded-probe
           - bambu-release
           - snapmaker-release
           - elegoo-release

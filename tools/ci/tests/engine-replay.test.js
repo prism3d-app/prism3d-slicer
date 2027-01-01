@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/engine-replay.yml").text());
 const singleHost = {
   "orca-generic-comparison": "qualification/comparisons/native-orca/compare.sh",
+  "prusa-threaded-probe": "engines/prusaslicer/threaded/run.sh",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",
