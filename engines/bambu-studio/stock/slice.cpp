@@ -111,7 +111,7 @@ void verify_fixture_mesh(const TriangleMesh &box)
             std::array<float, 3> received;
             const auto &expected = box.its.vertices[corner];
             if (!input.read(reinterpret_cast<char *>(received.data()), received.size() * sizeof(float)) ||
-                !std::equal(received.begin(), received.end(), expected.begin()))
+                !std::equal(received.begin(), received.end(), expected.data()))
                 throw std::runtime_error("Only the stock H3C box mesh is supported");
         }
     }
