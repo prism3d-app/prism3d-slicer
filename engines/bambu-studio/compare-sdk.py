@@ -5,7 +5,6 @@ import re
 import sys
 from base64 import b64decode
 from collections import Counter
-from decimal import Decimal
 from io import BytesIO
 from itertools import zip_longest
 from pathlib import Path
@@ -14,36 +13,25 @@ from zipfile import ZipFile
 
 from .evidence import GCODE, executable_lines, metadata, positive_xy_indices, read_commands, require
 from .presets import digest
+from .stock.verify_archives import H3C_BOX, H3C_ORIGIN, read_object_mesh, verify_project_model
 
 SETTINGS = "Metadata/project_settings.config"
-MODEL = "3D/3dmodel.model"
-IDENTITY = ["1", "0", "0", "0", "1", "0", "0", "0", "1"]
-BOUNDS = [[128, 132, 0], [136, 140, 1]]
 
 
-def translation(node):
-    matrix = node.attrib["transform"].split()
-    require(len(matrix) == 12 and matrix[:9] == IDENTITY, "Expected translation only")
-    return list(map(Decimal, matrix[9:]))
-
-
-def verify_bounds(archive):
-    model = ET.fromstring(archive.read(MODEL))
-    (item,) = model.findall("{*}build/{*}item")
-    (resource,) = model.findall("{*}resources/{*}object")
-    require(resource.get("id") == item.get("objectid"), "Wrong build object")
-    (component,) = resource.findall("{*}components/{*}component")
-    (path,) = [v for k, v in component.attrib.items() if k.endswith("}path")]
-    mesh = ET.fromstring(archive.read(path.removeprefix("/")))
-    (mesh_object,) = mesh.findall("{*}resources/{*}object")
-    require(mesh_object.get("id") == component.get("objectid"), "Wrong mesh object")
-    offsets = [sum(axis) for axis in zip(translation(item), translation(component))]
-    vertices = [
-        [Decimal(vertex.attrib[axis]) + offset for axis, offset in zip("xyz", offsets)]
-        for vertex in mesh_object.findall("{*}mesh/{*}vertices/{*}vertex")
-    ]
-    axes = list(zip(*vertices))
-    require([list(map(op, axes)) for op in (min, max)] == BOUNDS, "Different world-space box")
+def gcode_settings(gcode):
+    # Stock GCode::append_full_config emits serialized options, not the
+    # saved project JSON. Keep vector cardinality and native serialization.
+    lines = gcode.decode().splitlines()
+    start, end = "; CONFIG_BLOCK_START", "; CONFIG_BLOCK_END"
+    require(lines.count(start) == lines.count(end) == 1, "Invalid G-code config block")
+    entries = lines[lines.index(start) + 1:lines.index(end)]
+    require(entries, "Empty G-code config block")
+    result = {}
+    for entry in entries:
+        match = re.fullmatch(r"; ([A-Za-z][A-Za-z0-9_]*) = (.*)", entry)
+        require(match is not None and match[1] not in result, "Malformed or repeated G-code option")
+        result[match[1]] = match[2]
+    return result
 
 
 def differences(native, browser):
@@ -111,20 +99,24 @@ def compare(native, browser):
     validate_subject(native, browser)
     with (ZipFile(BytesIO(b64decode(native["archive"], validate=True))) as a,
           ZipFile(BytesIO(b64decode(browser["archive"], validate=True))) as b):
-        verify_bounds(a)
-        verify_bounds(b)
+        for archive in (a, b):
+            verify_project_model(archive, *read_object_mesh(archive), H3C_BOX, H3C_ORIGIN)
         raw_a, raw_b = a.read(GCODE), b64decode(browser["gcode"], validate=True)
         ordered = [read_commands(z, raw) for z, raw in ((a, raw_a), (b, raw_b))]
         config = [json.loads(z.read(SETTINGS)) for z in (a, b)]
         plate = [plate_metadata(z) for z in (a, b)]
     changed = compare_commands(*(data.split(b"\n") for data in ordered))
     settings = differences(*config)
+    serialized = differences(gcode_settings(raw_a), gcode_settings(raw_b))
     plate_delta = differences(*plate)
-    match = not (changed["different"] or any(settings.values()) or any(plate_delta.values()))
+    match = not (changed["different"] or any(
+        any(delta.values()) for delta in (settings, serialized, plate_delta)
+    ))
     return {
         "status": "match" if match else "mismatch", "qualification": "blocked",
-        "worldBoundsMm": BOUNDS, "commands": changed, "layers": layers(raw_a, raw_b),
-        "savedSettings": settings, "plateMetadata": plate_delta,
+        "worldBoundsMm": [H3C_ORIGIN, tuple(map(sum, zip(H3C_ORIGIN, H3C_BOX)))],
+        "commands": changed, "layers": layers(raw_a, raw_b),
+        "savedSettings": settings, "gcodeSettings": serialized, "plateMetadata": plate_delta,
         "tools": [re.findall(r"(?m)^T\d+\b", data.decode()) for data in ordered],
         "native": {
             "artifact": native["recipe"]["selection"]["build"]["artifactSha256"],

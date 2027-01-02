@@ -7,11 +7,13 @@ from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 presets = import_module("engines.bambu-studio.presets")
 evidence = import_module("engines.bambu-studio.evidence")
 comparison = import_module("engines.bambu-studio.compare-sdk")
+archives = import_module("engines.bambu-studio.stock.verify_archives")
 
 
 class SdkComparison(unittest.TestCase):
@@ -26,21 +28,25 @@ class SdkComparison(unittest.TestCase):
         self.assertEqual(comparison.compare_commands(native, native)["different"], 0)
 
     def test_composes_build_and_component_placement(self):
-        def read(path):
-            if path == comparison.MODEL:
-                return b"""<model xmlns:p="urn:3mf"><resources><object id="2"><components>
-                    <component objectid="1" p:path="/mesh.model" transform="1 0 0 0 1 0 0 0 1 4 4 0.5"/>
-                    </components></object></resources><build>
-                    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 132 0"/>
-                    </build></model>"""
-            self.assertEqual(path, "mesh.model")
-            return b"""<model><resources><object id="1"><mesh><vertices>
-                <vertex x="-4" y="-4" z="-0.5"/><vertex x="4" y="4" z="0.5"/>
-                </vertices></mesh></object></resources></model>"""
-        comparison.verify_bounds(Mock(read=read))
-        wrong = Mock(read=lambda path: read(path).replace(b"128 132 0", b"124 128 0"))
-        with self.assertRaisesRegex(ValueError, "Different world-space box"):
-            comparison.verify_bounds(wrong)
+        def translated(x, y, z):
+            return ET.Element("instance", {"transform": f"1 0 0 0 1 0 0 0 1 {x} {y} {z}"})
+
+        mesh_origin = (-4, -4, -0.5)
+        expected = archives.H3C_ORIGIN
+        archives.verify_world_origin(translated(128, 132, 0), translated(4, 4, 0.5), mesh_origin, expected)
+        archives.verify_world_origin(translated(0, 0, 0), translated(132, 136, 0.5), mesh_origin, expected)
+        with self.assertRaisesRegex(ValueError, "lost the requested world-space placement"):
+            archives.verify_world_origin(translated(0, 0, 0), translated(128, 136, 0.5), mesh_origin, expected)
+
+    def test_gcode_settings_preserve_variant_rows_and_refuse_duplicates(self):
+        def block(data):
+            return b"; CONFIG_BLOCK_START\n" + data + b"\n; CONFIG_BLOCK_END\n"
+
+        cli = comparison.gcode_settings(block(b"; bridge_speed = 50,50\n; required_nozzle_HRC = 3"))
+        browser = comparison.gcode_settings(block(b"; bridge_speed = 50\n; required_nozzle_HRC = 3"))
+        self.assertEqual(comparison.differences(cli, browser)["changed"], {"bridge_speed": ["50,50", "50"]})
+        with self.assertRaisesRegex(ValueError, "repeated G-code option"):
+            comparison.gcode_settings(block(b"; bridge_speed = 50\n; bridge_speed = 50"))
 
 
 class Inheritance(unittest.TestCase):
