@@ -265,7 +265,7 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
         -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 --embed-file /work/h3c@/h3c -o backup.cjs && \
     mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
-    python3 -B verify-archives.py /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
+    python3 -B verify-archives.py backup /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
 
 FROM project-units AS contour-units
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
@@ -300,6 +300,86 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
 
 FROM scratch AS contour-artifacts
 COPY --from=contour-check /evidence/contour.txt /
+
+FROM cad-fonts AS slice-math
+ADD --checksum=sha256:705ae57ee2014b2c6fc0f572c85ee43276b99b6b256ee16c1a9d3a8c4e3609d5 \
+    https://codeload.github.com/bambulab/gmp/tar.gz/refs/tags/6.2.1 /work/gmp.tgz
+ADD --checksum=sha256:cf4f4b2d80abb79e820e78c8077b6725bbbb4e8f41896783c899087be0e94068 \
+    https://www.mpfr.org/mpfr-3.1.6/mpfr-3.1.6.tar.bz2 /work/mpfr.tar.bz2
+ADD --checksum=sha256:d7605e0a5a5ca17da7547592f6f6e4a59430a0bc861948974254d0de43eab4c0 \
+    https://codeload.github.com/CGAL/cgal/zip/refs/tags/v5.4 /work/cgal.zip
+# WASM uses the stock portable GMP implementation. Reuse the newer GNU
+# config.sub from the pinned GMP tree so MPFR can recognize the target.
+RUN --network=none mkdir gmp-src && tar -xzf gmp.tgz --strip-components=1 -C gmp-src && cd gmp-src && \
+    CFLAGS="-O2 $CAD_WASM_FLAGS" CXXFLAGS="-O2 $CAD_WASM_FLAGS" CC_FOR_BUILD=gcc emconfigure ./configure \
+        --host=wasm32-unknown-emscripten --disable-assembly --disable-shared \
+        --enable-static --enable-cxx --prefix=/work/math-prefix && \
+    emmake make -s -j6 && emmake make -s install
+RUN --network=none tar -xjf mpfr.tar.bz2 && unzip -q cgal.zip && cd mpfr-3.1.6 && \
+    cp /work/gmp-src/configfsf.sub config.sub && \
+    CFLAGS="-O2 $CAD_WASM_FLAGS" emconfigure ./configure --host=wasm32-unknown-emscripten \
+        --disable-shared --enable-static --with-gmp=/work/math-prefix --prefix=/work/math-prefix && \
+    emmake make -s -j6 && emmake make -s install
+
+FROM cad-fonts AS slice-png
+ADD --checksum=sha256:c2856951bbf30e30861ace3765595d86ba13f2cf01279d901f6c62258c57f4ff \
+    https://codeload.github.com/madler/zlib/zip/refs/tags/v1.2.13 /work/zlib.zip
+ADD --checksum=sha256:3d22d46c566b1761a0e15ea397589b3a5f36ac09b7c785382e6470156c04247f \
+    https://codeload.github.com/glennrp/libpng/zip/refs/tags/v1.6.35 /work/png.zip
+RUN --network=none unzip -q zlib.zip && unzip -q png.zip && \
+    emcmake cmake -S zlib-1.2.13 -B zlib-out -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" && \
+    cmake --build zlib-out -j4 --target zlibstatic && \
+    emcmake cmake -S libpng-1.6.35 -B png-out -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" -DPNG_SHARED=OFF -DPNG_STATIC=ON \
+        -DPNG_TESTS=OFF "-DM_LIBRARY=$(emcc -print-file-name=libc.a)" -DPNG_PREFIX=prusaslicer_ \
+        -DZLIB_LIBRARY=/work/zlib-out/libz.a '-DZLIB_INCLUDE_DIR=/work/zlib-1.2.13;/work/zlib-out' && \
+    cmake --build png-out -j4 --target png_static
+
+FROM cad-fonts AS slice-noise
+ADD --checksum=sha256:7aae3433e4c841a1b15ddf40dc995b3d32efb154b92b6796888002e275bff859 \
+    https://codeload.github.com/bambulab/libnoise/zip/refs/tags/v1.0.0 /work/libnoise.zip
+RUN --network=none unzip -q libnoise.zip && \
+    emcmake cmake -S libnoise-1.0.0 -B noise-out -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="$CAD_WASM_FLAGS" && \
+    cmake --build noise-out -j4 --target libnoise_static
+
+FROM contour-units AS slice-units
+COPY --from=slice-png /work/libpng-1.6.35 /work/libpng-1.6.35
+COPY --from=slice-png /work/png-out /work/png-out
+COPY --from=slice-png /work/zlib-out/libz.a /work/libz.a
+COPY --from=slice-math /work/math-prefix /work/math-prefix
+COPY --from=slice-noise /work/libnoise-1.0.0/src /work/libnoise-1.0.0/src
+COPY --from=slice-noise /work/noise-out/*.a /work/noise-lib/
+COPY compile-slice.sh .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    --mount=from=slice-math,source=/work/cgal-5.4,target=/cgal,readonly \
+    cmake --build tbb-cad -j4 --target tbbmalloc && \
+    emcmake cmake -S /upstream/src/glu-libtess -B tess-out -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" && \
+    cmake --build tess-out -j4 --target glu-libtess && sh compile-slice.sh
+
+FROM slice-units AS slice-check
+COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
+COPY --from=project-profiles /work/profiles/H3C /work/h3c
+COPY slice.cpp project-settings.hpp thread-platform.cpp verify-archives.py .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    em++ @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include \
+        slice.cpp thread-platform.cpp ./*.o contour-units/*.o slice-units/*.o \
+        -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np \
+        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb*.a \
+        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a libcrypto.a png-out/libpng16.a libz.a \
+        tess-out/libglu-libtess.a math-prefix/lib/libmpfr.a math-prefix/lib/libgmpxx.a math-prefix/lib/libgmp.a \
+        noise-lib/*.a -Wl,--end-group \
+        -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=5 -sEXIT_RUNTIME=1 \
+        -sINITIAL_MEMORY=268435456 --embed-file /work/h3c@/h3c -o slice.cjs && \
+    mkdir /evidence && timeout 45 node slice.cjs > /evidence/slice.txt && \
+    python3 -B verify-archives.py slice /work/h3c.3mf /work/h3c.gcode /work/h3c >> /evidence/slice.txt
+
+FROM scratch AS slice-artifacts
+COPY --from=slice-check /evidence/slice.txt /
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /

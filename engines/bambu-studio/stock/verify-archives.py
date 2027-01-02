@@ -1,6 +1,7 @@
-"""Independently inspect the synthetic mesh backup and unsliced 3MF project."""
+"""Independently inspect the synthetic H3C backup, projects and toolpath."""
 
 from collections import Counter
+from hashlib import md5, sha256
 from itertools import combinations, product
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ from zipfile import ZipFile
 NS = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
 PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 MAIN_MODEL = "3D/3dmodel.model"
+GCODE = "Metadata/plate_1.gcode"
 
 
 def read_object_mesh(archive):
@@ -26,12 +28,12 @@ def read_object_mesh(archive):
     return "/" + member.filename, ET.fromstring(archive.read(member))
 
 
-def verify_vertices(vertices):
+def verify_vertices(vertices, dimensions):
     if len(vertices) != 8:
         raise ValueError("expected eight vertices")
     bounds = [(min(axis), max(axis)) for axis in zip(*vertices)]
-    if [high - low for low, high in bounds] != [2, 3, 5]:
-        raise ValueError("unexpected dimensions for the 2 × 3 × 5 mm box")
+    if tuple(high - low for low, high in bounds) != dimensions:
+        raise ValueError(f"unexpected dimensions for the {dimensions} mm box")
     if set(vertices) != set(product(*bounds)):
         raise ValueError("vertices do not occupy the eight corners of the box")
 
@@ -59,7 +61,7 @@ def verify_box_surfaces(vertices, triangles):
         raise ValueError("expected two triangles on each of the six box faces")
 
 
-def verify_box_mesh(model):
+def verify_box_mesh(model, dimensions):
     meshes = model.findall(".//m:mesh", NS)
     if model.get("unit") != "millimeter" or len(meshes) != 1:
         raise ValueError("expected one mesh in millimeters")
@@ -71,7 +73,7 @@ def verify_box_mesh(model):
         tuple(int(face.attrib[index]) for index in ("v1", "v2", "v3"))
         for face in meshes[0].findall("m:triangles/m:triangle", NS)
     ]
-    verify_vertices(vertices)
+    verify_vertices(vertices, dimensions)
     verify_triangles(triangles, len(vertices))
     verify_box_surfaces(vertices, triangles)
 
@@ -79,7 +81,7 @@ def verify_box_mesh(model):
 def verify_backup(path):
     with ZipFile(path) as archive:
         _, mesh = read_object_mesh(archive)
-        verify_box_mesh(mesh)
+        verify_box_mesh(mesh, (2, 3, 5))
 
 
 def only(items, description):
@@ -145,24 +147,71 @@ def verify_project_settings(archive, object_id, profiles):
     reference = only(instance.findall("metadata[@key='object_id']"), "plate object reference")
     if reference.get("value") != object_id:
         raise ValueError("plate does not reference the project object")
+    return plate
 
 
-def verify_project(path, profiles):
+def verify_project(archive, profiles, dimensions):
+    if sum(m.file_size for m in archive.infolist()) > 1024 * 1024 or archive.testzip() is not None:
+        raise ValueError("oversized or damaged project archive")
+    archive.getinfo("[Content_Types].xml")
+    mesh_path, mesh = read_object_mesh(archive)
+    verify_box_mesh(mesh, dimensions)
+    verify_package_links(archive)
+    return verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh), profiles)
+
+
+def verify_unsliced(path, profiles):
     with ZipFile(path) as archive:
-        members = archive.infolist()
-        if sum(m.file_size for m in members) > 1024 * 1024 or archive.testzip() is not None:
-            raise ValueError("oversized or damaged project archive")
-        archive.getinfo("[Content_Types].xml")
-        if any(re.fullmatch(r"Metadata/plate_[0-9]+\.gcode(?:\.md5)?", m.filename) for m in members):
+        verify_project(archive, profiles, (2, 3, 5))
+        if any(re.fullmatch(r"Metadata/plate_[0-9]+\.gcode(?:\.md5)?", name) for name in archive.namelist()):
             raise ValueError("unsliced fixture contains a toolpath")
-        mesh_path, mesh = read_object_mesh(archive)
-        verify_box_mesh(mesh)
-        verify_package_links(archive)
-        verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh), profiles)
+
+
+def verify_toolpath(archive, raw):
+    members = [name for name in archive.namelist() if name.endswith(".gcode")]
+    if members != [GCODE] or archive.read(GCODE) != raw:
+        raise ValueError("3MF does not contain the exact generated toolpath")
+    checksum = md5(raw, usedforsecurity=False).hexdigest().upper().encode()
+    if archive.read(GCODE + ".md5") != checksum:
+        raise ValueError("invalid packaged G-code checksum")
+    if raw.splitlines().count(b"; CHANGE_LAYER") != 5:
+        raise ValueError("expected five stock layer changes")
+    xy_extrusions = re.findall(rb"^G1 (?=[^\r\n;]*[XY]-?\d)[^\r\n;]* E(\d*\.?\d+)", raw, re.MULTILINE)
+    if not any(float(amount) > 0 for amount in xy_extrusions):
+        raise ValueError("toolpath has no extruding XY moves")
+
+
+def verify_slice_info(archive, project_plate):
+    gcode_ref = only(project_plate.findall("metadata[@key='gcode_file']"), "plate G-code reference")
+    if gcode_ref.attrib["value"] != GCODE:
+        raise ValueError("project plate does not reference the generated G-code")
+    info = ET.fromstring(archive.read("Metadata/slice_info.config"))
+    plate = only(info.findall("plate"), "sliced plate")
+    fields = {item.attrib["key"]: item.attrib["value"] for item in plate.findall("metadata")}
+    if fields["index"] != "1" or fields["printer_model_id"] != "N10" or fields["outside"] != "false":
+        raise ValueError("invalid H3C slice information")
+    filament = only(plate.findall("filament"), "filament used by the slice")
+    if filament.get("type") != "PLA" or float(filament.attrib["used_g"]) <= 0:
+        raise ValueError("invalid PLA usage")
+
+
+def verify_sliced(project, gcode, profiles):
+    raw = Path(gcode).read_bytes()
+    with ZipFile(project) as archive:
+        plate = verify_project(archive, profiles, (8, 8, 1))
+        verify_toolpath(archive, raw)
+        verify_slice_info(archive, plate)
+    print(f"Verified Bambu H3C sliced 3MF: 5 layers, {len(raw)} toolpath bytes, SHA-256 {sha256(raw).hexdigest()}")
 
 
 if __name__ == "__main__":
-    verify_backup(sys.argv[1])
-    print("Verified mesh backup ZIP: 2 × 3 × 5 mm box, 8 vertices, 12 triangles")
-    verify_project(sys.argv[2], Path(sys.argv[3]))
-    print("Verified Bambu H3C project 3MF: one plate, linked box mesh and preset settings, no toolpath")
+    mode, first, second, profiles = sys.argv[1:]
+    if mode == "backup":
+        verify_backup(first)
+        print("Verified mesh backup ZIP: 2 × 3 × 5 mm box, 8 vertices, 12 triangles")
+        verify_unsliced(second, Path(profiles))
+        print("Verified Bambu H3C project 3MF: one plate, linked box mesh and preset settings, no toolpath")
+    elif mode == "slice":
+        verify_sliced(first, second, Path(profiles))
+    else:
+        raise SystemExit("unknown Bambu archive verification mode")

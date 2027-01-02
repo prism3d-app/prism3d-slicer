@@ -23,6 +23,7 @@ on:
           - bambu-stock-3mf
           - bambu-stock-cad
           - bambu-stock-contours
+          - bambu-stock-slice
           - bambu-release
           - snapmaker-release
           - elegoo-release

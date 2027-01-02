@@ -124,8 +124,7 @@ kernel headers unavailable to this target.
 `LocalesUtils.cpp` receives a compile-only `<sstream>` include because it
 uses `std::stringstream` without including its definition; remove the flag
 when the upstream source includes it. This is a project-settings export
-check, not native CLI slice normalization or settings parity. Sliced 3MF
-and browser execution remain open under #23.
+check, not native CLI slice normalization or settings parity.
 
 ### Stock H3C mesh contours
 
@@ -139,10 +138,34 @@ It requires five planes, one hole-free 64 mm² contour on each, and
 propagation of the stock slicer's cancellation callback. All geometry
 and Clipper code comes from the pinned, unmodified source.
 
-The contours are raw mesh intersections, not extrusion paths. The full
-`Print::process` / `export_gcode` link still needs the stock perimeter,
-infill, support, and G-code dependency closure. This replay produces
-neither G-code nor a sliced 3MF and is not native or browser parity evidence.
+The contours are raw mesh intersections, not extrusion paths. This replay
+does not produce G-code or a sliced 3MF.
+
+### Stock H3C sliced 3MF
+
+```sh
+sh tools/ci/replay-engine.sh bambu-stock-slice
+```
+
+This longer offline Node/WASM replay runs stock `Print::apply`, validation,
+`Print::process`, `export_gcode`, and `store_bbs_3mf` on one placed
+8 × 8 × 1 mm box. An independent ZIP and XML check requires five layer
+changes, PLA extrusion, and the exact generated G-code bytes in
+`Metadata/plate_1.gcode`, linked to the H3C plate. The real processor's
+`Invalid T command (T65535)` diagnostic is not filtered.
+
+The build links the pinned PNG/zlib, Qhull, libnoise, CGAL/GMP/MPFR,
+vendored tessellation and Clipper sources, and the TBB WASM candidate. It
+uses GMP's portable build and the GNU platform recognizer from the pinned
+GMP source for MPFR's configure step. Clang needs the existing
+`ExPolygon.hpp` definition when compiling `LineSegmentation.cpp` and
+accepts the pinned Boost QVM syntax with a compatibility flag for the two
+units using it. No upstream source or slicer arithmetic is changed.
+The replay gives the stock worker-startup barrier a two-slot TBB arena
+with a matching worker cap, rather than replacing the barrier.
+
+This produces a sliced artifact in Node on AMD64. It does not establish
+native-command parity, Chromium or ARM64 behavior, or printer qualification.
 
 ## Reproduce
 
