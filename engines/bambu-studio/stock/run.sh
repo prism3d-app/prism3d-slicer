@@ -46,7 +46,7 @@ docker run --platform "linux/$arch" --rm --pull never --network none --read-only
     --pids-limit=128 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp \
     -v "$work/browser:/project:ro" -v "$work/assets:/assets:ro" -w /project "$image" \
     timeout "$deadline" node "$driver" /assets > "$work/capture.json"
-python3 -B "$here/verify-archives.py" "$verify_mode" "$work/capture.json" "$work/assets/h3c"
+python3 -B "$here/verify_archives.py" "$verify_mode" "$work/capture.json" "$work/assets/h3c"
 if "$compare"; then
     sh "$here/../run.sh" --compare-sdk "$work/capture.json"
 fi

@@ -253,7 +253,7 @@ RUN --network=none mkdir source profiles && tar -xzf source.tgz -C source --stri
 FROM project-units AS backup-check
 COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
 COPY --from=project-profiles /work/profiles/H3C /work/h3c
-COPY backup.cpp project-settings.hpp verify-archives.py .
+COPY backup.cpp project-settings.hpp verify_archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     em++ @cad-bambu-flags.rsp backup.cpp Model.o bbs_3mf.o ObjectID.o LocalesUtils.o miniz_extension.o miniz.o \
@@ -265,7 +265,7 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
         -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 --embed-file /work/h3c@/h3c -o backup.cjs && \
     mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
-    python3 -B verify-archives.py backup /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
+    python3 -B verify_archives.py backup /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
 
 FROM project-units AS contour-units
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
@@ -376,12 +376,12 @@ RUN --network=none printf '%s\n' @cad-bambu-flags.rsp -I/upstream/src/clipper2/C
     > slice-link.rsp
 
 FROM slice-link AS slice-check
-COPY slice-node.mjs verify-archives.py .
+COPY slice-node.mjs verify_archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     em++ @slice-link.rsp -sENVIRONMENT=node -o slice.mjs && \
     mkdir /evidence && timeout 45 node slice-node.mjs > /evidence/slice.txt && \
-    python3 -B verify-archives.py slice /work/h3c.3mf /work/h3c.gcode /work/h3c >> /evidence/slice.txt
+    python3 -B verify_archives.py slice /work/h3c.3mf /work/h3c.gcode /work/h3c >> /evidence/slice.txt
 
 FROM scratch AS slice-artifacts
 COPY --from=slice-check /evidence/slice.txt /
