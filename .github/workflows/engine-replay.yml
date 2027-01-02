@@ -24,6 +24,7 @@ on:
           - bambu-stock-cad
           - bambu-stock-contours
           - bambu-stock-slice
+          - bambu-stock-chromium
           - bambu-release
           - snapmaker-release
           - elegoo-release

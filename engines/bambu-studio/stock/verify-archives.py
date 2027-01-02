@@ -1,7 +1,9 @@
 """Independently inspect the synthetic H3C backup, projects and toolpath."""
 
 from collections import Counter
+from base64 import b64decode
 from hashlib import md5, sha256
+from io import BytesIO
 from itertools import combinations, product
 import json
 from pathlib import Path
@@ -195,8 +197,7 @@ def verify_slice_info(archive, project_plate):
         raise ValueError("invalid PLA usage")
 
 
-def verify_sliced(project, gcode, profiles):
-    raw = Path(gcode).read_bytes()
+def verify_sliced(project, raw, profiles):
     with ZipFile(project) as archive:
         plate = verify_project(archive, profiles, (8, 8, 1))
         verify_toolpath(archive, raw)
@@ -204,14 +205,31 @@ def verify_sliced(project, gcode, profiles):
     print(f"Verified Bambu H3C sliced 3MF: 5 layers, {len(raw)} toolpath bytes, SHA-256 {sha256(raw).hexdigest()}")
 
 
+def verify_chromium(capture, profiles):
+    if capture.stat().st_size > 6 * 1024 * 1024:
+        raise ValueError("oversized Chromium capture")
+    report = json.loads(capture.read_bytes())
+    archive = b64decode(report["archive"], validate=True)
+    raw = b64decode(report["gcode"], validate=True)
+    if max(len(archive), len(raw)) > 2 * 1024 * 1024:
+        raise ValueError("oversized Chromium artifact")
+    verify_sliced(BytesIO(archive), raw, profiles)
+    print(f"Offline Chromium {report['chromium']}, WASM SHA-256 {report['wasmSha256']}")
+
+
 if __name__ == "__main__":
-    mode, first, second, profiles = sys.argv[1:]
+    mode, *paths = sys.argv[1:]
     if mode == "backup":
+        first, second, profiles = paths
         verify_backup(first)
         print("Verified mesh backup ZIP: 2 × 3 × 5 mm box, 8 vertices, 12 triangles")
         verify_unsliced(second, Path(profiles))
         print("Verified Bambu H3C project 3MF: one plate, linked box mesh and preset settings, no toolpath")
     elif mode == "slice":
-        verify_sliced(first, second, Path(profiles))
+        first, second, profiles = paths
+        verify_sliced(first, Path(second).read_bytes(), Path(profiles))
+    elif mode == "chromium":
+        capture, profiles = map(Path, paths)
+        verify_chromium(capture, profiles)
     else:
         raise SystemExit("unknown Bambu archive verification mode")
