@@ -214,16 +214,34 @@ em++ @cad-bambu-flags.rsp -include sstream -c /upstream/src/libslic3r/LocalesUti
 emcc -O2 $CAD_WASM_FLAGS -c /upstream/src/miniz/miniz.c -o miniz.o
 SH
 
-FROM backup-units AS backup-check
-COPY backup.cpp .
+FROM backup-units AS backup-geometry
+ADD --checksum=sha256:5287f5edd6a0372588f5d6640799086a4033d89d19711023ef8229dd9301d69b \
+    https://codeload.github.com/qhull/qhull/zip/refs/tags/v8.0.1 /work/qhull.zip
+RUN --network=none unzip -q qhull.zip && \
+    emcmake cmake -S qhull-8.0.1 -B qhull-out -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="$CAD_WASM_FLAGS" -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" && \
+    cmake --build qhull-out -j4 --target qhullcpp qhullstatic_r
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+printf '%s\n' BoundingBox TriangleMesh MeshDiagnostics MeshRaycast Geometry/ConvexHull |
+    xargs -P4 -I UNIT sh -c 'em++ @cad-bambu-flags.rsp -I/work/qhull-8.0.1/src -c "/upstream/src/libslic3r/$1.cpp" -o "${1##*/}.o"' sh UNIT
+emcc -O2 $CAD_WASM_FLAGS -c /upstream/src/semver/semver.c -o semver.o
+SH
+
+FROM backup-geometry AS backup-check
+COPY backup.cpp verify-backup.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     em++ @cad-bambu-flags.rsp backup.cpp Model.o bbs_3mf.o ObjectID.o LocalesUtils.o miniz_extension.o miniz.o \
         Log.o LogSink.o utils.o Config.o PrintConfig.o Geometry.o Polygon.o Time.o PerfTrace.o \
-        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a -Wl,--end-group \
+        BoundingBox.o TriangleMesh.o MeshDiagnostics.o MeshRaycast.o ConvexHull.o semver.o \
+        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a \
+        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a -Wl,--end-group \
         -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
         -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o backup.cjs && \
-    mkdir /evidence && timeout 30 node backup.cjs > /evidence/backup.txt
+    mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
+    python3 -B verify-backup.py /work/object-backup.zip >> /evidence/backup.txt
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /

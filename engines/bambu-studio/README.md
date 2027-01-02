@@ -92,17 +92,20 @@ option; the probe does not use its context-switching API. Remove the
 override if upstream's default builds the same dependency set for WASM.
 
 A third Node/WASM executable links Bambu's stock model and backup manager
-with the same exception mode and the upstream oneTBB candidate. It checks
-that the worker posts and delivers an explicit backup request. An empty
-`Model` then creates `3D/Objects`, `Metadata`, and `lock.txt` in its private
-backup directory. The probe drains the worker's queued cleanup after
-destroying the model and requires that directory to disappear before the
-deadline. `LocalesUtils.cpp` receives a compile-only `<sstream>` include
-because it uses `std::stringstream` without including its definition;
-remove the flag when the upstream source includes it.
+with the same exception mode, the upstream oneTBB candidate, and Bambu's
+pinned Qhull 8.0.1. It checks that the worker posts and delivers an explicit
+backup request. A `Model` then creates `3D/Objects`, `Metadata`, and `lock.txt`
+in its private backup directory. Adding the first instance of a 2 × 3 × 5 mm
+box queues Bambu's stock mesh writer. The probe copies the resulting ZIP
+out of MEMFS for an independent Python check of its member CRC, dimensions,
+eight vertices, and twelve triangles. After destroying the model, the
+probe drains the worker's queued cleanup and requires the private backup
+directory to disappear before the deadline.
 
-This does not back up a populated model, exercise Bambu's full writer, or
-slice an H3C plate in a browser. Those checks remain open under #23.
+`LocalesUtils.cpp` receives a compile-only `<sstream>` include because it
+uses `std::stringstream` without including its definition; remove the flag
+when the upstream source includes it. The mesh backup is not a saved
+project, a sliced 3MF, or a browser run. Those checks remain open under #23.
 
 ## Reproduce
 
