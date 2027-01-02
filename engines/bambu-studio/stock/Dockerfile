@@ -229,19 +229,35 @@ printf '%s\n' BoundingBox TriangleMesh MeshDiagnostics MeshRaycast Geometry/Conv
 emcc -O2 $CAD_WASM_FLAGS -c /upstream/src/semver/semver.c -o semver.o
 SH
 
-FROM backup-geometry AS backup-check
-COPY backup.cpp verify-backup.py .
+FROM cad-fonts AS project-crypto
+RUN --network=none mkdir openssl-wasm && tar -xzf openssl.tgz --strip-components=1 -C openssl-wasm && \
+    cd openssl-wasm && CC=emcc AR=emar RANLIB=emranlib CFLAGS="$CAD_WASM_FLAGS" \
+        perl Configure linux-generic32 no-asm no-shared no-dso no-tests no-afalgeng && \
+    make -s -j6 build_generated && make -s -j6 libcrypto.a
+
+FROM backup-geometry AS project-units
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+printf '%s\n' Format/AssemblyStepsJson Format/AssemblyTreeJson GCode/ThumbnailData MultiNozzleUtils NSVGUtils Preset |
+    xargs -P4 -I UNIT sh -c 'em++ @cad-bambu-flags.rsp -c "/upstream/src/libslic3r/$1.cpp" -o "${1##*/}.o"' sh UNIT
+SH
+
+FROM project-units AS backup-check
+COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
+COPY backup.cpp verify-archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     em++ @cad-bambu-flags.rsp backup.cpp Model.o bbs_3mf.o ObjectID.o LocalesUtils.o miniz_extension.o miniz.o \
         Log.o LogSink.o utils.o Config.o PrintConfig.o Geometry.o Polygon.o Time.o PerfTrace.o \
         BoundingBox.o TriangleMesh.o MeshDiagnostics.o MeshRaycast.o ConvexHull.o semver.o \
+        AssemblyStepsJson.o AssemblyTreeJson.o ThumbnailData.o MultiNozzleUtils.o NSVGUtils.o Preset.o \
         -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a \
-        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a -Wl,--end-group \
+        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a libcrypto.a -Wl,--end-group \
         -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
         -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o backup.cjs && \
     mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
-    python3 -B verify-backup.py /work/object-backup.zip >> /evidence/backup.txt
+    python3 -B verify-archives.py /work/object-backup.zip /work/box-project.3mf >> /evidence/backup.txt
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
