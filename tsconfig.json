@@ -21,6 +21,6 @@
   "include": [
     "packages", "families/slic3r", "engines/orca-adapter/consumer.ts",
     "engines/orca-adapter/browser-adapter.ts", "engines/orca-native/*.ts",
-    "engines/prusaslicer/threaded/engine/*.ts"
+    "engines/prusaslicer/threaded/engine/*.ts", "engines/bambu-studio/stock/*.ts"
   ]
 }

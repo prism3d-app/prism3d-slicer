@@ -129,11 +129,12 @@ class ReleaseSelectors(unittest.TestCase):
     def test_only_reviewed_nested_build_or_launch_scripts(self):
         for engine in RETIRED:
             root = ROOT / "engines" / engine
-            names = ("*.sh", "Dockerfile", "CMakeLists.txt", "*.cmake", "browser.mjs", "worker.mjs")
+            names = ("*.sh", "Dockerfile", "CMakeLists.txt", "*.cmake", "*browser.mjs", "worker.mjs")
             found = {str(path.relative_to(root)) for name in names for path in root.glob(f"*/**/{name}")}
             # The stock WASM replays are independent of the retired source modes.
             expected = (
-                {"stock/run.sh", "stock/Dockerfile", "stock/compile-slice.sh", "stock/browser.mjs"}
+                {"stock/run.sh", "stock/Dockerfile", "stock/compile-slice.sh", "stock/browser.mjs",
+                 "stock/build-sdk-fixture.sh", "stock/sdk-browser.mjs"}
                 if engine == "bambu-studio" else set()
             )
             self.assertEqual(found, expected)

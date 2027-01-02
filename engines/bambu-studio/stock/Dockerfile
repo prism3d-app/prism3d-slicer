@@ -394,6 +394,7 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
 FROM scratch AS slice-browser-artifacts
 COPY --from=slice-browser-link /work/slice.mjs /work/slice.wasm /work/slice-runtime.mjs /
 COPY --from=project-profiles /work/profiles/H3C /h3c
+COPY --from=project-profiles /work/profiles/profiles.json /profiles.json
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
