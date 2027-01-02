@@ -48,7 +48,7 @@ void validate(Print &print)
         throw std::runtime_error(error.string);
 }
 
-PlateData describe_plate(const Print &print, const DynamicPrintConfig &config,
+PlateData describe_plate(const Print &print, DynamicPrintConfig &config,
     GCodeProcessorResult &result, const std::string &gcode)
 {
     PlateData plate;
