@@ -22,6 +22,7 @@ on:
           - prusa-mini-comparison
           - bambu-stock-3mf
           - bambu-stock-cad
+          - bambu-stock-contours
           - bambu-release
           - snapmaker-release
           - elegoo-release

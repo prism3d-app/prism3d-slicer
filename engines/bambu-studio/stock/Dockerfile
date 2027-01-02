@@ -267,6 +267,40 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
     mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
     python3 -B verify-archives.py /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
 
+FROM project-units AS contour-units
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+mkdir contour-units
+set -- @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include -I/work/qhull-8.0.1/src
+# Preserve both stock Clipper implementations and their distinct namespaces.
+printf '%s\n' libslic3r/AdaptiveLayerMerge libslic3r/Slicing libslic3r/TriangleMeshSlicer \
+    libslic3r/ClipperUtils libslic3r/ExPolygon libslic3r/MultiPoint libslic3r/Polyline libslic3r/Point \
+    libslic3r/clipper clipper/clipper clipper/clipper_z \
+    clipper2/Clipper2Lib/src/clipper.engine clipper2/Clipper2Lib/src/clipper.offset \
+    clipper2/Clipper2Lib/src/clipper.rectclip clipper2/Clipper2Lib/src/clipper2_z |
+    xargs -P4 -I UNIT sh -c 'unit=$1; shift; em++ "$@" -c "/upstream/src/$unit.cpp" \
+        -o "contour-units/$(printf %s "$unit" | tr / _).o"' sh UNIT "$@"
+SH
+
+FROM contour-units AS contour-check
+COPY --from=project-profiles /work/profiles/H3C /work/h3c
+COPY contour.cpp project-settings.hpp .
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    em++ @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include contour.cpp contour-units/*.o \
+        Model.o ObjectID.o TriangleMesh.o MeshDiagnostics.o MeshRaycast.o ConvexHull.o BoundingBox.o \
+        Config.o PrintConfig.o MultiNozzleUtils.o Geometry.o Polygon.o LocalesUtils.o semver.o \
+        utils.o Log.o LogSink.o \
+        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a \
+        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a -Wl,--end-group \
+        -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 -sEXIT_RUNTIME=1 \
+        -sINITIAL_MEMORY=134217728 --embed-file /work/h3c@/h3c -o contour.cjs && \
+    mkdir /evidence && timeout 30 node contour.cjs > /evidence/contour.txt
+
+FROM scratch AS contour-artifacts
+COPY --from=contour-check /evidence/contour.txt /
+
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
 COPY --from=step-check /evidence/step.txt /

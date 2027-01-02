@@ -11,6 +11,7 @@ const singleHost = {
   "prusa-packed-sdk": "engines/prusaslicer/threaded/engine/run.sh --sdk",
   "bambu-stock-3mf": "engines/bambu-studio/stock/run.sh",
   "bambu-stock-cad": "engines/bambu-studio/stock/run.sh --cad",
+  "bambu-stock-contours": "engines/bambu-studio/stock/run.sh --contours",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",

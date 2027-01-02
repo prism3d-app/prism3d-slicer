@@ -11,6 +11,7 @@ case "$1" in
     prusa-mini-comparison) exec python3 -B -m engines.prusaslicer.reference.run --compare-sdk ;;
     bambu-stock-3mf) exec sh engines/bambu-studio/stock/run.sh ;;
     bambu-stock-cad) exec sh engines/bambu-studio/stock/run.sh --cad ;;
+    bambu-stock-contours) exec sh engines/bambu-studio/stock/run.sh --contours ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;
