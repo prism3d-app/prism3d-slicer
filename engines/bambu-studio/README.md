@@ -194,9 +194,38 @@ The replay checks refusal of a switched format, changed placement and
 changed mesh, followed by cancellation and a successful retry. It verifies
 the recipe digest, archive digest and saved placement, then compares the
 archived toolpath with the standalone Chromium run of the same build.
-The known `T65535` and unrecognized-preset diagnostics stay visible.
+The known `T65535` diagnostic stays visible.
 This is a fixed adapter fixture, not general Bambu support or a native
 parity result.
+
+#### Factory configuration for the slice
+
+The slice fixture uses Bambu's `PresetBundle` system loader,
+`NozzleInventory`, and `full_config_secure()` instead of overlaying
+resolved JSON on defaults. The build verifies the same BBL JSON and
+text resource inventory as the native replay, then embeds only those
+files in the WASM artifact. The adapter loads 2,576 presets with forward
+substitution disabled, selects the compatible H3C factory defaults and
+sets Cool Plate and one Basic PLA with no flush transitions. It uses the
+CLI's dense slot indices with no AMS nozzle assignment. No user
+preferences, device history, desktop code, or network plugin are used.
+
+The archive check verifies all nine factory nozzle entries against
+the pinned machine preset, along with their diameters, volume types,
+and zero flush volume. The smaller CAD and contour replays still use
+the JSON overlay and report its unrecognized keys.
+
+In a settings-only comparison, the ordered WASM commands were unchanged
+from the overlay baseline. Comparing the stock G-code config blocks
+reduced the difference from 95 keys to 20 (six changed values, three
+CLI-only keys, eleven WASM-only). The factory rack, flush matrix, and
+Standard/TPU285 process rows now agree in that block. The factory
+inventory still reports `Hybrid` where the CLI reports `Standard`;
+drying options and additional exported fields also differ.
+This isolates configuration drift without explaining the remaining
+infill and travel order. The separate
+[placement change](https://github.com/prism3d-app/prism3d-slicer/pull/251)
+addresses the probe extents.
 
 ### H3C native comparison
 
@@ -221,11 +250,10 @@ both boxes occupy `(128, 132, 0)` to `(136, 140, 1)` mm.
   2 and 5 also contain differences. Matching extrusion-move counts do
   not imply the paths match. The comparison ignores comments and leading
   or trailing whitespace only, with no numeric tolerance.
-- Saved settings differ on 18 keys, including the native CLI's nine
-  nozzle entries versus the WASM fixture's one, and the flush matrix.
+- Saved settings still differ: seven shared keys have different values,
+  four keys are CLI-only, and ten are WASM-only.
   The 3MF assignment sequence is `[0]` versus `[]` for
-  `optimal_assignment`. The shared `T65535` diagnostic and Chromium's
-  12 unrecognized preset keys remain visible.
+  `optimal_assignment`. The shared `T65535` diagnostic remains visible.
 
 The replay prints a report and exits nonzero for a mismatch. These
 observations do not identify the cause of the command differences or

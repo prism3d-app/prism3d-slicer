@@ -360,10 +360,26 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" && \
     cmake --build tess-out -j4 --target glu-libtess && sh compile-slice.sh
 
-FROM slice-units AS slice-link
+FROM project-profiles AS factory-resources
+RUN --network=none cd /work/source/resources && mkdir /work/factory && \
+    find profiles/BBL profiles/BBL.json flush info -type f \( -name '*.json' -o -name '*.txt' \) -print0 \
+        | LC_ALL=C sort -z > /work/factory-files && \
+    xargs -0 sha256sum < /work/factory-files > /work/factory.sha256 && \
+    echo '391a7a5ab368d6cbc67da7e682b9ee128149866240d4511cb275530536cdacd5  /work/factory.sha256' | sha256sum -c - && \
+    xargs -0 cp --parents --target-directory=/work/factory < /work/factory-files
+
+FROM slice-units AS factory-units
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly <<'SH'
+set -eu
+printf '%s\n' PresetBundle NozzleInventory AppConfig |
+    xargs -P3 -I UNIT sh -c 'em++ @cad-bambu-flags.rsp -c "/upstream/src/libslic3r/$1.cpp" -o "$1.o"' sh UNIT
+SH
+
+FROM factory-units AS slice-link
 COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
-COPY --from=project-profiles /work/profiles/H3C /work/h3c
-COPY slice.cpp project-settings.hpp thread-platform.cpp slice-runtime.mjs .
+COPY --from=factory-resources /work/factory /work/factory
+COPY slice.cpp factory-settings.hpp thread-platform.cpp slice-runtime.mjs .
 RUN --network=none printf '%s\n' @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include \
     slice.cpp thread-platform.cpp ./*.o contour-units/*.o slice-units/*.o \
     -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np \
@@ -372,10 +388,11 @@ RUN --network=none printf '%s\n' @cad-bambu-flags.rsp -I/upstream/src/clipper2/C
     tess-out/libglu-libtess.a math-prefix/lib/libmpfr.a math-prefix/lib/libgmpxx.a math-prefix/lib/libgmp.a \
     noise-lib/*.a -Wl,--end-group \
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=5 -sEXIT_RUNTIME=1 \
-    -sINITIAL_MEMORY=268435456 -sEXPORTED_RUNTIME_METHODS=FS,callMain --embed-file /work/h3c@/h3c \
+    -sINITIAL_MEMORY=268435456 -sEXPORTED_RUNTIME_METHODS=FS,callMain --embed-file /work/factory@/factory \
     > slice-link.rsp
 
 FROM slice-link AS slice-check
+COPY --from=project-profiles /work/profiles/H3C /work/h3c
 COPY slice-node.mjs verify-archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \

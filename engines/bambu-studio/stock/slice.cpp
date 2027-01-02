@@ -2,7 +2,7 @@
 #include "Model.hpp"
 #include "Print.hpp"
 #include "Utils.hpp"
-#include "project-settings.hpp"
+#include "factory-settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -129,7 +129,7 @@ void run_fixture(bool sdk)
     const auto gcode = (root / "box.gcode").string();
     const auto archive = (root / "box.3mf").string();
     set_temporary_dir(root.string());
-    auto config = project_fixture::h3c_settings();
+    auto config = factory_fixture::h3c_settings(root.string());
 
     Model model;
     ScopeGuard cleanup([&] { model.remove_backup_path_if_exist(); });
