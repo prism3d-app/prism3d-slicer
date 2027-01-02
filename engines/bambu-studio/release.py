@@ -14,6 +14,12 @@ BOXES = (
     "a0edc944228fef6fdf47e646f3309584a219d1a7cdcd0aae53acd2ac4ec1b855",
 )
 SDK_BOX = "ead828f58f87bcb5a175dfc312fbd7f5b78df7475a03a88e33106260f94a0f5b"
+DEFAULT_SURFACE = ("Textured PEI Plate", ["#000000"])
+SURFACES = {
+    "pair": ("Textured PEI Plate", ["#000000", "#FFFFFF"]),
+    # Match the SDK fixture's bed and color without changing the release controls.
+    "sdk-single": ("Cool Plate", ["#00AE42"]),
+}
 
 
 def slice_plate(mode):
@@ -23,11 +29,7 @@ def slice_plate(mode):
     filaments = [root / "basic.json"]
     if mode == "pair":
         filaments.append(root / "matte.json")
-    # Match the reviewed SDK fixture's explicit world placement and effective
-    # bed and color without changing the older release controls.
-    sdk = mode == "sdk-single"
-    colors = ["#00AE42"] if sdk else ["#000000", "#FFFFFF"][: len(filaments)]
-    bed = "Cool Plate" if sdk else "Textured PEI Plate"
+    bed, colors = SURFACES.get(mode, DEFAULT_SURFACE)
     options = []
     if target == "H3C":
         types = machine["default_nozzle_volume_type"]
