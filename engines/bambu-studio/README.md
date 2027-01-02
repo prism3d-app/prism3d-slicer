@@ -127,6 +127,23 @@ when the upstream source includes it. This is a project-settings export
 check, not native CLI slice normalization or settings parity. Sliced 3MF
 and browser execution remain open under #23.
 
+### Stock H3C mesh contours
+
+```sh
+sh tools/ci/replay-engine.sh bambu-stock-contours
+```
+
+This Node/WASM replay loads the same pinned H3C presets and asks Bambu's
+stock layer scheduler and `slice_mesh_ex` to section an 8 × 8 × 1 mm box.
+It requires five planes, one hole-free 64 mm² contour on each, and
+propagation of the stock slicer's cancellation callback. All geometry
+and Clipper code comes from the pinned, unmodified source.
+
+The contours are raw mesh intersections, not extrusion paths. The full
+`Print::process` / `export_gcode` link still needs the stock perimeter,
+infill, support, and G-code dependency closure. This replay produces
+neither G-code nor a sliced 3MF and is not native or browser parity evidence.
+
 ## Reproduce
 
 From the repository root, with Bun 1.4.4, Python 3.11+, curl, and local

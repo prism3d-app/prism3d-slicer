@@ -4,6 +4,7 @@ set -eu
 case "$#:${1:-}" in
     0:) target=artifacts; set -- symbol.txt object.sha256 archive.txt thread.txt ;;
     1:--cad) target=cad-artifacts; set -- cad.txt step.txt backup.txt ;;
+    1:--contours) target=contour-artifacts; set -- contour.txt ;;
     *) exit 2 ;;
 esac
 unset DOCKER_CONTEXT BUILDX_BUILDER
