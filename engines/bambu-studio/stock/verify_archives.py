@@ -216,11 +216,29 @@ def verify_slice_info(archive, project_plate):
         raise ValueError("invalid PLA usage")
 
 
+def verify_factory_rack(archive, profiles):
+    machine = json.loads((profiles / "machine.json").read_bytes())
+    project = json.loads(archive.read("Metadata/project_settings.config"))
+    volume_types = machine["default_nozzle_volume_type"]
+    expected = {
+        "extruder_nozzle_count": machine["extruder_max_nozzle_count"],
+        "extruder_nozzle_diameter": machine["nozzle_diameter"] * len(volume_types),
+        "extruder_nozzle_volume_type": volume_types,
+        "extruder_nozzle_slot": [],
+        "ams_nozzle_idx": ["-1"],
+        "flush_volumes_matrix": ["0"],
+    }
+    for key, value in expected.items():
+        if project.get(key) != value:
+            raise ValueError(f"H3C factory rack did not round-trip: {key}")
+
+
 def verify_sliced(project, raw, profiles):
     with ZipFile(project) as archive:
         plate = verify_project(archive, profiles, H3C_BOX, H3C_ORIGIN)
         verify_toolpath(archive, raw)
         verify_slice_info(archive, plate)
+        verify_factory_rack(archive, profiles)
     print(f"Verified Bambu H3C sliced 3MF: 5 layers, {len(raw)} toolpath bytes, SHA-256 {sha256(raw).hexdigest()}")
 
 

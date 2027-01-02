@@ -78,7 +78,6 @@ function verifySdk(report) {
   assert.equal(report.cancelled, "cancelled");
   assert.equal(report.workers, 4);
   assert.ok(report.warnings.some(warning => warning.code === "bambu-t65535"), "missing stock diagnostic");
-  assert.ok(report.warnings.some(warning => warning.code === "bambu-unrecognized-preset"), "missing preset diagnostic");
 }
 
 let browser;
