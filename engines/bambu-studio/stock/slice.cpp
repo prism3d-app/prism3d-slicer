@@ -5,6 +5,7 @@
 #include "project-settings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -107,11 +108,11 @@ void verify_fixture_mesh(const TriangleMesh &box)
     std::ifstream input("/sdk-box.mesh", std::ios::binary);
     for (const auto &face : box.its.indices) {
         for (int corner : face) {
-            for (float expected : box.its.vertices[corner]) {
-                float received;
-                if (!input.read(reinterpret_cast<char *>(&received), sizeof(received)) || received != expected)
-                    throw std::runtime_error("Only the stock H3C box mesh is supported");
-            }
+            std::array<float, 3> received;
+            const auto &expected = box.its.vertices[corner];
+            if (!input.read(reinterpret_cast<char *>(received.data()), received.size() * sizeof(float)) ||
+                !std::equal(received.begin(), received.end(), expected.begin()))
+                throw std::runtime_error("Only the stock H3C box mesh is supported");
         }
     }
     if (input.peek() != std::char_traits<char>::eof())
