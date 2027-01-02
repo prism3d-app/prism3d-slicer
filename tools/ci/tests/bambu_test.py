@@ -14,6 +14,42 @@ presets = import_module("engines.bambu-studio.presets")
 evidence = import_module("engines.bambu-studio.evidence")
 comparison = import_module("engines.bambu-studio.compare-sdk")
 archives = import_module("engines.bambu-studio.stock.verify_archives")
+infill = import_module("engines.bambu-studio.infill_trace")
+
+
+class InfillTrace(unittest.TestCase):
+    native = (
+        b"G3 Z.6 I1 J0 P1\nG1 X134 Y137 Z.6\nG1 Z.2\nG1 E.6\n"
+        b"; FEATURE: Bottom surface\nG1 F1877\nM204 S500\n"
+        b"G1 X135 Y137 E.10\nM73 P95 R0\nG1 X135 Y138 E.11\n; WIPE_START\nG1 X134 Y138 E-.57\n"
+    )
+    reflected = (
+        b"G1 X133 Y138 Z.6\nG1 Z.2\nG1 E.6\n; FEATURE: Bottom surface\n"
+        b"G1 X133 Y139 E.11\nG1 X134 Y139 E.10\n"
+    )
+
+    def test_reflection_includes_travel_entry_and_keeps_extrusion_differences(self):
+        result = infill.diagnose(self.native, self.reflected)
+        self.assertEqual(result["xy"], "diagonal-reflection")
+        self.assertEqual(result["moves"], [2, 2])
+        self.assertEqual(result["entryMm"], [["134", "137"], ["133", "138"]])
+        self.assertEqual(result["relativeETotalMm"], ["0.21", "0.21"])
+        self.assertEqual(result["relativeEDifferences"], [[1, "0.10", "0.11"], [2, "0.11", "0.10"]])
+        self.assertEqual(infill.diagnose(self.native, self.native)["xy"], "identical")
+
+    def test_no_rounding_or_missing_segments_are_treated_as_a_reflection(self):
+        near = self.reflected.replace(b"X133 Y138", b"X133.001 Y138")
+        shorter = self.reflected.replace(b"G1 X134 Y139 E.10\n", b"")
+        for variant in (near, shorter):
+            with self.subTest(variant=variant):
+                self.assertEqual(infill.diagnose(self.native, variant)["xy"], "different")
+
+    def test_unsupported_moves_are_not_reported_as_xy_matches(self):
+        reset = self.reflected.replace(b"G1 E.6", b"G92 X0")
+        arc = self.reflected.replace(b"G1 X133 Y139 E.11", b"G3 X133 Y139 I1 E.11")
+        for variant in (reset, arc):
+            with self.subTest(variant=variant):
+                self.assertEqual(infill.diagnose(self.native, variant)["status"], "unavailable")
 
 
 class SdkComparison(unittest.TestCase):

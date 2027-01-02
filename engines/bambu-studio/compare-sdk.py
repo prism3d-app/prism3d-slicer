@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from .evidence import GCODE, executable_lines, metadata, positive_xy_indices, read_commands, require
+from .infill_trace import diagnose
 from .presets import digest
 from .stock.verify_archives import H3C_BOX, H3C_ORIGIN, read_object_mesh, verify_project_model
 
@@ -60,7 +61,7 @@ def compare_commands(native, browser):
     }
 
 
-def layers(native, browser):
+def layers(native, browser, trace_infill):
     def blocks(gcode):
         _, *body = gcode.split(b"; CHANGE_LAYER")
         return body
@@ -69,10 +70,13 @@ def layers(native, browser):
         az, bz = [re.search(rb"(?m)^; Z_HEIGHT: (.+)$", block)[1] for block in (a, b)]
         require(az == bz, "Different layer heights")
         commands = [executable_lines(block) for block in (a, b)]
-        report.append({
+        row = {
             "z": az.decode(), **compare_commands(*commands),
             "positiveXY": [len(list(positive_xy_indices(lines))) for lines in commands],
-        })
+        }
+        if trace_infill and (trace := diagnose(a, b)) is not None:
+            row["infill"] = trace
+        report.append(row)
     require(len(report) == 5, "Expected five layers")
     return report
 
@@ -107,7 +111,9 @@ def compare(native, browser):
         plate = [plate_metadata(z) for z in (a, b)]
     changed = compare_commands(*(data.split(b"\n") for data in ordered))
     settings = differences(*config)
-    serialized = differences(gcode_settings(raw_a), gcode_settings(raw_b))
+    gcode_config = [gcode_settings(raw) for raw in (raw_a, raw_b)]
+    serialized = differences(*gcode_config)
+    trace_infill = all(cfg.get("use_relative_e_distances") == "1" for cfg in gcode_config)
     plate_delta = differences(*plate)
     match = not (changed["different"] or any(
         any(delta.values()) for delta in (settings, serialized, plate_delta)
@@ -115,7 +121,7 @@ def compare(native, browser):
     return {
         "status": "match" if match else "mismatch", "qualification": "blocked",
         "worldBoundsMm": [H3C_ORIGIN, tuple(map(sum, zip(H3C_ORIGIN, H3C_BOX)))],
-        "commands": changed, "layers": layers(raw_a, raw_b),
+        "commands": changed, "layers": layers(raw_a, raw_b, trace_infill),
         "savedSettings": settings, "gcodeSettings": serialized, "plateMetadata": plate_delta,
         "tools": [re.findall(r"(?m)^T\d+\b", data.decode()) for data in ordered],
         "native": {
