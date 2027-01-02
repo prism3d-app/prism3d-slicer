@@ -25,6 +25,7 @@ on:
           - bambu-stock-contours
           - bambu-stock-slice
           - bambu-stock-chromium
+          - bambu-packed-sdk
           - bambu-release
           - snapmaker-release
           - elegoo-release

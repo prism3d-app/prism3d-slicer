@@ -104,9 +104,14 @@ def verify_package_links(archive):
             raise ValueError("invalid project thumbnail")
 
 
-def verify_project_model(archive, mesh_path, mesh):
+def verify_project_model(archive, mesh_path, mesh, transform):
     model = ET.fromstring(archive.read(MAIN_MODEL))
     item = only(model.findall("m:build/m:item", NS), "build item")
+    if transform is not None:
+        # SDK row-major affine 3x4 to 3MF row-vector 4x3.
+        expected = [transform[index] for index in (0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11)]
+        if [float(value) for value in item.attrib["transform"].split()] != expected:
+            raise ValueError("project build item lost the SDK placement")
     resource = only(model.findall("m:resources/m:object", NS), "project object")
     component = only(resource.findall("m:components/m:component", NS), "mesh component")
     mesh_object = only(mesh.findall("m:resources/m:object", NS), "mesh object")
@@ -152,14 +157,14 @@ def verify_project_settings(archive, object_id, profiles):
     return plate
 
 
-def verify_project(archive, profiles, dimensions):
+def verify_project(archive, profiles, dimensions, transform=None):
     if sum(m.file_size for m in archive.infolist()) > 1024 * 1024 or archive.testzip() is not None:
         raise ValueError("oversized or damaged project archive")
     archive.getinfo("[Content_Types].xml")
     mesh_path, mesh = read_object_mesh(archive)
     verify_box_mesh(mesh, dimensions)
     verify_package_links(archive)
-    return verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh), profiles)
+    return verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh, transform), profiles)
 
 
 def verify_unsliced(path, profiles):
@@ -197,15 +202,15 @@ def verify_slice_info(archive, project_plate):
         raise ValueError("invalid PLA usage")
 
 
-def verify_sliced(project, raw, profiles):
+def verify_sliced(project, raw, profiles, transform=None):
     with ZipFile(project) as archive:
-        plate = verify_project(archive, profiles, (8, 8, 1))
+        plate = verify_project(archive, profiles, (8, 8, 1), transform)
         verify_toolpath(archive, raw)
         verify_slice_info(archive, plate)
     print(f"Verified Bambu H3C sliced 3MF: 5 layers, {len(raw)} toolpath bytes, SHA-256 {sha256(raw).hexdigest()}")
 
 
-def verify_chromium(capture, profiles):
+def verify_chromium(capture, profiles, sdk):
     if capture.stat().st_size > 6 * 1024 * 1024:
         raise ValueError("oversized Chromium capture")
     report = json.loads(capture.read_bytes())
@@ -213,7 +218,7 @@ def verify_chromium(capture, profiles):
     raw = b64decode(report["gcode"], validate=True)
     if max(len(archive), len(raw)) > 2 * 1024 * 1024:
         raise ValueError("oversized Chromium artifact")
-    verify_sliced(BytesIO(archive), raw, profiles)
+    verify_sliced(BytesIO(archive), raw, profiles, report["transform"] if sdk else None)
     print(f"Offline Chromium {report['chromium']}, WASM SHA-256 {report['wasmSha256']}")
 
 
@@ -228,8 +233,8 @@ if __name__ == "__main__":
     elif mode == "slice":
         first, second, profiles = paths
         verify_sliced(first, Path(second).read_bytes(), Path(profiles))
-    elif mode == "chromium":
+    elif mode in ("chromium", "sdk"):
         capture, profiles = map(Path, paths)
-        verify_chromium(capture, profiles)
+        verify_chromium(capture, profiles, mode == "sdk")
     else:
         raise SystemExit("unknown Bambu archive verification mode")

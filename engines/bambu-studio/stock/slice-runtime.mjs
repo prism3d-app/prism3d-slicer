@@ -11,7 +11,7 @@ function takeFile(fs, name) {
   return bytes;
 }
 
-export function runSlice(create) {
+export function runSlice(create, sdkMesh) {
   const logs = [];
   const log = line => {
     if (logs.length < 100) logs.push(line.slice(0, 400));
@@ -30,7 +30,8 @@ export function runSlice(create) {
     }
     create({ noInitialRun: true, print: log, printErr: log, onExit, onAbort: reject }).then(instance => {
       module = instance;
-      module.callMain([]);
+      if (sdkMesh) module.FS.writeFile("/sdk-box.mesh", sdkMesh);
+      module.callMain(sdkMesh ? ["--sdk-box"] : []);
     }).catch(reject);
   });
 }

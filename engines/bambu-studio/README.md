@@ -173,8 +173,30 @@ The replay gives the stock worker-startup barrier a two-slot TBB arena
 with a matching worker cap, rather than replacing the barrier.
 
 The replays produce a sliced artifact in Node and offline Chromium on
-AMD64. They do not exercise the packed SDK or establish native-command
-parity, ARM64 behavior, or printer qualification.
+AMD64. They do not establish native-command parity, ARM64 behavior, or
+printer qualification.
+
+### Packed SDK H3C fixture
+
+```sh
+sh tools/ci/replay-engine.sh bambu-packed-sdk
+```
+
+The offline Chromium consumer is bundled against the installed public SDK
+tarball. It describes and validates one H3C/0.4 mm/PLA fixture, then
+dispatches the saved recipe and mesh bytes through the SDK's disposable
+worker. The worker uses the shared Slic3r job unpacker and checks the
+placement; the stock WASM fixture checks every incoming mesh coordinate
+against its generated box. Other geometry, tools, settings, and formats
+are not exposed.
+
+The replay checks refusal of a switched format, changed placement and
+changed mesh, followed by cancellation and a successful retry. It verifies
+the recipe digest, archive digest and saved placement, then compares the
+archived toolpath with the standalone Chromium run of the same build.
+The known `T65535` and unrecognized-preset diagnostics stay visible.
+This is a fixed adapter fixture, not general Bambu support or a native
+parity result.
 
 ## Reproduce
 

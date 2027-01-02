@@ -5,10 +5,13 @@
 #include "project-settings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tbb/global_control.h>
 #include <tbb/task_arena.h>
 #include <unordered_map>
@@ -100,7 +103,25 @@ void write_project(Model &model, DynamicPrintConfig &config, PlateData &plate, c
         throw std::runtime_error("Stock Bambu sliced 3MF export failed");
 }
 
-void run_fixture()
+void verify_fixture_mesh(const TriangleMesh &box)
+{
+    std::ifstream input("/sdk-box.mesh", std::ios::binary);
+    for (const auto &face : box.its.indices) {
+        for (int corner : face) {
+            std::array<float, 3> received;
+            const auto &expected = box.its.vertices[corner];
+            if (!input.read(reinterpret_cast<char *>(received.data()), received.size() * sizeof(float)) ||
+                !std::equal(received.begin(), received.end(), expected.data()))
+                throw std::runtime_error("Only the stock H3C box mesh is supported");
+        }
+    }
+    if (input.peek() != std::char_traits<char>::eof())
+        throw std::runtime_error("Unexpected bytes after the H3C box mesh");
+    input.close();
+    probe_fs::remove("/sdk-box.mesh");
+}
+
+void run_fixture(bool sdk)
 {
     const probe_fs::path root = "/tmp/bambu-h3c";
     if (!probe_fs::create_directory(root))
@@ -112,7 +133,10 @@ void run_fixture()
 
     Model model;
     ScopeGuard cleanup([&] { model.remove_backup_path_if_exist(); });
-    auto *object = model.add_object("Box", "", make_cube(8, 8, 1));
+    auto box = make_cube(8, 8, 1);
+    if (sdk)
+        verify_fixture_mesh(box);
+    auto *object = model.add_object("Box", "", std::move(box));
     object->add_instance()->set_offset(Vec3d(128., 132., 0.));
 
     auto plate = slice_plate(model, config, gcode);
@@ -121,13 +145,16 @@ void run_fixture()
 }
 }
 
-int main()
+int main(int argc, char **argv)
 {
     try {
+        const bool sdk = argc == 2 && std::string_view(argv[1]) == "--sdk-box";
+        if (argc != 1 && !sdk)
+            throw std::runtime_error("Unexpected Bambu fixture mode");
         // Stock thread setup waits for every slot reported by the active arena.
         constexpr int slots = 2;
         tbb::global_control limit(tbb::global_control::max_allowed_parallelism, slots);
-        tbb::task_arena(slots).execute(run_fixture);
+        tbb::task_arena(slots).execute([&] { run_fixture(sdk); });
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;
