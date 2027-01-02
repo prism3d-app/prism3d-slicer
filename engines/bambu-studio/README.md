@@ -263,14 +263,44 @@ both boxes occupy `(128, 132, 0)` to `(136, 140, 1)` mm.
   the 965 ordered commands. Rack count alone does not explain the path
   differences.
 
-The replay exits nonzero for a mismatch. Investigate the remaining travel
-and infill ordering differences before broadening to multi-material or
-retargeting. No ARM64,
-representative resource, or printer qualification is implied.
+#### Infill path diagnostic
+
+The replay compares the entry point and every straight extruding XY move
+in the box's bottom and internal-solid infill runs. It checks exact
+identity or reflection across either diagonal through the box center,
+and records relative extrusion separately. It does not reflect the
+actual output or alter the command comparison.
+
+| Layer Z (mm) | Infill moves | Browser XY relative to native | Relative E |
+| --- | ---: | --- | --- |
+| 0.2 | 25 | Exact antidiagonal reflection | First and last values swapped (`0.05782`, `0.05783`); same total |
+| 0.4 | 44 | Identical | Identical, despite differences elsewhere in the layer |
+| 0.6 | 44 | Identical | Identical |
+| 0.8 | 44 | Exact diagonal reflection | Identical on all moves |
+
+Both files select `monotonic` for the bottom and `zig-zag` for internal
+solid infill. Bambu's [monotonic planner][monotonic-route] chooses an
+initial region and orientation with two successive standard-library
+random operations. An isolated one-region control with default-seeded
+`std::mt19937_64`, `std::uniform_int_distribution<>(0, 0)(rng)` and
+`rng() > rng.max()/2` selected region zero on both toolchains. GCC
+14.3.0 consumed a draw in the distribution and returned a false
+orientation bit; Emscripten 6.0.10 did not and returned true. This shows
+a possible source of a bottom-path orientation difference, not which
+regions or draws the shipped CLI actually used. The zig-zag layer takes
+the separate [graph traversal][zigzag-route] and the exporter
+[chains infill before traveling to its first point][infill-export].
+The comparison does not yet locate where the layer-four route diverges.
+
+The replay still exits nonzero for a mismatch. No ARM64, representative
+resource, or printer qualification is implied.
 
 [native-stl]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/STL.cpp#L17-L39
 [native-gcode-settings]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L2715-L2752
 [native-rack]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L7614-L7637
+[monotonic-route]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Fill/FillRectilinear.cpp#L2497-L2505
+[zigzag-route]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Fill/FillRectilinear.cpp#L1426-L1497
+[infill-export]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L6883-L6909
 
 ## Reproduce
 
