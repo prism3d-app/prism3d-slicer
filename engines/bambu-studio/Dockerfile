@@ -24,7 +24,7 @@ RUN --network=none --mount=type=bind,source=b.AppImage,target=/input \
     unsquashfs -processors 2 -o 944632 -d /app /input bin resources/profiles/BBL resources/profiles/BBL.json resources/flush resources/info && \
     chmod -R a+rX /app && \
     echo 'd9d073091031c82201561d8a1cae0d834817239fc31f2cf36131b12e2495d02f  /app/bin/bambu-studio' | sha256sum -c -
-COPY presets.py /
+COPY --chmod=0444 presets.py /
 RUN --network=none --mount=type=bind,source=source.tgz,target=/input \
     echo '0b867d2ea5efdc0a832274a4c3942d1200368aab7726def09d48b9f1d71f9e8c  /input' | sha256sum -c - && \
     mkdir /source /in && tar xzf /input -C /source --strip-components=1 --wildcards \
@@ -48,5 +48,5 @@ RUN --network=none dpkg-query -W > /tmp/packages && \
     awk '/ => / {print $3} /ld-linux/ {print $1}' /tmp/list | sort | xargs sha256sum > /tmp/libs && \
     echo '1b145e318021545750ace8be4f6b314a57111b157096aa9451d4f947967ef4f0  /tmp/libs' | sha256sum -c -
 COPY --from=binding /binding /
-COPY release.py evidence.py /
+COPY --chmod=0444 release.py evidence.py /
 WORKDIR /tmp

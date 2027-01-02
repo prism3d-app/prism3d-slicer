@@ -15,6 +15,7 @@ const singleHost = {
   "bambu-stock-slice": "engines/bambu-studio/stock/run.sh --slice",
   "bambu-stock-chromium": "engines/bambu-studio/stock/run.sh --chromium",
   "bambu-packed-sdk": "engines/bambu-studio/stock/run.sh --sdk",
+  "bambu-h3c-native-comparison": "engines/bambu-studio/stock/run.sh --compare-sdk",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",

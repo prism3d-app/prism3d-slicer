@@ -13,6 +13,7 @@ from zipfile import ZipFile
 COMMANDS = {
     "source": "ac02f3b3f2decbbf7e698ccf0a04c463a9cfb41df2997592aa661690d5365dea",
     "single": "bb54bc2f1d3485ba85ab1f98dfdcc2fedd4e3d6ca66675ce753efaca38f44f61",
+    "sdk-single": "06cd632c9109588ed0f0a791601f6d557ebee8dd4923ba0d74b66959fb854677",
     "pair": "d9df19ef00b61e6a90048767f63ec62bb83669a740abbcf6ef308067cd75e0eb",
     "retarget": "682d6ea43459d5f4fa5a4c90c6db75553c8c6e60a79911fe4a945873de9a4819",
 }
@@ -37,6 +38,7 @@ SOURCE_OTHER = "174894ba63bc30fa5aac20c065a53adafe04cb6955eb45989de46c79452be440
 ESTIMATES = {
     "source": ("416", "0.17"),
     "single": ("463", "0.11"),
+    "sdk-single": ("463", "0.11"),
     "pair": ("575", "0.60"),
     "retarget": ("463", "0.11"),
 }
@@ -306,6 +308,11 @@ def check_pair(commands, digest):
     print("blocked H3C pair", digest, json.dumps(trace), file=sys.stderr)
 
 
+def executable_lines(gcode):
+    lines = (line.partition(b";")[0].strip() for line in gcode.splitlines())
+    return [line for line in lines if line]
+
+
 def read_commands(archive, standalone):
     gcode = archive.read(GCODE)
     require(gcode == standalone, "Changed embedded G-code")
@@ -313,8 +320,7 @@ def read_commands(archive, standalone):
     # Match the upstream format's sidecar for interoperability only.
     checksum = hashlib.md5(gcode, usedforsecurity=False).hexdigest().upper()
     require(archive.read(GCODE + ".md5").decode() == checksum, "Wrong 3MF checksum")
-    lines = (line.partition(b";")[0].strip() for line in gcode.splitlines())
-    return b"\n".join(line for line in lines if line)
+    return b"\n".join(executable_lines(gcode))
 
 
 def check_commands(archive, standalone, expected, pair):

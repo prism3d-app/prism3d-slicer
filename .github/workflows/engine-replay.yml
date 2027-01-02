@@ -26,6 +26,7 @@ on:
           - bambu-stock-slice
           - bambu-stock-chromium
           - bambu-packed-sdk
+          - bambu-h3c-native-comparison
           - bambu-release
           - snapmaker-release
           - elegoo-release

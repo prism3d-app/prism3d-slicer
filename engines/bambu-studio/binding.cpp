@@ -34,7 +34,8 @@ struct Binding {
     {
         if (input.mode == "pair")
             return input.parts.size() == 2;
-        return input.parts.size() == 1 && (input.mode == "single" || input.mode == "retarget");
+        return input.parts.size() == 1 &&
+            (input.mode == "single" || input.mode == "retarget" || input.mode == "sdk-single");
     }
 
     bool setup(const Plate &input)

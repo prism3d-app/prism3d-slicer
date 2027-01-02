@@ -198,6 +198,42 @@ The known `T65535` and unrecognized-preset diagnostics stay visible.
 This is a fixed adapter fixture, not general Bambu support or a native
 parity result.
 
+### H3C native comparison
+
+```sh
+sh tools/ci/replay-engine.sh bambu-h3c-native-comparison
+```
+
+**No-go for this single-part candidate.** This AMD64 replay compares the
+packed SDK in offline Chromium with the pinned native `02.09.02.65` CLI,
+not the retired source core. The CLI loads the same pinned preset inputs
+and a separately pinned STL of the SDK mesh, with arrangement and
+orientation disabled. This case requests the SDK fixture's Cool Plate and
+green Basic PLA; it does not reuse the older Textured PEI/black comparison.
+The replay composes the component and build translations in both 3MFs:
+both boxes occupy `(128, 132, 0)` to `(136, 140, 1)` mm.
+
+- Both outputs use plate 1, PLA `GFA00`, nozzle 0 and five 0.2 mm layers.
+  Both report an estimate of 463 s and `0.11 g` for the used filament.
+- **83 of 965 ordered commands differ.** The first, at command 266, is
+  `G29 … I8 J8` in the CLI versus `G29 … I8.00001 J8.00001` in Chromium.
+  Layer 1 and layer 4 differ in travel and ordered infill moves; layers
+  2 and 5 also contain differences. Matching extrusion-move counts do
+  not imply the paths match. The comparison ignores comments and leading
+  or trailing whitespace only, with no numeric tolerance.
+- Saved settings differ on 18 keys, including the native CLI's nine
+  nozzle entries versus the WASM fixture's one, and the flush matrix.
+  The 3MF assignment sequence is `[0]` versus `[]` for
+  `optimal_assignment`. The shared `T65535` diagnostic and Chromium's
+  12 unrecognized preset keys remain visible.
+
+The replay prints a report and exits nonzero for a mismatch. These
+observations do not identify the cause of the command differences or
+establish equivalence of the effective settings. Audit the adapter's
+configuration and model setup against the stock CLI before interpreting
+remaining differences or broadening to multi-material and retargeting.
+No ARM64, representative resource, or printer qualification is implied.
+
 ## Reproduce
 
 From the repository root, with Bun 1.4.4, Python 3.11+, curl, and local
@@ -212,7 +248,8 @@ python3 -B -m unittest discover -s tools/ci/tests -p 'bambu*_test.py'
 sh engines/bambu-studio/run.sh
 ```
 
-`run.sh` accepts no arguments. It downloads pinned public inputs unless
+Use `run.sh` without arguments for the older release controls; the H3C
+comparison above invokes its internal fixed-fixture mode. It downloads pinned public inputs unless
 `BAMBU_INPUTS` names a directory containing `source.tgz` and `b.AppImage`.
 Both paths verify the same pinned
 bytes inside the build before extracting them. The release

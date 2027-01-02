@@ -1,7 +1,7 @@
 #!/bin/sh
 # Release control only. The source archive supplies resources, not engine code.
 set -eu
-if [ "$#" -ne 0 ]; then
+if [ "$#" -ne 0 ] && ! { [ "$#" -eq 2 ] && [ "$1" = --compare-sdk ]; }; then
     echo "usage: sh $0 (release control only; no arguments)" >&2
     exit 2
 fi
@@ -28,4 +28,8 @@ cp "$dir/binding.cpp" "$dir/presets.py" "$dir/release.py" "$dir/evidence.py" "$s
 docker buildx build --platform linux/amd64 --target reference --load \
     --iidfile "$stage/image" -t "$tag" --build-context family=families/slic3r \
     -f "$dir/Dockerfile" "$stage"
-bun "$dir/consumer.ts" "$(cat "$stage/image")"
+if [ "$#" -eq 2 ]; then
+    bun "$dir/consumer.ts" "$(cat "$stage/image")" "$2"
+else
+    bun "$dir/consumer.ts" "$(cat "$stage/image")"
+fi

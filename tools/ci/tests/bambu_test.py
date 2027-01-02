@@ -11,6 +11,36 @@ from zipfile import ZipFile
 
 presets = import_module("engines.bambu-studio.presets")
 evidence = import_module("engines.bambu-studio.evidence")
+comparison = import_module("engines.bambu-studio.compare-sdk")
+
+
+class SdkComparison(unittest.TestCase):
+    def test_keeps_numeric_changes_and_missing_commands(self):
+        native = evidence.executable_lines(b"; build time\nG29 I8 J8\nG1 X1 E.1 ; wall\n")
+        browser = evidence.executable_lines(b"  G29 I8.00001 J8.00001\n")
+        self.assertEqual(
+            comparison.compare_commands(native, browser),
+            {"native": 2, "browser": 1, "different": 2,
+             "first": [1, "G29 I8 J8", "G29 I8.00001 J8.00001"]},
+        )
+        self.assertEqual(comparison.compare_commands(native, native)["different"], 0)
+
+    def test_composes_build_and_component_placement(self):
+        def read(path):
+            if path == comparison.MODEL:
+                return b"""<model xmlns:p="urn:3mf"><resources><object id="2"><components>
+                    <component objectid="1" p:path="/mesh.model" transform="1 0 0 0 1 0 0 0 1 4 4 0.5"/>
+                    </components></object></resources><build>
+                    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 132 0"/>
+                    </build></model>"""
+            self.assertEqual(path, "mesh.model")
+            return b"""<model><resources><object id="1"><mesh><vertices>
+                <vertex x="-4" y="-4" z="-0.5"/><vertex x="4" y="4" z="0.5"/>
+                </vertices></mesh></object></resources></model>"""
+        comparison.verify_bounds(Mock(read=read))
+        wrong = Mock(read=lambda path: read(path).replace(b"128 132 0", b"124 128 0"))
+        with self.assertRaisesRegex(ValueError, "Different world-space box"):
+            comparison.verify_bounds(wrong)
 
 
 class Inheritance(unittest.TestCase):

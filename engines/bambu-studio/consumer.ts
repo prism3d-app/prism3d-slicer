@@ -4,13 +4,14 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { prepareRequest, type EngineDescription, type PreparedRequest } from "@prism3d/slicer/protocol";
 import { repeatPair } from "./repeat";
+import { fixtureMesh, placedBox } from "./stock/sdk-fixture";
 
 type Pin = { id: string; sha256: string };
 type Metadata = {
   commit: string; release: string; artifact: string; catalog: string; catalogSha256: string;
   targets: { H3C: { machine: Pin; process: Pin; basic: Pin; matte: Pin } };
 };
-type Mode = "single" | "pair" | "retarget";
+type Mode = "single" | "pair" | "retarget" | "sdk-single";
 const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
 function launch(image: string, command: string[], input = "") {
@@ -77,13 +78,13 @@ async function prepare(mode: Mode, { description, catalog }: ReturnType<typeof t
   const objects = slots.map((_, i) => ({
     id: `box${i}`, parts: [{
       id: `part${i}`, kind: "solid", material: i, mesh: "box", paint: [],
-      transform: [1,0,0,124 + i * 18, 0,1,0,128, 0,0,1,0],
+      transform: mode === "sdk-single" ? placedBox : [1,0,0,124 + i * 18, 0,1,0,128, 0,0,1,0],
     }],
   }));
   const plate = { id: mode, units: "mm", materials: slots.map(() => 0), layerHeights: [], objects };
   const overrides = { distributionId: catalog.distributionId, machine: {}, process: {}, filaments: slots.map(() => ({})), local: {} };
   const common = { protocol: 1, plate, overrides };
-  const inputs = { meshes: new Map([["box", box()]]), catalog };
+  const inputs = { meshes: new Map([["box", mode === "sdk-single" ? fixtureMesh() : box()]]), catalog };
   const check = JSON.stringify({ ...common, op: "validate", id: "check", selection });
   const checked = await prepareRequest(check, description, inputs);
   assert.equal(checked.op, "validate");
@@ -104,8 +105,7 @@ function input(job: Extract<PreparedRequest, { op: "slice" }>) {
   return [`${job.plate.id} ${rows.length}`, ...rows].join("\n");
 }
 
-function inspect(reply: Buffer, job: Extract<PreparedRequest, { op: "slice" }>) {
-  const mode = job.plate.id;
+function inspected(reply: Buffer, job: Extract<PreparedRequest, { op: "slice" }>) {
   const end = reply.indexOf(10);
   assert.ok(end > 0 && end <= 4096);
   const evidence = JSON.parse(reply.subarray(0, end).toString());
@@ -115,17 +115,33 @@ function inspect(reply: Buffer, job: Extract<PreparedRequest, { op: "slice" }>) 
   assert.equal(evidence.model, "N10");
   assert.ok(evidence.diagnostics.includes("invalid-T65535"));
   const output = { bytes: archive.length, sha256: sha(archive) };
+  return { archive, evidence, output };
+}
+
+function inspect(reply: Buffer, job: Extract<PreparedRequest, { op: "slice" }>) {
+  const { evidence, output } = inspected(reply, job);
   // The archive stays in memory. The test emits only evidence and an identity.
-  console.log(JSON.stringify({ mode, decision: "blocked", evidence, result: { recipe: job.recipe, output } }));
+  console.log(JSON.stringify({ mode: job.plate.id, decision: "blocked", evidence, result: { recipe: job.recipe, output } }));
   return evidence.commands;
 }
 
-async function exercise(image: string) {
+async function exercise(image: string, capture?: string) {
   const pins = sandbox(image, ["cat", "/in/profiles.json"]);
   assert.equal(sha(pins), "acee5bccfa8d821678008dab3b707967ae9bc538321b39e8e7a138eaf8ed6561");
   const metadata: Metadata = JSON.parse(pins.toString());
   const files = ["/binding", "/release.py", "/evidence.py", "/presets.py"];
   const adapter = sha(sandbox(image, ["sha256sum", ...files]));
+  if (capture !== undefined) {
+    const job = await prepare("sdk-single", target(image, "sdk-single", metadata, adapter));
+    const { archive, evidence } = inspected(sandbox(image, ["/binding"], input(job)), job);
+    const result = spawnSync("python3", ["-B", "-m", "engines.bambu-studio.compare-sdk", capture], {
+      input: JSON.stringify({ archive: archive.toString("base64"), evidence, recipe: job.recipe }),
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    return;
+  }
   for (const mode of ["single", "pair", "retarget"] as const) {
     const job = await prepare(mode, target(image, mode, metadata, adapter));
     const plate = input(job);
@@ -137,5 +153,6 @@ async function exercise(image: string) {
   }
 }
 
-assert.equal(process.argv.length, 3, "Expected only the release image ID");
-await exercise(process.argv[2]!);
+const [, , image, capture] = process.argv;
+assert.ok(image && process.argv.length <= 4, "Expected a release image ID and optional internal SDK capture");
+await exercise(image, capture);

@@ -15,6 +15,7 @@ case "$1" in
     bambu-stock-slice) exec sh engines/bambu-studio/stock/run.sh --slice ;;
     bambu-stock-chromium) exec sh engines/bambu-studio/stock/run.sh --chromium ;;
     bambu-packed-sdk) exec sh engines/bambu-studio/stock/run.sh --sdk ;;
+    bambu-h3c-native-comparison) exec sh engines/bambu-studio/stock/run.sh --compare-sdk ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;
