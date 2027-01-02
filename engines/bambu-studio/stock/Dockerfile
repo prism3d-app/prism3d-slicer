@@ -360,26 +360,40 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$CAD_WASM_FLAGS" && \
     cmake --build tess-out -j4 --target glu-libtess && sh compile-slice.sh
 
-FROM slice-units AS slice-check
+FROM slice-units AS slice-link
 COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
 COPY --from=project-profiles /work/profiles/H3C /work/h3c
-COPY slice.cpp project-settings.hpp thread-platform.cpp verify-archives.py .
+COPY slice.cpp project-settings.hpp thread-platform.cpp slice-runtime.mjs .
+RUN --network=none printf '%s\n' @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include \
+    slice.cpp thread-platform.cpp ./*.o contour-units/*.o slice-units/*.o \
+    -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np \
+    -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb*.a \
+    qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a libcrypto.a png-out/libpng16.a libz.a \
+    tess-out/libglu-libtess.a math-prefix/lib/libmpfr.a math-prefix/lib/libgmpxx.a math-prefix/lib/libgmp.a \
+    noise-lib/*.a -Wl,--end-group \
+    -sMODULARIZE=1 -sEXPORT_ES6=1 -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=5 -sEXIT_RUNTIME=1 \
+    -sINITIAL_MEMORY=268435456 -sEXPORTED_RUNTIME_METHODS=FS,callMain --embed-file /work/h3c@/h3c \
+    > slice-link.rsp
+
+FROM slice-link AS slice-check
+COPY slice-node.mjs verify-archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
-    em++ @cad-bambu-flags.rsp -I/upstream/src/clipper2/Clipper2Lib/include \
-        slice.cpp thread-platform.cpp ./*.o contour-units/*.o slice-units/*.o \
-        -Wl,--wrap=pthread_setname_np,--wrap=pthread_getname_np \
-        -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb*.a \
-        qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a libcrypto.a png-out/libpng16.a libz.a \
-        tess-out/libglu-libtess.a math-prefix/lib/libmpfr.a math-prefix/lib/libgmpxx.a math-prefix/lib/libgmp.a \
-        noise-lib/*.a -Wl,--end-group \
-        -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=5 -sEXIT_RUNTIME=1 \
-        -sINITIAL_MEMORY=268435456 --embed-file /work/h3c@/h3c -o slice.cjs && \
-    mkdir /evidence && timeout 45 node slice.cjs > /evidence/slice.txt && \
+    em++ @slice-link.rsp -sENVIRONMENT=node -o slice.mjs && \
+    mkdir /evidence && timeout 45 node slice-node.mjs > /evidence/slice.txt && \
     python3 -B verify-archives.py slice /work/h3c.3mf /work/h3c.gcode /work/h3c >> /evidence/slice.txt
 
 FROM scratch AS slice-artifacts
 COPY --from=slice-check /evidence/slice.txt /
+
+FROM slice-link AS slice-browser-link
+RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
+    --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
+    em++ @slice-link.rsp -sENVIRONMENT=web,worker -o slice.mjs
+
+FROM scratch AS slice-browser-artifacts
+COPY --from=slice-browser-link /work/slice.mjs /work/slice.wasm /work/slice-runtime.mjs /
+COPY --from=project-profiles /work/profiles/H3C /h3c
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /

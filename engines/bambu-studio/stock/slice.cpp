@@ -6,9 +6,7 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <emscripten.h>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <tbb/global_control.h>
@@ -17,26 +15,9 @@
 #include <utility>
 #include <vector>
 
-EM_JS(void, emit_slice_capture, (const char *data, unsigned size, bool project), {
-    const path = project ? "/work/h3c.3mf" : "/work/h3c.gcode";
-    require("node:fs").writeFileSync(path, HEAPU8.slice(data, data + size));
-});
-
 namespace {
 using namespace Slic3r;
 namespace probe_fs = std::filesystem;
-
-void capture(const std::string &path, bool project)
-{
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    const auto size = input.tellg();
-    if (size <= 0 || size > 2 * 1024 * 1024)
-        throw std::runtime_error("Missing or oversized slice capture");
-    std::vector<char> bytes(static_cast<std::size_t>(size));
-    if (!input.seekg(0).read(bytes.data(), bytes.size()))
-        throw std::runtime_error("Cannot read slice capture");
-    emit_slice_capture(bytes.data(), bytes.size(), project);
-}
 
 void validate(Print &print)
 {
@@ -136,10 +117,7 @@ void run_fixture()
 
     auto plate = slice_plate(model, config, gcode);
     write_project(model, config, plate, archive);
-    capture(gcode, false);
-    capture(archive, true);
-    probe_fs::remove(gcode);
-    probe_fs::remove(archive);
+    // The replay host reads and removes both outputs from MEMFS on exit.
 }
 }
 

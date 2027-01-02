@@ -13,6 +13,7 @@ const singleHost = {
   "bambu-stock-cad": "engines/bambu-studio/stock/run.sh --cad",
   "bambu-stock-contours": "engines/bambu-studio/stock/run.sh --contours",
   "bambu-stock-slice": "engines/bambu-studio/stock/run.sh --slice",
+  "bambu-stock-chromium": "engines/bambu-studio/stock/run.sh --chromium",
   "bambu-release": "engines/bambu-studio/run.sh",
   "snapmaker-release": "engines/snapmaker-orca/run.sh",
   "elegoo-release": "engines/elegoo-slicer/run.sh",

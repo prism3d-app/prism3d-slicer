@@ -145,14 +145,22 @@ does not produce G-code or a sliced 3MF.
 
 ```sh
 sh tools/ci/replay-engine.sh bambu-stock-slice
+sh tools/ci/replay-engine.sh bambu-stock-chromium
 ```
 
-This longer offline Node/WASM replay runs stock `Print::apply`, validation,
+Both offline WASM replays run stock `Print::apply`, validation,
 `Print::process`, `export_gcode`, and `store_bbs_3mf` on one placed
 8 × 8 × 1 mm box. An independent ZIP and XML check requires five layer
 changes, PLA extrusion, and the exact generated G-code bytes in
 `Metadata/plate_1.gcode`, linked to the H3C plate. The real processor's
 `Invalid T command (T65535)` diagnostic is not filtered.
+
+The Chromium replay links the same stock objects and runs the same fixture
+as Node. After the fixed job exits, the host reads both bounded captures
+from MEMFS and passes them to the same archive verifier. Playwright serves
+only the built module and runner on a cross-origin-isolated test origin,
+without network access or service workers. Install the repository's
+locked Bun dependencies before running the Chromium replay.
 
 The build links the pinned PNG/zlib, Qhull, libnoise, CGAL/GMP/MPFR,
 vendored tessellation and Clipper sources, and the TBB WASM candidate. It
@@ -164,8 +172,9 @@ units using it. No upstream source or slicer arithmetic is changed.
 The replay gives the stock worker-startup barrier a two-slot TBB arena
 with a matching worker cap, rather than replacing the barrier.
 
-This produces a sliced artifact in Node on AMD64. It does not establish
-native-command parity, Chromium or ARM64 behavior, or printer qualification.
+The replays produce a sliced artifact in Node and offline Chromium on
+AMD64. They do not exercise the packed SDK or establish native-command
+parity, ARM64 behavior, or printer qualification.
 
 ## Reproduce
 

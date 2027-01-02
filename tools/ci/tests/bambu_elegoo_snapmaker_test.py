@@ -133,7 +133,7 @@ class ReleaseSelectors(unittest.TestCase):
             found = {str(path.relative_to(root)) for name in names for path in root.glob(f"*/**/{name}")}
             # The stock WASM replays are independent of the retired source modes.
             expected = (
-                {"stock/run.sh", "stock/Dockerfile", "stock/compile-slice.sh"}
+                {"stock/run.sh", "stock/Dockerfile", "stock/compile-slice.sh", "stock/browser.mjs"}
                 if engine == "bambu-studio" else set()
             )
             self.assertEqual(found, expected)

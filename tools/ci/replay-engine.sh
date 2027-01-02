@@ -13,6 +13,7 @@ case "$1" in
     bambu-stock-cad) exec sh engines/bambu-studio/stock/run.sh --cad ;;
     bambu-stock-contours) exec sh engines/bambu-studio/stock/run.sh --contours ;;
     bambu-stock-slice) exec sh engines/bambu-studio/stock/run.sh --slice ;;
+    bambu-stock-chromium) exec sh engines/bambu-studio/stock/run.sh --chromium ;;
     bambu-release) exec sh engines/bambu-studio/run.sh ;;
     snapmaker-release) exec sh engines/snapmaker-orca/run.sh ;;
     elegoo-release) exec sh engines/elegoo-slicer/run.sh ;;

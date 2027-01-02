@@ -6,6 +6,7 @@ case "$#:${1:-}" in
     1:--cad) target=cad-artifacts; set -- cad.txt step.txt backup.txt ;;
     1:--contours) target=contour-artifacts; set -- contour.txt ;;
     1:--slice) target=slice-artifacts; set -- slice.txt ;;
+    1:--chromium) target=slice-browser-artifacts; set -- ;;
     *) exit 2 ;;
 esac
 unset DOCKER_CONTEXT BUILDX_BUILDER
@@ -17,4 +18,22 @@ trap 'rm -rf "$work"' EXIT
 docker buildx build --platform "linux/$arch" --target "$target" \
     --build-context presets=engines/bambu-studio \
     --output "type=tar,dest=$work/evidence.tar" -f "$here/Dockerfile" "$here" >&2
-tar -xOf "$work/evidence.tar" "$@"
+
+if [ "$target" != slice-browser-artifacts ]; then
+    tar -xOf "$work/evidence.tar" "$@"
+    exit
+fi
+
+mkdir -p "$work/assets" "$work/browser/node_modules"
+tar --no-same-owner -xf "$work/evidence.tar" -C "$work/assets"
+cp -RL node_modules/playwright node_modules/playwright-core "$work/browser/node_modules/"
+cp "$here/browser.mjs" "$work/browser/"
+chmod -R a+rX "$work/assets" "$work/browser"
+image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+docker pull --platform "linux/$arch" "$image" >&2
+docker run --platform "linux/$arch" --rm --pull never --network none --read-only \
+    --user pwuser --tmpfs /tmp:rw,size=128m --memory=2g --memory-swap=2g --cpus=2 \
+    --pids-limit=128 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp \
+    -v "$work/browser:/project:ro" -v "$work/assets:/assets:ro" -w /project "$image" \
+    timeout 90 node browser.mjs /assets > "$work/capture.json"
+python3 -B "$here/verify-archives.py" chromium "$work/capture.json" "$work/assets/h3c"
