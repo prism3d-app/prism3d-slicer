@@ -3,6 +3,7 @@
 from collections import Counter
 from itertools import combinations, product
 import json
+from pathlib import Path
 import re
 import sys
 from xml.etree import ElementTree as ET
@@ -112,10 +113,29 @@ def verify_project_model(archive, mesh_path, mesh):
     return resource.attrib["id"]
 
 
-def verify_project_settings(archive, object_id):
+def verify_preset_identity(config, profiles):
+    machine = json.loads((profiles / "machine.json").read_bytes())
+    process = json.loads((profiles / "process.json").read_bytes())
+    filament = json.loads((profiles / "basic.json").read_bytes())
+    expected = {
+        "printer_model": "Bambu Lab H3C",
+        "printer_settings_id": machine["name"],
+        "print_settings_id": process["name"],
+        "filament_settings_id": [filament["name"]],
+        "filament_ids": [filament["filament_id"]],
+        "filament_type": filament["filament_type"],
+        "nozzle_diameter": ["0.4"],
+        "layer_height": process["layer_height"],
+        "cooling_slowdown_logic": ["uniform_cooling"],
+    }
+    for key, value in expected.items():
+        if config.get(key) != value:
+            raise ValueError(f"H3C project setting did not round-trip: {key}")
+
+
+def verify_project_settings(archive, object_id, profiles):
     config = json.loads(archive.read("Metadata/project_settings.config"))
-    if float(config["layer_height"]) != 0.25:
-        raise ValueError("project settings lost the fixture's layer height")
+    verify_preset_identity(config, profiles)
     settings = ET.fromstring(archive.read("Metadata/model_settings.config"))
     plate = only(settings.findall("plate"), "plate")
     plate_id = only(plate.findall("metadata[@key='plater_id']"), "plate ID")
@@ -127,7 +147,7 @@ def verify_project_settings(archive, object_id):
         raise ValueError("plate does not reference the project object")
 
 
-def verify_project(path):
+def verify_project(path, profiles):
     with ZipFile(path) as archive:
         members = archive.infolist()
         if sum(m.file_size for m in members) > 1024 * 1024 or archive.testzip() is not None:
@@ -138,11 +158,11 @@ def verify_project(path):
         mesh_path, mesh = read_object_mesh(archive)
         verify_box_mesh(mesh)
         verify_package_links(archive)
-        verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh))
+        verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh), profiles)
 
 
 if __name__ == "__main__":
     verify_backup(sys.argv[1])
     print("Verified mesh backup ZIP: 2 × 3 × 5 mm box, 8 vertices, 12 triangles")
-    verify_project(sys.argv[2])
-    print("Verified Bambu project 3MF: one plate, linked box mesh and settings, no toolpath")
+    verify_project(sys.argv[2], Path(sys.argv[3]))
+    print("Verified Bambu H3C project 3MF: one plate, linked box mesh and preset settings, no toolpath")

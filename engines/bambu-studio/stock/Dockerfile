@@ -243,9 +243,17 @@ printf '%s\n' Format/AssemblyStepsJson Format/AssemblyTreeJson GCode/ThumbnailDa
     xargs -P4 -I UNIT sh -c 'em++ @cad-bambu-flags.rsp -c "/upstream/src/libslic3r/$1.cpp" -o "${1##*/}.o"' sh UNIT
 SH
 
+FROM inputs AS project-profiles
+COPY --from=presets presets.py .
+RUN --network=none mkdir source profiles && tar -xzf source.tgz -C source --strip-components=1 --wildcards \
+        '*/resources/profiles/BBL*' '*/resources/info/*' '*/resources/flush/*' && \
+    python3 -I presets.py source/resources profiles && \
+    echo '6e3b324def45b6c13e01ab6b914b8e5b36b757873f525b45fee8976d1dd477a4  profiles/selected.sha256' | sha256sum -c -
+
 FROM project-units AS backup-check
 COPY --from=project-crypto /work/openssl-wasm/libcrypto.a /work/libcrypto.a
-COPY backup.cpp verify-archives.py .
+COPY --from=project-profiles /work/profiles/H3C /work/h3c
+COPY backup.cpp project-settings.hpp verify-archives.py .
 RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly \
     --mount=from=inputs,source=/work/OCCT-7_6_0,target=/occt,readonly \
     em++ @cad-bambu-flags.rsp backup.cpp Model.o bbs_3mf.o ObjectID.o LocalesUtils.o miniz_extension.o miniz.o \
@@ -255,9 +263,9 @@ RUN --network=none --mount=from=inputs,source=/vendor,target=/upstream,readonly 
         -Wl,--start-group /work/boost-step/stage/lib/libboost_*.a tbb-cad/clang*_32_release/libtbb.a \
         qhull-out/libqhullcpp.a qhull-out/libqhullstatic_r.a libcrypto.a -Wl,--end-group \
         -sENVIRONMENT=node -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 \
-        -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 -o backup.cjs && \
+        -sEXIT_RUNTIME=1 -sINITIAL_MEMORY=134217728 --embed-file /work/h3c@/h3c -o backup.cjs && \
     mkdir /evidence && timeout 35 node backup.cjs > /evidence/backup.txt && \
-    python3 -B verify-archives.py /work/object-backup.zip /work/box-project.3mf >> /evidence/backup.txt
+    python3 -B verify-archives.py /work/object-backup.zip /work/box-project.3mf /work/h3c >> /evidence/backup.txt
 
 FROM scratch AS cad-artifacts
 COPY --from=cad-check /evidence/cad.txt /
