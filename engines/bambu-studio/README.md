@@ -216,16 +216,14 @@ and zero flush volume. The smaller CAD and contour replays still use
 the JSON overlay and report its unrecognized keys.
 
 In a settings-only comparison, the ordered WASM commands were unchanged
-from the overlay baseline. Comparing the stock G-code config blocks
+from the overlay baseline. Comparing the stock [G-code config blocks][native-gcode-settings]
 reduced the difference from 95 keys to 20 (six changed values, three
 CLI-only keys, eleven WASM-only). The factory rack, flush matrix, and
 Standard/TPU285 process rows now agree in that block. The factory
 inventory still reports `Hybrid` where the CLI reports `Standard`;
 drying options and additional exported fields also differ.
 This isolates configuration drift without explaining the remaining
-infill and travel order. The separate
-[placement change](https://github.com/prism3d-app/prism3d-slicer/pull/251)
-addresses the probe extents.
+infill and travel order.
 
 ### H3C native comparison
 
@@ -244,23 +242,35 @@ both boxes occupy `(128, 132, 0)` to `(136, 140, 1)` mm.
 
 - Both outputs use plate 1, PLA `GFA00`, nozzle 0 and five 0.2 mm layers.
   Both report an estimate of 463 s and `0.11 g` for the used filament.
-- **83 of 965 ordered commands differ.** The first, at command 266, is
-  `G29 … I8 J8` in the CLI versus `G29 … I8.00001 J8.00001` in Chromium.
-  Layer 1 and layer 4 differ in travel and ordered infill moves; layers
-  2 and 5 also contain differences. Matching extrusion-move counts do
-  not imply the paths match. The comparison ignores comments and leading
-  or trailing whitespace only, with no numeric tolerance.
+- The [original comparison](https://github.com/prism3d-app/prism3d-slicer/pull/250)
+  differed on two `G29` probe extents (`I8 J8` vs `I8.00001 J8.00001`).
+  The [STL loader][native-stl] passes already-placed vertices to `Model`.
+  Applying the fixture translation before Bambu centers the volume
+  removes both differences without changing world placement or kernel
+  code. The verifier checks the composed placement rather than requiring
+  it to reside in the 3MF build item's transform.
+- **81 of 965 ordered commands still differ.** The first remaining
+  difference is command 410, the layer-one `G3` lift before bottom
+  infill. Travel and ordered infill still differ on layers 1 and 4;
+  layers 2 and 5 also contain differences. The comparison ignores
+  comments and outer whitespace only, with no numeric tolerance.
 - Saved settings still differ: seven shared keys have different values,
   four keys are CLI-only, and ten are WASM-only.
   The 3MF assignment sequence is `[0]` versus `[]` for
   `optimal_assignment`. The shared `T65535` diagnostic remains visible.
+- In a local CLI-only check, explicitly requesting one Standard nozzle
+  instead of the [nine-slot rack][native-rack] changed the config but not
+  the 965 ordered commands. Rack count alone does not explain the path
+  differences.
 
-The replay prints a report and exits nonzero for a mismatch. These
-observations do not identify the cause of the command differences or
-establish equivalence of the effective settings. Audit the adapter's
-configuration and model setup against the stock CLI before interpreting
-remaining differences or broadening to multi-material and retargeting.
-No ARM64, representative resource, or printer qualification is implied.
+The replay exits nonzero for a mismatch. Investigate the remaining travel
+and infill ordering differences before broadening to multi-material or
+retargeting. No ARM64,
+representative resource, or printer qualification is implied.
+
+[native-stl]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/Format/STL.cpp#L17-L39
+[native-gcode-settings]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/libslic3r/GCode.cpp#L2715-L2752
+[native-rack]: https://github.com/bambulab/BambuStudio/blob/7aff212e8ab491fb29065973e65de5e5fe0918b8/src/BambuStudio.cpp#L7614-L7637
 
 ## Reproduce
 

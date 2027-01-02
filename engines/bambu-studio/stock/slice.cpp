@@ -136,8 +136,11 @@ void run_fixture(bool sdk)
     auto box = make_cube(8, 8, 1);
     if (sdk)
         verify_fixture_mesh(box);
+    // The release CLI imports already-placed STL vertices. Apply the accepted
+    // plate translation before Model centers the volume, not to the instance.
+    box.translate(128, 132, 0);
     auto *object = model.add_object("Box", "", std::move(box));
-    object->add_instance()->set_offset(Vec3d(128., 132., 0.));
+    object->add_instance();
 
     auto plate = slice_plate(model, config, gcode);
     write_project(model, config, plate, archive);

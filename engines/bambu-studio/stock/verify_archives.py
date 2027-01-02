@@ -17,6 +17,8 @@ NS = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
 PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 MAIN_MODEL = "3D/3dmodel.model"
 GCODE = "Metadata/plate_1.gcode"
+H3C_ORIGIN = (128, 132, 0)
+H3C_BOX = (8, 8, 1)
 
 
 def read_object_mesh(archive):
@@ -78,6 +80,7 @@ def verify_box_mesh(model, dimensions):
     verify_vertices(vertices, dimensions)
     verify_triangles(triangles, len(vertices))
     verify_box_surfaces(vertices, triangles)
+    return tuple(map(min, zip(*vertices)))
 
 
 def verify_backup(path):
@@ -104,14 +107,22 @@ def verify_package_links(archive):
             raise ValueError("invalid project thumbnail")
 
 
-def verify_project_model(archive, mesh_path, mesh, transform):
+def translation(node):
+    transform = tuple(map(float, node.attrib["transform"].split()))
+    if len(transform) != 12 or transform[:9] != (1, 0, 0, 0, 1, 0, 0, 0, 1):
+        raise ValueError("expected a translation-only 3MF transform")
+    return transform[9:]
+
+
+def verify_world_origin(item, component, mesh_origin, expected):
+    if tuple(map(sum, zip(translation(item), translation(component), mesh_origin))) != expected:
+        raise ValueError("project mesh lost the requested world-space placement")
+
+
+def verify_project_model(archive, mesh_path, mesh, dimensions, origin=None):
+    mesh_origin = verify_box_mesh(mesh, dimensions)
     model = ET.fromstring(archive.read(MAIN_MODEL))
     item = only(model.findall("m:build/m:item", NS), "build item")
-    if transform is not None:
-        # SDK row-major affine 3x4 to 3MF row-vector 4x3.
-        expected = [transform[index] for index in (0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11)]
-        if [float(value) for value in item.attrib["transform"].split()] != expected:
-            raise ValueError("project build item lost the SDK placement")
     resource = only(model.findall("m:resources/m:object", NS), "project object")
     component = only(resource.findall("m:components/m:component", NS), "mesh component")
     mesh_object = only(mesh.findall("m:resources/m:object", NS), "mesh object")
@@ -119,6 +130,8 @@ def verify_project_model(archive, mesh_path, mesh, transform):
         raise ValueError("build item does not reference the project object")
     if component.get(f"{{{PRODUCTION}}}path") != mesh_path or component.get("objectid") != mesh_object.get("id"):
         raise ValueError("project object does not reference the archived mesh")
+    if origin is not None:
+        verify_world_origin(item, component, mesh_origin, origin)
     return resource.attrib["id"]
 
 
@@ -157,14 +170,15 @@ def verify_project_settings(archive, object_id, profiles):
     return plate
 
 
-def verify_project(archive, profiles, dimensions, transform=None):
+def verify_project(archive, profiles, dimensions, origin=None):
     if sum(m.file_size for m in archive.infolist()) > 1024 * 1024 or archive.testzip() is not None:
         raise ValueError("oversized or damaged project archive")
     archive.getinfo("[Content_Types].xml")
     mesh_path, mesh = read_object_mesh(archive)
-    verify_box_mesh(mesh, dimensions)
     verify_package_links(archive)
-    return verify_project_settings(archive, verify_project_model(archive, mesh_path, mesh, transform), profiles)
+    return verify_project_settings(
+        archive, verify_project_model(archive, mesh_path, mesh, dimensions, origin), profiles
+    )
 
 
 def verify_unsliced(path, profiles):
@@ -219,9 +233,9 @@ def verify_factory_rack(archive, profiles):
             raise ValueError(f"H3C factory rack did not round-trip: {key}")
 
 
-def verify_sliced(project, raw, profiles, transform=None):
+def verify_sliced(project, raw, profiles):
     with ZipFile(project) as archive:
-        plate = verify_project(archive, profiles, (8, 8, 1), transform)
+        plate = verify_project(archive, profiles, H3C_BOX, H3C_ORIGIN)
         verify_toolpath(archive, raw)
         verify_slice_info(archive, plate)
         verify_factory_rack(archive, profiles)
@@ -236,7 +250,11 @@ def verify_chromium(capture, profiles, sdk):
     raw = b64decode(report["gcode"], validate=True)
     if max(len(archive), len(raw)) > 2 * 1024 * 1024:
         raise ValueError("oversized Chromium artifact")
-    verify_sliced(BytesIO(archive), raw, profiles, report["transform"] if sdk else None)
+    if sdk:
+        x, y, z = H3C_ORIGIN
+        if report["transform"] != [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z]:
+            raise ValueError("expected the pinned SDK fixture transform")
+    verify_sliced(BytesIO(archive), raw, profiles)
     print(f"Offline Chromium {report['chromium']}, WASM SHA-256 {report['wasmSha256']}")
 
 
