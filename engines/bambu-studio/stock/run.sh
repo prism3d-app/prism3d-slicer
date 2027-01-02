@@ -1,6 +1,7 @@
 #!/bin/sh
 # Replay a stock WASM dependency check, never a vendor or historical build.
 set -eu
+compare=false
 driver=browser.mjs
 deadline=90
 verify_mode=chromium
@@ -10,7 +11,9 @@ case "$#:${1:-}" in
     1:--contours) target=contour-artifacts; set -- contour.txt ;;
     1:--slice) target=slice-artifacts; set -- slice.txt ;;
     1:--chromium) target=slice-browser-artifacts; set -- ;;
-    1:--sdk) target=slice-browser-artifacts; driver=sdk-browser.mjs; deadline=180; verify_mode=sdk; set -- ;;
+    1:--sdk|1:--compare-sdk)
+        if [ "$1" = --compare-sdk ]; then compare=true; fi
+        target=slice-browser-artifacts; driver=sdk-browser.mjs; deadline=180; verify_mode=sdk; set -- ;;
     *) exit 2 ;;
 esac
 unset DOCKER_CONTEXT BUILDX_BUILDER
@@ -44,3 +47,6 @@ docker run --platform "linux/$arch" --rm --pull never --network none --read-only
     -v "$work/browser:/project:ro" -v "$work/assets:/assets:ro" -w /project "$image" \
     timeout "$deadline" node "$driver" /assets > "$work/capture.json"
 python3 -B "$here/verify-archives.py" "$verify_mode" "$work/capture.json" "$work/assets/h3c"
+if "$compare"; then
+    sh "$here/../run.sh" --compare-sdk "$work/capture.json"
+fi

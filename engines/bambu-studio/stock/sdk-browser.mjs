@@ -96,6 +96,7 @@ try {
   console.error("Packed Bambu SDK verified: changed format, placement and mesh refused; cancel/retry passed");
   console.log(JSON.stringify({
     chromium: browser.version(), wasmSha256: pins.wasm, archive: report.archive, gcode, transform: report.transform,
+    recipe: report.result.recipe, warnings: report.warnings,
   }));
 } finally {
   server.close();

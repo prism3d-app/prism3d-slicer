@@ -13,6 +13,7 @@ BOXES = (
     "bc0670b2d5dcdb71ac3a77d1a72c193d7e192d58b828f792ee4861df060308df",
     "a0edc944228fef6fdf47e646f3309584a219d1a7cdcd0aae53acd2ac4ec1b855",
 )
+SDK_BOX = "ead828f58f87bcb5a175dfc312fbd7f5b78df7475a03a88e33106260f94a0f5b"
 
 
 def slice_plate(mode):
@@ -22,7 +23,11 @@ def slice_plate(mode):
     filaments = [root / "basic.json"]
     if mode == "pair":
         filaments.append(root / "matte.json")
-    colors = ["#000000", "#FFFFFF"][: len(filaments)]
+    # Match the reviewed SDK fixture's explicit world placement and effective
+    # bed and color without changing the older release controls.
+    sdk = mode == "sdk-single"
+    colors = ["#00AE42"] if sdk else ["#000000", "#FFFFFF"][: len(filaments)]
+    bed = "Cool Plate" if sdk else "Textured PEI Plate"
     options = []
     if target == "H3C":
         types = machine["default_nozzle_volume_type"]
@@ -53,7 +58,7 @@ def slice_plate(mode):
         "--load-filaments",
         ";".join(map(str, filaments)),
         "--curr-bed-type",
-        "Textured PEI Plate",
+        bed,
         "--filament-colour",
         ";".join(colors),
         "--arrange",
@@ -80,7 +85,7 @@ def slice_plate(mode):
         "filament_ids": [f["filament_id"] for f in resolved],
         "filament_colour": colors,
         "nozzle_diameter": ["0.4"],
-        "curr_bed_type": "Textured PEI Plate",
+        "curr_bed_type": bed,
     }
     if target == "H3C":
         expected["extruder_nozzle_volume_type"] = machine["default_nozzle_volume_type"]
@@ -121,13 +126,14 @@ def execute(args, target):
 
 
 def run(mode):
-    require(mode in ("single", "pair", "retarget"), "Unknown fixture")
+    require(mode in ("single", "pair", "retarget", "sdk-single"), "Unknown fixture")
     # CPU quota is not affinity. Keep all CLI threads on one permitted CPU;
     # the unrestricted pair also produced a different travel sequence.
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    for i in range(2 if mode == "pair" else 1):
+    boxes = (SDK_BOX,) if mode == "sdk-single" else BOXES[: 2 if mode == "pair" else 1]
+    for i, expected in enumerate(boxes):
         data = Path(f"box{i}.stl").read_bytes()
-        require(digest(data) == BOXES[i], "Only the pinned synthetic box is allowed")
+        require(digest(data) == expected, "Only the pinned synthetic box is allowed")
     if mode == "retarget":
         slice_plate("source")
         os.rename("plate.3mf", "source.3mf")
