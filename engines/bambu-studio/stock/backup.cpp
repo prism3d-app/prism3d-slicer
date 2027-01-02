@@ -1,5 +1,6 @@
 #include "Model.hpp"
 #include "Utils.hpp"
+#include "project-settings.hpp"
 
 #include <emscripten.h>
 #include <algorithm>
@@ -88,8 +89,7 @@ bool cancels_project(Slic3r::StoreParams options, const std::string &path)
 bool writes_project(Slic3r::Model &model, const probe_fs::path &root)
 {
     const auto path = (root / "box.3mf").string();
-    Slic3r::DynamicPrintConfig config;
-    config.option<Slic3r::ConfigOptionFloat>("layer_height", true)->value = 0.25;
+    auto config = project_fixture::h3c_settings();
     Slic3r::PlateData plate;
     plate.plate_index = 0;
     plate.objects_and_instances.emplace_back(0, 0);

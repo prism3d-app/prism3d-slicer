@@ -102,22 +102,30 @@ eight vertices, and twelve triangles. After destroying the model, the
 probe drains the worker's queued cleanup and requires the private backup
 directory to disappear before the deadline.
 
-The same fixture calls `store_bbs_3mf` on that populated model. Python
-checks the project ZIP's CRCs, the links between the plate and its split
-mesh, the fixed thumbnail files, the `0.25` mm layer-height setting, and
-the absence of G-code. A second export is canceled after opening its ZIP
-and must leave neither a final archive nor a temporary file. The project
-link uses Bambu's pinned OpenSSL for the writer's standard digest API.
+The same fixture calls `store_bbs_3mf` on that populated model. It uses
+the reference harness's catalog resolver and pinned profile input digest,
+then loads the H3C 0.4 mm machine, process, and PLA presets with Bambu's
+stock JSON loader. The replay reports unrecognized keys and does not
+substitute unsupported values. Python checks the project ZIP's CRCs,
+plate-to-mesh links, thumbnails, preset identities, selected options,
+and absence of G-code. A canceled second export must leave neither a
+final archive nor a temporary file.
+
+Initialize the dynamic config with `apply(FullPrintConfig::defaults())`,
+as `PresetBundle` does. The direct `full_print_config()` clone path
+timed out while serializing `cooling_slowdown_logic`; `apply()` creates
+enum options through the stock definitions, including their key maps.
+The replay verifies serialization without changing upstream values or code.
+
+The project link uses Bambu's pinned OpenSSL for the writer's digest API.
 The WASM build disables OpenSSL's Linux AF_ALG engine because it requires
 kernel headers unavailable to this target.
 
 `LocalesUtils.cpp` receives a compile-only `<sstream>` include because it
 uses `std::stringstream` without including its definition; remove the flag
-when the upstream source includes it. The project uses a minimal synthetic
-settings fixture, not a resolved H3C preset. In a separate diagnostic the
-stock default config timed out while serializing `cooling_slowdown_logic`
-in WASM; the replay does not attempt to change that setting or its serializer.
-Sliced 3MF and browser execution remain open under #23.
+when the upstream source includes it. This is a project-settings export
+check, not native CLI slice normalization or settings parity. Sliced 3MF
+and browser execution remain open under #23.
 
 ## Reproduce
 
